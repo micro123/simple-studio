@@ -6,6 +6,7 @@
 #include <libsimple/native_gui/tree.hpp>
 #include <libsimple/runtime/app/command_line.hpp>
 #include "widgets.hpp"
+#include "source_panel.hpp"
 #include "preview.hpp"
 #include "trace.hpp"
 #include "input.hpp"
@@ -154,25 +155,28 @@ namespace
 
     class Studio
     {
-        Application                      &app;
-        FluentPalette                     colors;
-        Subtree                           subtree;
-        std::shared_ptr<TaskScope>        scope;
-        std::optional<TaskHandle<Sample>> task;
-        TaskCompletionConnection          completion;
-        ConnectionGroup                   links;
-        Sample                            current;
-        bool                              cancelling {};
-        std::optional<StopSource>         interaction;
-        bool                              tracing {}, input_pending {}, frame_pending {};
-        size_t                            frame_index {};
-        Button                           *frame_button {}, *previous_frame {}, *next_frame {}, *slowest {};
-        Container                        *frame_bar {};
-        Button                           *input_button {};
-        Button                           *trace_button {};
-        Container                        *trace_panel {};
-        TextBlock                        *trace_title {}, *trace_summary {}, *trace_metrics {}, *trace_steps {};
-        std::vector<NodeId>               history;
+        Application                         &app;
+        FluentPalette                        colors;
+        Subtree                              subtree;
+        std::shared_ptr<TaskScope>           scope;
+        std::optional<TaskHandle<Sample>>    task;
+        TaskCompletionConnection             completion;
+        ConnectionGroup                      links;
+        Sample                               current;
+        std::filesystem::path                project;
+        std::unique_ptr<StudioSource::Panel> source_panel;
+        std::optional<bool>                  source_request;
+        bool                                 cancelling {};
+        std::optional<StopSource>            interaction;
+        bool                                 tracing {}, input_pending {}, frame_pending {};
+        size_t                               frame_index {};
+        Button                              *frame_button {}, *previous_frame {}, *next_frame {}, *slowest {};
+        Container                           *frame_bar {};
+        Button                              *input_button {};
+        Button                              *trace_button {};
+        Container                           *trace_panel {};
+        TextBlock                           *trace_title {}, *trace_summary {}, *trace_metrics {}, *trace_steps {};
+        std::vector<NodeId>                  history;
 
         struct Step
         {
@@ -273,6 +277,24 @@ namespace
             details->set_semantics("布局详情", Role::Group);
             details->set_auto_hide_scroll_bars(false);
             details->set_overlay_scroll_bars(false);
+            if (!project.empty())
+            {
+                source_panel = std::make_unique<StudioSource::Panel>(
+                    *details, app.window(), project, colors,
+                    [this](bool save)
+                    {
+                        if (!selected() || task || save != source_panel->pending())
+                        {
+                            return;
+                        }
+                        details->set_scroll({});
+                        load({}, save ? Action::Publish : Action::Locate);
+                    },
+                    [this](str text)
+                    {
+                        feedback(std::move(text));
+                    });
+            }
             trace_panel = add<Container>(*details, {.padding = 10, .gap = 8});
             take(trace_panel->set_style({.background = colors.canvas}));
             trace_title       = label(*trace_panel, "", colors.accent, 15, 600);
@@ -370,7 +392,7 @@ namespace
         {
             take(status->set_text(std::move(message)));
             const bool recording = current.input_session || current.frame_session;
-            const bool locked    = tracing || frame_pending || input_pending || recording;
+            const bool locked    = source_request.has_value() || tracing || frame_pending || input_pending || recording;
             const auto phase     = task             ? (cancelling    ? "正在取消"
                                                        : tracing     ? "追踪中"
                                                        : interaction ? "拾取中"
@@ -388,6 +410,10 @@ namespace
             take(frame_button->set_text(current.frame_session ? "停止采集  F10" : "分析帧  F10"));
             take(frame_button->set_enabled(!task && !current.input_session && selected()));
             take(trace_button->set_enabled(!task && !recording && selected()));
+            if (source_panel)
+            {
+                source_panel->enable(task.has_value() || recording);
+            }
             take(tree->set_enabled(!locked));
             take(up->set_enabled(!locked && selected() && StudioLayout::find(*current.tree, selected()->parent)));
             take(back->set_enabled(!locked && !history.empty()));
@@ -411,6 +437,10 @@ namespace
 
         void describe(const InspectionNode *node)
         {
+            if (source_panel)
+            {
+                source_panel->reset(node);
+            }
             take(trace_panel->set_visibility(Visibility::Collapsed));
             current.frames.reset();
             take(frame_bar->set_visibility(Visibility::Collapsed));
@@ -683,6 +713,18 @@ namespace
             const bool was_tracing = std::exchange(tracing, false);
             const bool was_picking = interaction.has_value() && !was_tracing;
             interaction.reset();
+            if (auto request = std::exchange(source_request, std::nullopt); request && result && !cancelled)
+            {
+                if (auto *node = selected())
+                {
+                    source_panel->accept(*result->tree, *current.tree, *node, *request);
+                }
+                else
+                {
+                    feedback("选择已失效，请重新定位。");
+                }
+                return;
+            }
             if (std::exchange(frame_pending, false) && !cancelled)
             {
                 current.frame_session = result ? result->frame_session : 0;
@@ -881,6 +923,8 @@ namespace
         {
             Read,
             Pick,
+            Locate,
+            Publish,
             Input,
             Frame,
             Trace
@@ -906,8 +950,9 @@ namespace
             {
                 subtree = {};
             }
-            const bool frames = action == Action::Frame;
-            const bool input  = action == Action::Input;
+            const bool source_action = action == Action::Locate || action == Action::Publish;
+            const bool frames        = action == Action::Frame;
+            const bool input         = action == Action::Input;
             const auto target = input || frames || action == Action::Trace ? tree->selected_node() : std::nullopt;
             if ((input || frames || action == Action::Trace) && (!selected() || !target))
             {
@@ -923,9 +968,18 @@ namespace
             auto work = scope->submit(
                 [client = current.client, id = str(application->buffer().text()), name = str(endpoint->buffer().text()),
                  root = subtree, window, token, target, sequence, input, session = current.input_session,
-                 highlighted   = current.highlighted, frames,
+                 highlighted   = current.highlighted, frames, source_action,
                  frame_session = current.frame_session](TaskContext &ctx) -> Result<Sample>
                 {
+                    if (source_action)
+                    {
+                        auto live = client->inspect(window, SteadyClock::now() + 3s, ctx.stop.stop_token());
+                        if (!live)
+                        {
+                            return std::unexpected(live.error());
+                        }
+                        return Sample {.tree = std::move(*live)};
+                    }
                     if (frames)
                     {
                         const auto deadline = SteadyClock::now() + 3s;
@@ -990,6 +1044,12 @@ namespace
                 return;
             }
             completion = std::move(*callback);
+            if (source_action)
+            {
+                source_request = action == Action::Publish;
+                feedback("正在核对运行时实例与源码版本…");
+                return;
+            }
             current.frames.reset();
             take(frame_bar->set_visibility(Visibility::Collapsed));
             if (frames)
@@ -1018,10 +1078,11 @@ namespace
         }
 
     public:
-        Studio(Application &host, str id, str name, bool log, bool light, Subtree root_sample)
+        Studio(Application &host, str id, str name, bool log, bool light, Subtree root_sample,
+               std::filesystem::path directory)
             : app(host), colors(fluent_palette(!light)), subtree(root_sample),
               scope(take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}))),
-              verbose(log)
+              project(std::move(directory)), verbose(log)
         {
             take(app.window().set_theme(
                 {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
@@ -1076,7 +1137,8 @@ namespace
                 {
                     load({}, Action::Trace);
                 })));
-            label(*header, "只读", colors.secondary_text, 14, 400, {.vertical_alignment = Alignment::Center});
+            label(*header, project.empty() ? "只读" : "项目", colors.secondary_text, 14, 400,
+                  {.vertical_alignment = Alignment::Center});
             state = label(*header, "", colors.accent, 15, 500, {.vertical_alignment = Alignment::Center});
 
             auto *bar     = add<Container>(*root, {.gap = 10}, Flow::Row);
@@ -1287,12 +1349,13 @@ int main(int argc, char **argv)
 try
 {
     std::setlocale(LC_CTYPE, "");
-    str               application, root, preview, endpoint = "native-gui";
+    str               application, root, preview, project, endpoint = "native-gui";
     bool              help {}, verbose {}, light {};
     Subtree           subtree;
     CommandLineParser parser;
     take(parser.add_flag("help", help, 'h', "显示帮助"));
     take(parser.add_flag("light", light, 'l', "使用浅色主题"));
+    take(parser.add_option("project", project, 'd', "DIR", "启用指定项目目录内的源码定位与单值修改"));
     take(parser.add_option("preview", preview, 'p', "PLAN.json", "批量预览本地页面并比较尺寸、语言和主题"));
     take(parser.add_option("subtree", root, 's', "WINDOW:SCENE:NODE", "首次连接时只读取指定子树，需指定应用"));
     take(parser.add_flag("verbose", verbose, 'v', "输出检查状态或预览对比结果"));
@@ -1310,11 +1373,20 @@ try
     }
     if (!preview.empty())
     {
-        if (!application.empty() || endpoint != "native-gui")
+        if (!project.empty() || !application.empty() || endpoint != "native-gui")
         {
             return 2;
         }
         return run_preview(preview, light, verbose);
+    }
+    if (!project.empty())
+    {
+        project = std::filesystem::canonical(project).generic_string();
+        if (!std::filesystem::is_directory(project))
+        {
+            return 2;
+        }
+        take(register_ui_controls());
     }
     ApplicationOptions options;
     options.window.title                    = "Simple Studio";
@@ -1324,7 +1396,7 @@ try
     options.rendering                       = take(software_backend());
     auto app                                = take(Application::create(std::move(options)));
     {
-        Studio studio(*app, std::move(application), std::move(endpoint), verbose, light, subtree);
+        Studio studio(*app, std::move(application), std::move(endpoint), verbose, light, subtree, project);
         take(app->run());
     }
     take(app->shutdown());

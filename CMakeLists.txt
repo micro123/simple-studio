@@ -46,6 +46,7 @@ if(BUILD_TESTING)
     studio_executable(studio-layout-target tests/layout_target.cpp)
     studio_executable(studio-input-target tests/input_target.cpp)
     studio_executable(studio-frame-target tests/frame_target.cpp)
+    studio_executable(studio-source-target tests/source_target.cpp)
     target_compile_definitions(studio-layout-target PRIVATE
       STUDIO_FIXTURE_FONT="${STUDIO_LIBSIMPLE_SOURCE_DIR}/tests/fixtures/fonts/LatoLatin-Regular.ttf")
     add_dependencies(studio-layout-target libsimple_native_devtools)
@@ -53,6 +54,11 @@ if(BUILD_TESTING)
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/session.py"
               "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-target>")
+    add_test(NAME studio_source_navigation
+      COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
+              "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/source_navigation.py"
+              "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-source-target>")
+    set_tests_properties(studio_source_navigation PROPERTIES TIMEOUT 60)
     add_test(NAME studio_preview_navigation
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/preview_navigation.py"
