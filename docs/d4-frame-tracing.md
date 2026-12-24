@@ -46,7 +46,7 @@ ctest --test-dir build --output-on-failure
 python3 -B tests/frame_navigation.py build/simple-studio build/studio-frame-target build/d4/final --matrix
 ```
 
-矩阵复用 X11 样例环境，截图另需 ImageMagick 的 `import`、`xrdb` 和 `xrandr`。每组输出采集中、空结果、最慢帧、相邻帧与记录溢出五张截图，以及 Studio 日志、目标提交日志与三组成本数据。运行产物只保存在构建目录。
+矩阵复用 X11 样例环境，截图另需 ImageMagick 的 `import`、`xrdb` 和 `xrandr`。每组输出采集中、空结果、最慢帧、相邻帧与记录溢出五张截图，以及 Studio 日志、目标提交日志与三组成本数据。核对后按[验证产物说明](../README.md#验证产物)清理本轮输出。
 
 ## 验收记录
 

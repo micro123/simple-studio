@@ -1,6 +1,6 @@
 # D 系列深化验收
 
-2026-12-24，在 Studio `0b22413` 后的开发版本与 libsimple `fee547bb` 上源码联编。使用 Linux X11、Xvfb、软件渲染及真实目标进程。Studio 9 项 CTest 和框架的 5 项相关 CTest 全部通过。GCC 与 Clang 均通过涉及的公开头语法检查。未验证安装版、独立 SDK、原生 Wayland 和其他平台。
+2026-12-24，在 Studio `3ba9ef9` 与 libsimple `fee547bb` 上源码联编。使用 Linux X11、Xvfb、软件渲染及真实目标进程。Studio 9 项 CTest 和框架的 5 项相关 CTest 全部通过。GCC 与 Clang 均通过涉及的公开头语法检查。未验证安装版、独立 SDK、原生 Wayland 和其他平台。
 
 ## 验收结果
 
@@ -24,16 +24,25 @@ ctest --test-dir build --output-on-failure
 ctest --test-dir build-retire/full -R '^native_gui_(source|diagnostics|automation(_endpoint|_client)?)$' --output-on-failure
 ```
 
-Studio 内的 X11 测试共用 CTest 资源锁，避免多个 xvfb-run 同时选到同一显示。独立截图检查需 ImageMagick、xrdb、xrandr。以下命令在 Studio 仓库执行，图片和日志由本地重新生成。
+Studio 内的 X11 测试共用 CTest 资源锁，避免多个 xvfb-run 同时选到同一显示。独立截图检查需 ImageMagick、xrdb、xrandr。以下命令在 Studio 仓库执行。每轮新建临时目录，终端会显示路径。交互运行时，在另一个窗口查看截图，按回车结束。命令结束或失败退出时清理本轮矩阵输出。CTest 单独生成的布局采样见 [验证产物](../README.md#验证产物)。
 
 ```sh
-export PYTHONPATH=../libsimple/tools/automation
-export STUDIO_DEVTOOLS=build/_deps/libsimple/tools/simple-native-devtools/simple-native-devtools
-for phase in layout input frame source record preview; do
-    fixture=build/studio-$phase-target
-    if [ "$phase" = preview ]; then fixture=examples/quality.json; fi
-    python3 -B tests/${phase}_navigation.py build/simple-studio "$fixture" "build/dseries/$phase" --matrix || exit 1
-done
+(
+    set -e
+    out=$(mktemp -d build/dseries.XXXXXX)
+    trap 'rm -rf -- "$out"' EXIT
+    export PYTHONPATH=../libsimple/tools/automation
+    export STUDIO_DEVTOOLS=build/_deps/libsimple/tools/simple-native-devtools/simple-native-devtools
+    for phase in layout input frame source record preview; do
+        fixture=build/studio-$phase-target
+        if [ "$phase" = preview ]; then fixture=examples/quality.json; fi
+        python3 -B tests/${phase}_navigation.py build/simple-studio "$fixture" "$out/$phase" --matrix
+    done
+    if [ -t 0 ]; then
+        printf '请检查 %s 中的截图，按回车清理并退出。' "$out"
+        read -r answer
+    fi
+)
 ```
 
 六组界面流程各覆盖浅色、深色及 96、192 DPI。抽查了多段布局、嵌套浮层、慢帧、快照差异、导入组件和数值录制画面。检查键盘和鼠标选中、滚动、输入焦点与最小窗口。将过长的组件类型前缀从标题中去掉，并把命中位置超出绘制区域的提示放到独立一行。录制面板保留请求值和实际值两行，关闭和拒绝路径不生成额外步骤。

@@ -6,7 +6,7 @@
 
 ```sh
 project=$(mktemp -d)
-cat > "$project/Main.gui" <<'GUI'
+cat > "${project:?}/Main.gui" <<'GUI'
 component Main {
     Button Action { Width: 144; Height: 44; Text: "Apply"; }
 }
@@ -25,6 +25,8 @@ GUI
 ## D6.1 从实例核对定义
 
 在同一项目中创建 `Main.gui`，内容为 `import "Part.gui"; component Main { Part Card {} }`。再创建 `Part.gui`，内容为 `component Part { Button Action { Width: 144; Text: "Apply"; } }`。用上面的目标命令打开入口。选择 Card 或其子节点 Action 后按 F4，实例在 Main.gui，定义在 Part.gui。Studio 先核对项目边界，再按导入图摘要、声明范围、类型和实例定位。修改任一文件后重新按 F4，显示已过期且保持只读。刷新目标挂载和 Studio 快照后才能核对新版本。
+
+两组样例核对完毕后，关闭 Studio 和目标进程。在原终端核对 `$project` 指向本轮临时目录后，删除其中的样例文件 `Main.gui` 和 `Part.gui`，再用 `rmdir -- "${project:?}"` 移除空目录。
 
 ## 写入条件
 

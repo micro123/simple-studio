@@ -61,7 +61,7 @@
 
 按 [README](../README.md) 构建。Studio 的 4 项 CTest 各连续通过 3 次。SDK 的 8 项测试及 DevTools 四组停靠探针通过，复跑入口见[执行计划](native-gui-layout-inspector-plan.md#62-sdk-既有回归入口)及 libsimple 的 `docs/reviews/native-gui-layout-inspection.md`。R0 的 Summary 复制失败已定位到私有显示区限制，探针还修正了浮窗点击位置。
 
-下列命令另需 ImageMagick、xrdb、xrandr。最后一条要求同级播放器仓库已有 ABI 相容的 Linux 测试程序和驱动，目录为 `build-native-gui/release`，仅用于联合测试。运行产物留在忽略的构建目录。
+下列命令另需 ImageMagick、xrdb、xrandr。最后一条要求同级播放器仓库已有 ABI 相容的 Linux 测试程序和驱动，目录为 `build-native-gui/release`，仅用于联合测试。核对后按[验证产物说明](../README.md#验证产物)清理本轮输出。
 
 ```sh
 ctest --test-dir build --output-on-failure --repeat until-fail:3

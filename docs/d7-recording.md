@@ -53,10 +53,11 @@ ctest --test-dir build -R '^studio_record_navigation$' --output-on-failure
 python3 -B tests/record_navigation.py build/simple-studio build/studio-record-target build/d7/matrix --matrix
 ```
 
-本次源码联编通过 Studio 全部 9 项 CTest 和 libsimple 的 3 项自动化相关 CTest。录制与回放测试另连续通过 3 次。四组界面检查共生成 20 张截图。GCC 和 Clang 均通过新增公开头文件的语法检查。
+本次源码联编通过 Studio 全部 9 项 CTest 和 libsimple 的 3 项自动化相关 CTest。录制与回放测试另连续通过 3 次。D7.1 增加了数值断言画面，四组界面检查各输出 6 张截图。GCC 和 Clang 均通过新增公开头文件的语法检查。
 
 - 新目标按顺序报告打开、一次切换、关闭、重新打开，第二次打开时开关为开。将预期改成 `unchecked` 后在第 6 步超时退出，开关仍只切换一次。
 - 两个 Settings 在第 1 步触发歧义，未进入业务回调。未授权目标拒绝操作。主动终止目标后刷新会停止录制。另一个目标在打开设置后、发回回执前退出，录制器不追加该动作，复跑停在第 1 步，不进入第 2 步。
+- 核对后清理本轮生成的矩阵目录。若要保留导出的回归脚本，请单独保存，避免删除整个 `build/d7/`。
 - 矩阵额外使用 ImageMagick、xrdb、xrandr。检查启动、六步列表、数值断言、最小窗口、导出完成和回执丢失六个画面，覆盖浅深主题及 96、192 DPI。最小窗口曾裁到脚本路径，已缩短步骤行高。选中行使用色块和独立标记，与悬停区分。
 - 快照返回后执行器可能仍占用单请求名额。联调中遇到过一次动作请求超限。共用通道在发送紧邻的 `perform` 前留出 2 ms 间隔。该间隔不能保证端点可用，超限、通信失败和回执异常仍按失败停止。
 - 支持在 Studio 内主动执行的 Invoke、Toggle 和 SetRangeValue，适用于单窗口、稳定且唯一的 AutomationId 或声明名。录制样本上限 1024 个节点，截断时停止。不会捕获目标窗口内的任意点击、按键或文字。语义动作无法证明鼠标命中、遮挡或滚轮交接，原生输入诊断仍使用 [D3](d3-input-tracing.md)。

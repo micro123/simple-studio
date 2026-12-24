@@ -35,7 +35,7 @@ A4 固定宽 144 dp，左右内距各 14 dp。追踪记录了实际排版时使�
 
 ## 复跑
 
-按 README 编译后，在 Studio 仓库运行。矩阵额外依赖 ImageMagick、xrdb 和 xrandr，完整等待与连续调窗对照只在深色 96 DPI 运行。截图和日志存入忽略的构建目录。
+按 README 编译后，在 Studio 仓库运行。矩阵额外依赖 ImageMagick、xrdb 和 xrandr，完整等待与连续调窗对照只在深色 96 DPI 运行。核对后按[验证产物说明](../README.md#验证产物)清理本轮输出。
 
 ```sh
 ctest --test-dir build --output-on-failure --repeat until-fail:3
