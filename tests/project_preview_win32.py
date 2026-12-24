@@ -18,20 +18,46 @@ import win32process
 from project_navigation_win32 import View, launch
 
 
-def preview_window(log):
+def preview_window(log, title="Simple Studio - Preview / Main"):
     pid = int(re.findall(r"preview_pid=(\d+)", log.read_text(encoding="utf-8"))[-1])
     windows = []
 
     def match(hwnd, _):
         if (
             win32process.GetWindowThreadProcessId(hwnd)[1] == pid
-            and win32gui.GetWindowText(hwnd) == "Simple Studio - Preview / Main"
+            and win32gui.GetWindowText(hwnd) == title
         ):
             windows.append(hwnd)
 
     win32gui.EnumWindows(match, None)
     (window,) = windows
     return window, pid
+
+
+def preview_studio(exe, log):
+    ui = Path(__file__).resolve().parents[1] / "ui"
+    args = [exe, "--project", ui, "--entry", "Workbench.gui", "--verbose"]
+    with launch(log, args) as (process, wait):
+        wait("file=Workbench.gui")
+        view = View(process, "Simple Studio - Project")
+        for shortcut, size in [(key.VK_F7, "1080 × 740"), (key.VK_F10, "920 × 560")]:
+            view.press(shortcut)
+            wait("预览已显示    Main  " + size)
+            window, pid = preview_window(log, "Simple Studio - Project")
+            assert pid != process.pid
+            scale = ctypes.windll.user32.GetDpiForWindow(window) / 96
+            x, y = win32gui.ClientToScreen(
+                window, (round(202 * scale), round(26 * scale))
+            )
+            assert (
+                win32gui.SendMessage(
+                    window, key.WM_NCHITTEST, 0, (x & 65535) | ((y & 65535) << 16)
+                )
+                == key.HTCAPTION
+            )
+        view.close()
+        assert process.wait(timeout=5) == 0
+        assert not win32gui.IsWindow(window)
 
 
 def check_invalid_inputs(host, root):
@@ -102,7 +128,7 @@ def exercise(exe, root, font):
     with launch(log, args) as (process, wait):
         wait("1 处待核对")
         view = View(process, "Simple Studio - Project")
-        view.click(804, 706)
+        view.command("preview")
         wait("0 处待核对")
         wait("预览已显示    Main  520 × 288 dp  zh-CN")
         window, pid = preview_window(log)
@@ -111,7 +137,7 @@ def exercise(exe, root, font):
         # Select the second file, then use the outline to edit the custom type.
         view.click(98, 166)
         wait("file=Meter.gui range=0-0")
-        view.click(104, 397)
+        view.click(104, 419)
         wait("项目控件  LevelStrip")
         view.press(key.VK_F6)
         view.press(key.VK_RIGHT)
@@ -122,7 +148,7 @@ def exercise(exe, root, font):
         wait("预览失败    Meter.gui:2:5")
         wait("LevelStri ")
         assert not win32gui.IsWindow(window)
-        view.click(535, 35)
+        view.command("undo")
         wait("Meter.gui    与保存版本一致")
         view.press(key.VK_F7)
         wait("预览已显示")
@@ -131,7 +157,7 @@ def exercise(exe, root, font):
         view.press(key.VK_RIGHT)
         view.press(key.VK_DELETE)
         wait("Meter.gui    未保存")
-        view.click(392, 97)
+        view.click(415, 106)
         wait("file=Main.gui")
         # Remove a single indentation space from the entry.
         for _ in range(3):
@@ -164,18 +190,18 @@ def exercise(exe, root, font):
         wait("预览已显示")
         window, next_pid = preview_window(log)
         assert next_pid != pid
-        view.click(1020, 705)
+        view.command("stop_preview")
         wait("预览已停止")
         assert not win32gui.IsWindow(window)
         view.close()
         wait("有 2 份未保存的文档")
-        view.click(1000, 35)
+        view.command("cancel")
         wait("已取消关闭")
-        view.click(535, 35)
+        view.command("undo")
         wait("Main.gui    与保存版本一致")
-        view.click(550, 97)
+        view.click(573, 106)
         wait("Meter.gui    未保存")
-        view.click(535, 35)
+        view.command("undo")
         wait("Meter.gui    与保存版本一致")
         view.press(key.VK_F7)
         wait("预览已显示")
@@ -202,6 +228,7 @@ if __name__ == "__main__":
             dirs_exist_ok=True,
         )
         os.environ["TMP"] = os.environ["TEMP"] = str(project)
+        preview_studio(studio, project / "shell.log")
         exercise(studio, project, Path(sys.argv[2]))
         check_invalid_inputs(studio.with_name("studio-level-preview.exe"), project)
         assert not list(project.glob("studio-preview-*"))

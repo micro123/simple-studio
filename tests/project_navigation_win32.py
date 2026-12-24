@@ -50,6 +50,28 @@ def launch(log, args):
             process.wait(timeout=5)
 
 
+def capture(v):
+    import win32ui
+    from PIL import Image
+
+    hwnd = v.window
+    _, _, w, h = win32gui.GetClientRect(hwnd)
+    src = win32gui.GetDC(hwnd)
+    dc = win32ui.CreateDCFromHandle(src)
+    mem = dc.CreateCompatibleDC()
+    bmp = win32ui.CreateBitmap()
+    bmp.CreateCompatibleBitmap(dc, w, h)
+    mem.SelectObject(bmp)
+    try:
+        assert ctypes.windll.user32.PrintWindow(hwnd, mem.GetSafeHdc(), 3)
+        return Image.frombytes("RGB", (w, h), bmp.GetBitmapBits(True), "raw", "BGRX")
+    finally:
+        mem.DeleteDC()
+        dc.DeleteDC()
+        win32gui.ReleaseDC(hwnd, src)
+        win32gui.DeleteObject(bmp.GetHandle())
+
+
 class View:
     def __init__(self, process, title):
         windows = []
@@ -79,6 +101,26 @@ class View:
         win32gui.PostMessage(self.window, key.WM_LBUTTONDOWN, 1, point)
         win32gui.PostMessage(self.window, key.WM_LBUTTONUP, 0, point)
 
+    def command(self, name):
+        # Logical button centers in the default 1080 x 740 dp project window.
+        buttons = {
+            "back": (649, 72),
+            "definition": (734, 72),
+            "undo": (836, 72),
+            "redo": (905, 72),
+            "save": (974, 72),
+            "close": (1041, 72),
+            "cancel": (895, 26),
+            "discard": (792, 26),
+            "preview": (705, 26),
+            "stop_preview": (905, 26),
+            "run_tests": (521, 26),
+            "stop_run": (596, 26),
+            # Inside the button with the preview status strip both shown and hidden.
+            "apply": (931, 490),
+        }
+        self.click(*buttons[name])
+
     def close(self):
         win32gui.PostMessage(self.window, key.WM_CLOSE, 0, 0)
 
@@ -90,6 +132,33 @@ def exercise(exe, root, light):
     with launch(root / "navigation.log", args) as (process, wait):
         wait("file=Main.gui range=0-0")
         view = View(process, "Simple Studio - Project")
+
+        # Chrome keeps the title draggable and the preview command clickable.
+        def hit(x, y):
+            x, y = win32gui.ClientToScreen(
+                view.window, (round(x * view.scale), round(y * view.scale))
+            )
+            return win32gui.SendMessage(
+                view.window, key.WM_NCHITTEST, 0, (x & 65535) | ((y & 65535) << 16)
+            )
+
+        assert hit(265, 26) == key.HTCAPTION
+        assert hit(724, 26) == key.HTCLIENT
+        assert hit(1014, 26) == key.HTMAXBUTTON
+        wait("panels=PO-")
+        view.click(202, 106)  # Close the project tab, then restore its split.
+        wait("panels=-O-")
+        view.click(27, 88)
+        wait("panels=PO-")
+        view.click(27, 147)
+        wait("panels=P--")
+        view.click(27, 147)
+        wait("panels=PO-")
+        view.click(27, 207)
+        wait("panels=POI")
+        view.press(key.VK_F9)
+        wait("panels=PO-")
+        view.click(108, 138)
         entry, part = root / "Main.gui", root / "Parts.gui"
         source, definition = entry.read_bytes(), part.read_bytes()
         pos = source.rindex(b"Heading")
@@ -100,16 +169,16 @@ def exercise(exe, root, light):
         wait(site)
         view.press(key.VK_F12)
         wait(destination)
-        view.click(905, 35)
+        view.command("back")
         wait(site)
-        view.click(1010, 35)
+        view.command("definition")
         wait(destination)
 
         # Failed refresh preserves the current tab and the previous location.
         entry.write_text("component Broken {", encoding="utf-8")
         view.press(key.VK_F5)
         wait("刷新失败，保留上次快照")
-        view.click(905, 35)
+        view.command("back")
         wait(site)
         entry.write_bytes(source)
         part.unlink()
@@ -122,54 +191,54 @@ def exercise(exe, root, light):
         part.write_bytes(definition)
         view.press(key.VK_F5)
         wait("0 处待核对")
-        view.click(110, 472)
+        view.click(110, 479)
         wait(site)
         view.press(key.VK_F12)
         wait(destination)
         view.space()
         wait("Parts.gui range=18-18 history=1 dirty=1 tabs=2")
-        view.click(400, 97)
+        view.click(415, 106)
         wait(f"Main.gui range={pos}-{pos + 7} history=1 dirty=0 tabs=2")
         view.space()
         wait("Main.gui    未保存")
         view.press(key.VK_F5)
         wait("请先保存或关闭草稿")
-        view.click(745, 35)
+        view.command("close")
         wait("Main.gui 有未保存的修改")
-        view.click(1010, 35)
+        view.command("cancel")
         wait("已取消关闭")
         view.close()
         wait("有 2 份未保存的文档")
-        view.click(1010, 35)
+        view.command("cancel")
         wait("已取消关闭")
         assert entry.read_bytes() == source and part.read_bytes() == definition
         for x, name in [(400, "Main.gui"), (550, "Parts.gui")]:
             if x == 550:
-                view.click(x, 97)
+                view.click(x, 106)
                 wait("Parts.gui range=18-18 history=1 dirty=1 tabs=2")
-            view.click(530, 35)
+            view.command("undo")
             wait(name + "    与保存版本一致")
-            view.click(600, 35)
+            view.command("redo")
             wait(name + "    未保存")
-        view.click(670, 35)
+        view.command("save")
         wait("Parts.gui    已保存")
         saved = definition[:17] + b" " + definition[17:]
         assert part.read_bytes() == saved and entry.read_bytes() == source
-        view.click(530, 35)
+        view.command("undo")
         wait("Parts.gui    未保存")
         external = b"// external\n" + saved
         part.write_bytes(external)
-        view.click(670, 35)
+        view.command("save")
         wait("Parts.gui    检测到外部修改")
-        view.click(642, 97)
+        view.click(690, 106)
         wait("Parts.gui 有未保存的修改")
-        view.click(895, 35)
+        view.command("discard")
         wait("dirty=1 tabs=1")
-        view.click(670, 35)
+        view.command("save")
         wait("Main.gui    已保存")
         assert part.read_bytes() == external
         assert entry.read_bytes() == source[: pos + 7] + b" " + source[pos + 7 :]
-        view.click(745, 35)
+        view.command("close")
         wait("从左侧打开文件")
         view.click(100, 166)
         wait("file=Parts.gui range=0-0 history=0 dirty=0 tabs=1")
@@ -178,13 +247,13 @@ def exercise(exe, root, light):
         entry.write_bytes(b"\n" * 60 + source)
         view.press(key.VK_F5)
         wait("file=Main.gui range=0-0")
-        view.click(110, 472)
+        view.click(110, 479)
         long_site = f"Main.gui range={pos + 60}-{pos + 67} history=0"
         wait(long_site)
         view.press(key.VK_F12)
         new_pos = external.index(b"Heading")
         wait(f"Parts.gui range={new_pos}-{new_pos + 7} history=1 dirty=0 tabs=2")
-        view.click(905, 35)
+        view.command("back")
         wait(long_site)
         log = (root / "navigation.log").read_text(encoding="utf-8")
         offsets = re.findall(long_site + r" .*?scroll=([\d.]+)", log)
@@ -242,7 +311,7 @@ def runtime(exe, root):
                 "运行时  #3    Part    Parts.gui:1:18    Parts.gui 工作台与运行时版本不同"
             )
             assert entry.read_bytes() == source and part.read_bytes() == definition
-            project.click(670, 35)
+            project.command("save")
             wait("Parts.gui    已保存")
             saved = definition.replace(b"144", b"14")
             assert part.read_bytes() == saved
@@ -252,11 +321,11 @@ def runtime(exe, root):
             ready("width=14\r\n" if sys.platform == "win32" else "width=14\n")
             inspector.press(key.VK_F5)
             wait("当前窗口 4 个节点")
-            project.click(530, 35)
+            project.command("undo")
             wait("Parts.gui    未保存")
             project.close()
             wait("有 1 份未保存的文档")
-            project.click(895, 35)
+            project.command("discard")
             assert process.wait(timeout=5) == 0
             assert part.read_bytes() == saved
 

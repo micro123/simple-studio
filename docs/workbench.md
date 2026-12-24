@@ -1,0 +1,69 @@
+# 项目工作台界面
+
+在仓库根目录运行以下命令可以用 Studio 打开自己的界面源码。将 `build` 换成当前的构建目录。
+
+```powershell
+cmake --build build --target simple-studio
+./build/simple-studio.exe --project ui --entry Workbench.gui
+```
+
+[Workbench.gui](../ui/Workbench.gui) 声明标题栏、命令区、活动栏、停靠区、工具面板和状态栏。F7 和 F10 分别预览 1080 × 740 和 920 × 560 dp 的外壳。预览没有项目控制器，中央停靠区为空。修改界面文件后重新构建并重启工作台，可检查带文档和面板的实际交互。构建与安装都会在可执行文件旁部署 `ui/Workbench.gui`、`ui/Studio.png` 和 `ui/StudioIcons.ttf`。
+
+## 图标
+
+- 标题栏的应用标志用 `ImageView` 加载 `@bin:/ui/Studio.png`，保留原图颜色和透明度。需要给 `Icon` 提供位图时，可以用 `Bitmap: model.icon_frame` 绑定已经解码的 RGBA8 帧。
+- 调试、回归、预览、编辑、属性和状态栏等单色图标使用 `Studio Icons` 字体。按钮通过 `ActionCaption` 将图标与可读文字组合，图标随前景色变化。内置预览宿主按族名注册字体，项目窗口还将其用于页签和列表文字的缺字回退。仅在标题栏可用宽度足够时重复显示文档名。
+- [矢量图形和码位表](../tools/studio_icons.py) 定义 23 个字形。调整后运行 `uv run tools/studio_icons.py` 重新生成固定字体资源，再构建 Studio。日常构建直接使用字体文件，无需安装字体、Python 或字体生成依赖。
+
+## 操作
+
+| 区域 | 用法 |
+| --- | --- |
+| 标题栏 | 拖动左侧标题或空白处移动窗口，双击最大化或还原。圆点标记当前文档有未保存的修改。右侧 F7、F10 预览两组配置，Shift+F7 停止。传入候选文件后出现调试 F11、回归 F2 和结束 Shift+F11。 |
+| 路径和工具栏 | F5 重新读取项目，F12 转到定义，Alt+B 返回。Ctrl+S 保存当前文档，Ctrl+W 关闭当前页签。关闭有修改的文档或退出时可取消或放弃修改。 |
+| 活动栏 | Ctrl+B 切换项目文件，点击「大纲」切换当前文档的结构，F9 切换属性与绑定。点击「问题」或按 F8 跳到下一处待核对引用。F6 在当前可用的列表、输入框和编辑器之间切换焦点。 |
+| 属性与绑定 | 方块图标标出控件，竖线下缩进列出属性，右侧显示短值。箭头标出模型、资源和翻译来源。点击整行或用方向键选择，Enter 聚焦值框。控件标题只读，选中后可以跳到同类型控件。 |
+| 停靠区 | 拖动页签到引导标记，中央合并为一组，边缘分割。拖动分隔线调节尺寸。点工具页签的 × 收起，点左侧对应入口重新打开。关闭文档仍经过草稿检查。 |
+| 编辑器和状态栏 | 编辑器按源码词法标记着色。底部显示项目统计、当前提示、行列和编码。预览、运行及定位消息按需显示。 |
+
+## 实现边界
+
+[项目控制器](../src/project.cpp) 通过 `UiDocument` 实例化页面并绑定控件。文件、文档大纲、属性与绑定是三个独立的 `DockItem` 组件。它们和动态创建的文档共用 NativeGui 的 `DockLayout` 和 `DockWorkspace`。初始分组、分割比例、命令回调和文档会话由 C++ 管理。编辑器复用 `UiSourceBuffer::tokens()` 和 `TextArea` 的文字着色接口，编辑、撤销和保存仍操作同一文档。
+
+## S6 工作区和菜单
+
+文件、视图和运行菜单与工具栏共用操作。菜单快捷键由 NativeGui 处理。视图菜单可还原默认布局，运行菜单在配置候选后显示调试与回归。检查器保持独立窗口。
+
+```powershell
+./build-s1/simple-studio.exe --project examples/properties --entry Main.gui --workspace build-s1/example.workspace
+./build-s1/simple-studio.exe --workspace build-s1/example.workspace
+```
+
+首次指定不存在的工作区文件，可以同时传入 `--preview-host` 和 `--candidate`。退出时用 Core 原子写入器保存项目路径、入口、主题、工具路径、已打开文档、活动页签和 DockWorkspace 快照。文件包含本机路径，放在本地构建目录，不随项目提交。重开只指定可信工作区，启动工具仍需显式操作。未指定工作区时会话只在进程内保留。页签用项目相对文件名的摘要标识，重新解析后缺失的依赖由布局恢复接口剔除。草稿按关闭确认处理，不把未保存的正文写入工作区。
+
+S6 的基线是 Studio `4038e1f` 和 libsimple `3b423e42`。深浅主题分别重开两个文档，核对活动文档、隐藏大纲、属性页、宿主与候选路径和完整布局，确认没有启动进程。检查了窄窗菜单、方向键、Escape、快捷键及工具栏。运行回归需要从 MSVC 开发终端启动，缺少 Windows SDK 库路径时重新链接候选失败，修正终端环境后两个主题均通过。
+
+## Windows UI 与交互验收
+
+以 Studio `4038e1f` 之后的工作区为基线，Windows x64、MSVC Release、软件绘制、150% 缩放。使用 `examples/project`、`examples/properties` 和设置页核对深浅主题、单文档与多文档、带和不带构建候选的布局。
+
+- 未保存退出时，曾因禁用态文字变灰导致深色活动页签变白。libsimple 改用停靠区的前景色选择活动底色。在深浅主题下，分别对项目、源码和属性页签采样，弹出确认前、确认中和取消后三次底色一致。库内复跑 `native_gui_control_tests "[dock-layout]"`。
+- 属性列表用 `ItemsView` 承担整行选择，`PropertyRow` 只绘制内容。复核两种窗口尺寸下的图标、缩进、选中色、短值与滚动条间距。属性脚本用 Pillow 检查控件名、选中属性、右侧数值及资源标签相对行中心的偏差，容差为 2 dp。原先偏上的标题未通过，调整后两个主题均通过。
+- 实际查看 1080 × 740 和 920 × 560 dp 窗口。小尺寸下预览 B 和停止曾被系统按钮盖住，改用标题栏右侧命令区后复验通过。关闭确认期间隐藏标题栏重复文件名，保留问题、放弃和取消按钮。验证了窗口拖动、双击最大化与还原、边缘命中和未保存退出取消。
+- 用鼠标拖动分隔线，检查停靠引导，将大纲合并到项目组并用活动栏切回项目。复核页签关闭与重新打开、Tab 焦点、F6 切换、大纲和编辑器滚动、属性编辑与撤销、禁用、悬停和按下状态、标题栏图标和系统窗口图标。
+- 属性脚本在首帧立即点击时偶发未移动光标。保留原字段断言，检查系统大小图标并在点击前等待 200 ms。调整后重复启动并定位模型绑定 36 次，完整深浅主题属性脚本连续通过 3 次。该等待只用于桌面测试。
+- 图标更新后复查深浅主题的标题栏、命令、停靠页签、文件和大纲列表、属性、关闭确认及状态栏。收窄到 920 dp 时，标题栏隐藏重复的文件名，预览 B、停止和窗口按钮仍可见。
+- 项目窗口、F7 和 F10 预览均通过自定义标题栏检查。验证安装目录内的页面和图标能加载，在依赖 DLL 目录已加入 `PATH` 的环境下启动并预览。安装目录不包含全部外部 DLL。
+
+从已配置依赖的开发终端复跑，按[快速入门](getting-started.md)准备目标和测试输入。两项 CTest 及下列桌面脚本覆盖索引、布局、导航、预览、属性、调试和回归。两组播放器桌面脚本见 [S5 联调](s5-integration.md)。仅在 Windows 验证。
+
+```powershell
+ctest --test-dir build --output-on-failure
+python -B tests/project_navigation_win32.py build/simple-studio.exe
+python -B tests/project_preview_win32.py build/simple-studio.exe $env:STUDIO_TEST_FONT
+python -B tests/project_properties_win32.py build/simple-studio.exe $env:STUDIO_I18N
+python -B tests/project_workspace_win32.py build/simple-studio.exe build/studio-source-target-Release.studio.json
+python -B tests/project_run_win32.py build/simple-studio.exe build/studio-source-target-Release.studio.json
+```
+
+`STUDIO_TEST_FONT` 指向本地测试字体文件，`STUDIO_I18N` 指向 `simple-i18n` 可执行文件。

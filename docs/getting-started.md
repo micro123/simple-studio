@@ -17,6 +17,8 @@ cmake --build build --target simple-studio studio-level-preview studio-source-ta
 ./build/simple-studio.exe --project examples/preview-project --entry Main.gui --preview-host ./build/studio-level-preview.exe
 ```
 
+在左侧活动栏点「项目」「大纲」「属性」可以收起或重新打开对应面板。拖动页签改变停靠位置，拖动分隔线调整宽度。**Ctrl+B** 切换项目文件，**F8** 逐项定位待核对引用。标题栏右侧是预览与运行命令，文件路径旁是导航和编辑命令。详见[项目工作台界面](workbench.md)。
+
 1. 选中源码中的控件或属性，按 **F9** 查看对应的属性与引用。按 **F6** 切换焦点。
 2. 修改一个现有的数字属性。按 **F7** 查看包含草稿的独立预览。再改一次，按 **F7** 重启预览。预览窗口关闭后，工作台的未保存内容仍然存在。
 3. 按 **Ctrl+Z** 撤销试验，按 **Shift+F7** 停止预览。需要保留修改时用 **Ctrl+S** 保存当前文档。只想试用时退出并放弃示例改动。

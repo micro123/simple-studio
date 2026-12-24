@@ -20,6 +20,18 @@ namespace StudioUi
         }
     }
 
+    inline Status load_studio_icons(Application &app, bool fallback)
+    {
+        auto face = app.load_font({.path     = (Path::app_binary_dir() / "ui/StudioIcons.ttf").to_string(),
+                                   .family   = "Studio Icons",
+                                   .fallback = fallback});
+        if (!face)
+        {
+            return std::unexpected(face.error());
+        }
+        return {};
+    }
+
     template <class T, class... Args>
     T *add(Container &parent, Layout layout, Args &&...args)
     {

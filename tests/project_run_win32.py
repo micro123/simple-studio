@@ -67,7 +67,7 @@ def exercise(studio, profile, root, light):
             wait("端点属于其他进程")
             assert other.poll() is None
             assert "已连接构建候选" not in log.read_text(encoding="utf8")
-        view.click(928, 657)
+        view.command("run_tests")
         wait("回归通过    5 步")
         wait("应用 ")
         wait("SDK ")
@@ -77,7 +77,7 @@ def exercise(studio, profile, root, light):
         ).groups()
         target = target_window()
         inspector = View(process, "Simple Studio - Inspector")
-        view.click(1020, 630)
+        view.command("stop_run")
         wait("候选已停止")
         assert not win32gui.IsWindow(target)
         assert not win32gui.IsWindow(inspector.window)
@@ -104,7 +104,7 @@ def exercise(studio, profile, root, light):
         script.write_bytes(original.replace(b'"45"', b'"40"'))
         view.press(key.VK_F2)
         wait("正在执行回归步骤")
-        view.click(1020, 658)
+        view.command("stop_run")
         wait("任务已停止")
         # Build the on-disk version while a draft is still open.
         source = root / "Mixer.gui"
@@ -122,7 +122,7 @@ def exercise(studio, profile, root, light):
         assert latest[0] == initial[0] and latest[1] != initial[1]
         assert source.read_bytes() == saved.replace(b"Monitor input", b"Monitor output")
         source.write_bytes(saved)
-        view.click(545, 35)
+        view.command("undo")
         wait("dirty=0")
         target = target_window()
         view.close()

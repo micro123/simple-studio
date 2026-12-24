@@ -9,28 +9,8 @@ from types import SimpleNamespace
 
 import win32con as key
 import win32gui
-import win32ui
-from PIL import Image, ImageChops
-from project_navigation_win32 import View, launch
-
-
-def capture(v):
-    hwnd = v.window
-    _, _, w, h = win32gui.GetClientRect(hwnd)
-    src = win32gui.GetDC(hwnd)
-    dc = win32ui.CreateDCFromHandle(src)
-    mem = dc.CreateCompatibleDC()
-    bmp = win32ui.CreateBitmap()
-    bmp.CreateCompatibleBitmap(dc, w, h)
-    mem.SelectObject(bmp)
-    try:
-        assert ctypes.windll.user32.PrintWindow(hwnd, mem.GetSafeHdc(), 3)
-        return Image.frombytes("RGB", (w, h), bmp.GetBitmapBits(True), "raw", "BGRX")
-    finally:
-        mem.DeleteDC()
-        dc.DeleteDC()
-        win32gui.ReleaseDC(hwnd, src)
-        win32gui.DeleteObject(bmp.GetHandle())
+from PIL import ImageChops
+from project_navigation_win32 import View, capture, launch
 
 
 def exercise(studio, root, host, output, page):
@@ -122,7 +102,7 @@ def exercise(studio, root, host, output, page):
             original.crop(region), changed.crop(region)
         ).getbbox()
         # Delete a space in the first line, or reduce Processing's Gap from 12 to 2.
-        view.click(418, 127)
+        view.click(461, 138)
         view.press(key.VK_HOME)
         if page == "Processing":
             for _ in range(3):
@@ -148,9 +128,9 @@ def exercise(studio, root, host, output, page):
         wait("预览窗口已关闭")
         view.close()
         wait("有 1 份未保存的文档")
-        view.click(1010, 35)
+        view.command("cancel")
         wait("已取消关闭")
-        view.click(535, 35)
+        view.command("undo")
         wait("dirty=0")
         assert entry.read_bytes() == saved
         view.close()

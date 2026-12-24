@@ -11,8 +11,32 @@ from pathlib import Path
 
 import win32con as key
 import win32gui
-from project_navigation_win32 import View, launch
+from project_navigation_win32 import View, capture, launch
 from project_preview_win32 import preview_window
+
+
+def check_row_alignment(view):
+    # At the default window size the list starts at 126 dp and rows are 30 dp.
+    # Measure visible ink independently for the heading, property, value and binding.
+    frame = capture(view).convert("L")
+    for label, left, right, center in [
+        ("Dashboard", 856, 947, 141),
+        ("Gap", 860, 903, 231),
+        ("14", 1030, 1055, 231),
+        ("资源", 888, 917, 291),
+    ]:
+        x, y, end, bottom = [
+            round(v * view.scale) for v in (left, center - 14, right, center + 14)
+        ]
+        background = frame.getpixel((x, y))
+        ink = (
+            frame.crop((x, y, end, bottom))
+            .point(lambda value: 255 if abs(value - background) > 45 else 0)
+            .getbbox()
+        )
+        assert ink, label
+        offset = (ink[1] + ink[3] - (bottom - y)) / (2 * view.scale)
+        assert abs(offset) <= 2, (label, offset)
 
 
 def check_paper(log):
@@ -55,45 +79,58 @@ def exercise(exe, root, light):
             for ch in text:
                 win32gui.PostMessage(view.window, key.WM_CHAR, ord(ch), 1)
             time.sleep(0.15)
-            view.click(93, 465)
+            view.command("apply")
 
-        # Locate a nested binding from the code editor before browsing the other rows.
-        view.click(520, 411)
+        # The title image is loaded asynchronously after the first frame.
+        # Verify both native icons before sending the first pointer event.
+        deadline = time.monotonic() + 5
+        while not win32gui.SendMessage(view.window, key.WM_GETICON, key.ICON_BIG, 0):
+            assert time.monotonic() < deadline, "Studio window icon missing"
+            time.sleep(0.04)
+        assert win32gui.SendMessage(view.window, key.WM_GETICON, key.ICON_SMALL, 0)
+        # Allow the initial window layout to settle before targeting the nested binding.
+        time.sleep(0.2)
+        view.click(619, 422)
         view.press(key.VK_F9)
         wait("panel=sample.name")
         view.press(key.VK_HOME)
+        wait("panel=Dashboard 同类型控件")
+        view.press(key.VK_DOWN)
         wait("panel=Panel.Flex")
-        view.click(100, 198)
+        view.click(924, 231)
         wait("panel=Panel.Gap")
+        check_row_alignment(view)
         enter("8")
         wait("dirty=1")
-        view.click(530, 35)
+        view.command("undo")
         wait("dirty=0")
-        view.click(100, 335)
+        view.click(924, 381)
         wait("panel=zh-CN    监听")
         wait("translations/sources/studio.monitor.json:")
         view.press(key.VK_END)
         wait("panel=TextBlock.Foreground")
-        for _ in range(4):
+        for _ in range(5):
             view.press(key.VK_UP)
         wait("panel=resources.accent 项目引用    2 处")
-        view.click(115, 575)
+        view.click(927, 605)
         wait("file=Detail.gui")
         wait("history=1")
         wait("panel=resources.accent")
-        view.click(905, 35)
+        view.command("back")
         wait("file=Main.gui")
         wait("history=0")
         wait("panel=resources.accent")
         view.press(key.VK_F6)
         view.press(key.VK_HOME)
+        wait("panel=Dashboard 同类型控件")
+        view.press(key.VK_DOWN)
         wait("panel=Panel.Flex")
-        view.click(110, 266)
+        view.click(924, 291)
         wait("panel=resources.paper")
         enter("bad")
         wait("请输入一个 JSON 标量")
         assert profile.read_bytes() == data.encode()
-        view.click(116, 266)
+        view.click(924, 291)
         enter('"#e4efff"')
         wait("已保存配置    paper")
         updated = data.replace(r"\u0023f5fafb", "#e4efff").encode()
@@ -105,10 +142,10 @@ def exercise(exe, root, light):
         view.press(key.VK_F10)
         wait("预览已显示    Main  360 × 288 dp  en")
         assert check_paper(log) != pid
-        view.click(1020, 705)
+        view.command("stop_preview")
         wait("预览已停止")
 
-        view.click(90, 130)
+        view.click(940, 138)
         view.press(key.VK_END)
         view.press(key.VK_UP)
         view.press(key.VK_UP)
@@ -119,7 +156,7 @@ def exercise(exe, root, light):
         assert profile.read_bytes() == saved
         external = saved + b"\n"
         profile.write_bytes(external)
-        view.click(140, 278)
+        view.click(932, 305)
         enter('"Studio C"')
         wait("配置已被外部修改，未覆盖")
         assert profile.read_bytes() == external and source.read_bytes() == original

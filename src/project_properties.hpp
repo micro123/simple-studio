@@ -6,6 +6,7 @@ namespace StudioProject
 {
     enum class Kind
     {
+        Control,
         Property,
         Model,
         Resource,

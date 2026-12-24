@@ -29,9 +29,20 @@ endfunction()
 find_package(nlohmann_json 3.12 CONFIG REQUIRED)
 set_source_files_properties(src/project_properties.cpp PROPERTIES COMPILE_DEFINITIONS JSON_DIAGNOSTIC_POSITIONS=1)
 studio_executable(simple-studio src/main.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
-                  src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
+                  src/workspace.cpp src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
+set(studio_shell
+  "${CMAKE_CURRENT_SOURCE_DIR}/ui/Workbench.gui"
+  "${CMAKE_CURRENT_SOURCE_DIR}/ui/Studio.png"
+  "${CMAKE_CURRENT_SOURCE_DIR}/ui/StudioIcons.ttf")
+add_custom_target(studio-ui
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:simple-studio>/ui"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${studio_shell} "$<TARGET_FILE_DIR:simple-studio>/ui"
+  SOURCES ${studio_shell} VERBATIM)
+add_dependencies(simple-studio studio-ui)
+install(FILES ${studio_shell} DESTINATION "${CMAKE_INSTALL_BINDIR}/ui")
 add_subdirectory(preview_host)
 studio_executable(simple-studio-preview preview_host/main.cpp)
+add_dependencies(simple-studio-preview studio-ui)
 target_link_libraries(simple-studio-preview PRIVATE studio-preview-host)
 add_dependencies(simple-studio simple-studio-preview)
 include(cmake/StudioCandidate.cmake)

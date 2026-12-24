@@ -1,0 +1,338 @@
+// The shell is also a standalone Studio preview. The controller supplies live documents and commands.
+style Chrome {
+    Background: resource("dark") ? "#1c2029" : "#f5f7fb";
+    Foreground: resource("dark") ? "#e2e7f1" : "#273349";
+}
+style Side {
+    Background: resource("dark") ? "#191d25" : "#f8f9fc";
+    Foreground: resource("dark") ? "#cbd4e3" : "#36455c";
+}
+style Paper {
+    Background: resource("dark") ? "#12151c" : "#ffffff";
+    Foreground: resource("dark") ? "#dbe2ed" : "#26364d";
+}
+style Rule {
+    Background: resource("dark") ? "#303644" : "#d8deea";
+}
+style Muted {
+    Foreground: resource("dark") ? "#a0aec4" : "#566582";
+    FontSize: 13;
+}
+style Accent {
+    Foreground: resource("dark") ? "#91b7ff" : "#2356ae";
+}
+style Tool {
+    Background: "#00000000";
+    Foreground: resource("dark") ? "#dce3ef" : "#293851";
+    BorderWidth: 0;
+    FontSize: 14;
+}
+style Hover {
+    Background: resource("dark") ? "#313a4c" : "#e2e9f6";
+}
+style Press {
+    Background: resource("dark") ? "#354969" : "#cedefb";
+}
+style Focus {
+    BorderColor: resource("dark") ? "#94b9ff" : "#245bd0";
+    Background: resource("dark") ? "#3a516f" : "#ccdffd";
+}
+style PrimaryFocus {
+    Background: "#164ea6";
+    Foreground: "#ffffff";
+}
+style PrimaryPress {
+    Background: "#163e9c";
+    Foreground: "#ffffff";
+}
+style Primary {
+    Background: "#3265d7";
+    Foreground: "#ffffff";
+    BorderWidth: 0;
+    Accent: "#ffffff";
+    FontSize: 14;
+}
+style PrimaryHover {
+    Background: "#2452bb";
+    Foreground: "#ffffff";
+}
+style DisabledTool {
+    Foreground: resource("dark") ? "#758299" : "#79859a";
+    Background: "#00000000";
+}
+component ActionCaption(glyph, label) {
+    Row {
+        HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Gap: 5;
+        Icon { Glyph: glyph; FontFamily: "Studio Icons"; FontSize: 17; Width: 17; Height: 20; VerticalAlignment: "Center"; }
+        TextBlock { Text: label; Wrap: false; VerticalAlignment: "Center"; }
+    }
+}
+
+component Main {
+    Grid Shell {
+        ColumnSpec: "*"; RowSpec: "52,1,*,auto,1,30"; Gap: 0;
+        Style: "Paper"; FontSize: 14;
+        Accent: resource("dark") ? "#85adff" : "#2e5fc7";
+
+        TitleBar {
+            Title: "Simple Studio - Project"; BarHeight: 52; MinimumCenterWidth: 24; Style: "Chrome";
+            TitleBarContent {
+                Area: "Left"; Width: 180; HitMode: "Drag"; Height: 52; Padding: "12 0 0 0"; Gap: 4;
+                ImageView Brand {
+                    Width: 31; Height: 31; Padding: 0; VerticalAlignment: "Center";
+                    Source: "@bin:/ui/Studio.png"; Stretch: "Uniform"; IsHitTestVisible: false;
+                }
+                TextBlock { Text: "Simple Studio"; FontSize: 17; FontWeight: 600; VerticalAlignment: "Center"; Margin: "6 0 14 0"; }
+            }
+            TitleBarContent {
+                Area: "Center"; HitMode: "Drag"; Height: 52; CollapseBelowWidth: 1030;
+                TextBlock DocumentTitle { Wrap: false; ScrollOnOverflow: true; Flex: 1; Style: "Muted"; VerticalAlignment: "Center"; }
+            }
+            TitleBarContent Commands {
+                Area: "Right"; HitMode: "Auto"; Height: 52; Gap: 4; Padding: "0 0 12 0";
+                Row RunTools {
+                    Gap: 3;
+                    Button Build {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                        SemanticName: "调试  F11"; Width: 96; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                        ActionCaption { glyph: "\ue600"; label: "调试  F11"; }
+                    }
+                    Button Test {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                        SemanticName: "回归  F2"; Width: 86; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                        ActionCaption { glyph: "\ue601"; label: "回归  F2"; }
+                    }
+                    Button EndRun {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                        SemanticName: "结束"; Width: 62; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                        ActionCaption { glyph: "\ue602"; label: "结束"; }
+                    }
+                    Border { Width: 1; Height: 22; Style: "Rule"; VerticalAlignment: "Center"; Margin: "6 0 8 0"; }
+                }
+                Button Preview {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                    SemanticName: "预览 A  F7"; Width: 102; Height: 32; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus";
+                    ActionCaption { glyph: "\ue603"; label: "预览  F7"; }
+                }
+                Button Alternate {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                    SemanticName: "预览 B  F10"; Width: 108; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    ActionCaption { glyph: "\ue604"; label: "预览 B  F10"; }
+                }
+                Button StopPreview {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                    SemanticName: "停止"; Width: 62; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                    ActionCaption { glyph: "\ue602"; label: "停止"; }
+                }
+            }
+            TitleBarContent Confirm {
+                Area: "Right"; HitMode: "Auto"; Height: 52; Width: 584; Gap: 8;
+                Visibility: "Collapsed"; Padding: "8 0 12 0";
+                Icon { Source: "Warning"; Width: 19; Height: 19; VerticalAlignment: "Center"; }
+                TextBlock Question { Flex: 1; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: "Center"; }
+                Button Discard {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                    SemanticName: "放弃修改"; Width: 110; Height: 34; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    ActionCaption { glyph: "\ue60d"; label: "放弃修改"; }
+                }
+                Button Cancel {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                    SemanticName: "取消"; Width: 84; Height: 34; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus";
+                    ActionCaption { glyph: "\ue608"; label: "取消"; }
+                }
+            }
+        }
+        Border { Style: "Rule"; }
+        Grid Body {
+            ColumnSpec: "54,1,*"; RowSpec: "*"; Gap: 0;
+            Panel Rail {
+                Padding: "4 10 4 10"; Gap: 7; Style: "Chrome";
+                Button Explorer {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 6;
+                    Text: "项目"; Width: 46; Height: 54; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    Panel { IsHitTestVisible: false; Gap: 3; HorizontalAlignment: "Center"; VerticalAlignment: "Center";
+                        Icon { Source: "Folder"; Width: 21; Height: 21; HorizontalAlignment: "Center"; }
+                        TextBlock { Text: "项目"; FontSize: 12; HorizontalAlignment: "Center"; }
+                    }
+                }
+                Button Symbols {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 6;
+                    Text: "大纲"; Width: 46; Height: 54; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    Panel { IsHitTestVisible: false; Gap: 3; HorizontalAlignment: "Center"; VerticalAlignment: "Center";
+                        Icon { Glyph: "\ue60f"; FontFamily: "Studio Icons"; FontSize: 22; Width: 22; Height: 22; HorizontalAlignment: "Center"; }
+                        TextBlock { Text: "大纲"; FontSize: 12; HorizontalAlignment: "Center"; }
+                    }
+                }
+                Button Inspect {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 6;
+                    Text: "属性"; SemanticName: "属性 F9"; Width: 46; Height: 54; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    Panel { IsHitTestVisible: false; Gap: 3; HorizontalAlignment: "Center"; VerticalAlignment: "Center";
+                        Icon { Glyph: "\ue610"; FontFamily: "Studio Icons"; FontSize: 22; Width: 22; Height: 22; HorizontalAlignment: "Center"; }
+                        TextBlock { Text: "属性"; FontSize: 12; HorizontalAlignment: "Center"; }
+                    }
+                }
+                Button Problems {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 6;
+                    Text: "问题"; SemanticName: "下一处待核对 F8"; Width: 46; Height: 54; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    Panel { IsHitTestVisible: false; Gap: 3; HorizontalAlignment: "Center"; VerticalAlignment: "Center";
+                        Icon { Source: "Warning"; Width: 20; Height: 20; HorizontalAlignment: "Center"; }
+                        TextBlock { Text: "问题"; FontSize: 12; HorizontalAlignment: "Center"; }
+                    }
+                }
+            }
+            Border { Style: "Rule"; }
+            Grid {
+                ColumnSpec: "*"; RowSpec: "38,1,*"; Gap: 0; Style: "Paper";
+                Row {
+                    Gap: 5; Padding: "12 0 7 0"; Style: "Side";
+                    MenuBar TopMenu {
+                        Width: 184; Height: 32; VerticalAlignment: "Center"; Style: "Side";
+                        MenuButton FileMenu { Text: "文件"; Width: 56; }
+                        MenuButton ViewMenu { Text: "视图"; Width: 56; }
+                        MenuButton RunMenu { Text: "运行"; Width: 56; }
+                    }
+                    Border { Width: 1; Height: 16; Style: "Rule"; VerticalAlignment: "Center"; Margin: "0 0 6 0"; }
+                    TextBlock Filename { Text: "Workbench.gui"; Flex: 1; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: "Center"; }
+                    Button Reload {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                        SemanticName: "刷新"; Width: 64; Height: 28; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                        ActionCaption { glyph: "\ue605"; label: "刷新"; }
+                    }
+                    Button Back {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                        SemanticName: "返回"; Width: 64; Height: 28; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                        ActionCaption { glyph: "\ue606"; label: "返回"; }
+                    }
+                    Button Definition {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                        SemanticName: "转到定义"; Width: 95; Height: 28; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                        ActionCaption { glyph: "\ue607"; label: "转到定义"; }
+                    }
+                    Border { Width: 1; Height: 17; Margin: "5 0"; VerticalAlignment: "Center"; Style: "Rule"; }
+                    Button Undo {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                        SemanticName: "撤销"; Width: 64; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                        ActionCaption { glyph: "\ue608"; label: "撤销"; }
+                    }
+                    Button Redo {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                        SemanticName: "重做"; Width: 64; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                        ActionCaption { glyph: "\ue609"; label: "重做"; }
+                    }
+                    Button Save {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                        SemanticName: "保存"; Width: 64; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                        ActionCaption { glyph: "\ue60a"; label: "保存"; }
+                    }
+                    Button CloseTab {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                        SemanticName: "关闭"; Width: 64; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                        ActionCaption { glyph: "\ue60b"; label: "关闭"; }
+                    }
+                }
+                Border { Style: "Rule"; }
+                DockLayout Documents { Style: "Paper"; }
+            }
+        }
+        Panel Output {
+            Gap: 0; Style: "Chrome";
+            TextBlock RunStatus { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Muted"; Visibility: "Collapsed"; }
+            TextBlock Runtime { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Accent"; Visibility: "Collapsed"; }
+            TextBlock Versions { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Muted"; Visibility: "Collapsed"; }
+            TextBlock PreviewStatus { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Accent"; Visibility: "Collapsed"; }
+        }
+        Border { Style: "Rule"; }
+        Row StatusLine {
+            Padding: "0 0 14 0"; Gap: 12; Style: "Chrome";
+            Row { Width: 68; Gap: 5; Padding: "8 0"; Background: "#3265d7";
+                Icon { Glyph: "\ue614"; FontFamily: "Studio Icons"; FontSize: 16; Width: 16; Height: 17; VerticalAlignment: "Center"; Foreground: "#ffffff"; }
+                TextBlock { Text: "GUI"; FontSize: 12; FontWeight: 600; Foreground: "#ffffff"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; }
+            }
+            TextBlock Summary { Text: "1 个文件    1 个组件    0 处待核对"; Style: "Muted"; Wrap: false; VerticalAlignment: "Center"; }
+            Border { Width: 1; Height: 14; Style: "Rule"; VerticalAlignment: "Center"; }
+            TextBlock Status { Text: "就绪"; Flex: 1; Style: "Accent"; FontSize: 13; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: "Center"; }
+            Icon { Glyph: "\ue616"; Width: 15; Height: 16; FontFamily: "Studio Icons"; FontSize: 15; VerticalAlignment: "Center"; Foreground: resource("dark") ? "#a0aec4" : "#566582"; }
+            TextBlock Position { Text: "行 1    列 1"; Style: "Muted"; Wrap: false; VerticalAlignment: "Center"; }
+            TextBlock { Text: "UTF-8"; Style: "Muted"; Wrap: false; VerticalAlignment: "Center"; }
+        }
+    }
+}
+
+component ProjectPane {
+    DockItem { Key: "project"; Header: "\ue60e  项目文件"; CanFloat: false; CanAutoHide: false; Style: "Side";
+        ListBox Files { TextField: 1; RowHeight: 31; SemanticName: "入口与依赖"; Style: "Side"; }
+    }
+}
+
+component OutlinePane {
+    DockItem { Key: "outline"; Header: "\ue60f  文档大纲"; CanFloat: false; CanAutoHide: false; Style: "Side";
+        ListBox Outline { TextField: 1; RowHeight: 30; SemanticName: "导入与组件"; Style: "Side"; }
+    }
+}
+
+component PropertyRow {
+    Row {
+        Padding: "6 0 16 0"; Gap: 6; IsHitTestVisible: false;
+        Icon {
+            Visibility: heading ? "Visible" : "Collapsed";
+            Glyph: "\ue612"; FontFamily: "Studio Icons"; FontSize: 17;
+            Width: 18; Height: 18; VerticalAlignment: "Center"; Style: "Accent";
+        }
+        Border {
+            Visibility: heading ? "Collapsed" : "Visible";
+            Width: 1; Height: 20; VerticalAlignment: "Center"; Margin: "8 0 16 0"; Style: "Rule";
+        }
+        Row {
+            Visibility: binding ? "Visible" : "Collapsed"; Gap: 5; Margin: "4 0 0 0";
+            Icon { Glyph: "\ue615"; FontFamily: "Studio Icons"; FontSize: 14; Width: 14; Height: 16; Style: "Muted"; VerticalAlignment: "Center"; }
+            TextBlock {
+                Text: category; FontSize: 12; VerticalAlignment: "Center";
+                Foreground: resource("dark") ? "#72d1ba" : "#086756";
+            }
+        }
+        TextBlock {
+            Text: item; Flex: 1; Wrap: false; VerticalAlignment: "Center";
+            FontWeight: heading ? 600 : 400; FontSize: binding ? 13 : 14;
+            Foreground: heading ? (resource("dark") ? "#a9c6ff" : "#184b9f") : (resource("dark") ? "#d2dbe9" : "#32415b");
+        }
+        TextBlock {
+            Text: hint; MaxWidth: 92; Wrap: false; VerticalAlignment: "Center";
+            Style: "Muted"; FontSize: 12;
+        }
+    }
+}
+
+component PropertyPane {
+    DockItem { Key: "properties"; Header: "\ue610  属性与绑定"; CanFloat: false; CanAutoHide: false; Style: "Side";
+        Grid {
+            ColumnSpec: "*"; RowSpec: "2*,1,24,34,34,1,28,*"; Padding: "10 4 10 8"; Gap: 6; Style: "Side";
+            ItemsView Properties {
+                RowHeight: 30; SemanticName: "控件、属性与绑定"; Style: "Side";
+                ItemTemplate { Fallback: true; Component: "PropertyRow"; }
+            }
+            Border { Style: "Rule"; }
+            TextBlock Detail { Wrap: false; ScrollOnOverflow: true; Style: "Accent"; VerticalAlignment: "Center"; }
+            TextBox Input { SemanticName: "属性值"; Padding: 6; Style: "Paper"; BorderWidth: 1; BorderColor: resource("dark") ? "#46526a" : "#a5b3ca"; CornerRadius: 5; }
+            Grid {
+                ColumnSpec: "*"; RowSpec: "*";
+                Button Apply {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; Height: 34;
+                    Grid.Row: 0; Grid.Column: 0; SemanticName: "应用到草稿"; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus"; Disabled: "DisabledTool";
+                    ActionCaption { glyph: "\ue60c"; label: "应用到草稿"; }
+                }
+                Button Write {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; Height: 34;
+                    Grid.Row: 0; Grid.Column: 0; SemanticName: "保存配置"; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus"; Disabled: "DisabledTool"; Visibility: "Collapsed";
+                    ActionCaption { glyph: "\ue60a"; label: "保存配置"; }
+                }
+            }
+            Border { Style: "Rule"; }
+            Row {
+                Gap: 6;
+                Icon { Glyph: "\ue615"; FontFamily: "Studio Icons"; FontSize: 17; Width: 17; Height: 18; VerticalAlignment: "Center"; Style: "Accent"; }
+                TextBlock Count { Text: "项目引用"; FontWeight: 600; VerticalAlignment: "Center"; Wrap: false; Flex: 1; }
+            }
+            ListBox References { TextField: 1; RowHeight: 30; SemanticName: "项目引用"; Style: "Side"; }
+        }
+    }
+}

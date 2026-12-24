@@ -72,12 +72,12 @@ def exercise(studio, profile, output):
         inspector.press(key.VK_F4)
         wait(f"file=Settings.gui range={start}-{start + 8}")
         wait("已定位  Settings.gui")
-        view.click(1020, 630)
+        view.command("stop_run")
         wait("候选已停止")
         view.press(key.VK_F2)
         wait("回归通过    3 步")
         wait("已读取 1 个窗口")
-        view.click(1020, 630)
+        view.command("stop_run")
         wait("候选已停止")
         copy.write_bytes(
             script.replace(b'"wait_visible", "Output"', b'"toggle", "Output"')
@@ -94,7 +94,7 @@ def exercise(studio, profile, output):
         wait("dirty=1")
         inspector.press(key.VK_F4)
         wait("工作台与运行时版本不同，保留当前草稿")
-        view.click(545, 35)
+        view.command("undo")
         wait("dirty=0")
         assert (root / "Settings.gui").read_bytes() == original
         assert (output / "profile/config/library.sqlite3").is_file()
@@ -169,7 +169,7 @@ def volume_regression(studio, profile, output):
             pid = int(re.findall(rb"PID (\d+)", log.read_bytes())[-1])
             assert pid not in pids
             pids.add(pid)
-            view.click(1020, 630)
+            view.command("stop_run")
             wait("候选已停止")
             with sqlite3.connect(
                 (data / "config/library.sqlite3").as_uri() + "?mode=ro", uri=True

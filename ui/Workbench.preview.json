@@ -1,0 +1,10 @@
+{
+  "width": 1080,
+  "height": 740,
+  "language": "zh-CN",
+  "font_family": "Microsoft YaHei UI",
+  "font_size": 14,
+  "dark": true,
+  "resources": { "dark": true },
+  "alternate": { "width": 920, "height": 560 }
+}

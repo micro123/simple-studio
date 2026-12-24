@@ -1439,7 +1439,7 @@ try
 {
     std::setlocale(LC_CTYPE, "");
     str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
-    str     candidate;
+    str     candidate, workspace_path;
     bool    help {}, verbose {}, light {};
     Subtree subtree;
     CommandLineParser parser;
@@ -1447,6 +1447,7 @@ try
     take(parser.add_flag("light", light, 'l', "使用浅色主题"));
     take(parser.add_option("record", record, 'r', "TEST.py", "连接单窗口应用，录制语义操作并导出 Python 测试"));
     take(parser.add_option("project", project, 'd', "DIR", "启用指定项目目录内的源码定位与单值修改"));
+    take(parser.add_option("workspace", workspace_path, 0, "FILE", "创建或重开受信任的工作区，重开时无需项目参数"));
     take(parser.add_option("entry", entry, 'i', "PAGE.gui", "打开多文档项目工作台，路径相对于 --project"));
     take(parser.add_option("preview-host", preview_host, 0, "EXE", "为 F7 指定受信任的项目预览程序，需配合 --entry"));
     take(parser.add_option("candidate", candidate, 0, "PROFILE", "受信任的 CMake 候选文件，F11 调试，F2 回归"));
@@ -1467,6 +1468,30 @@ try
     {
         return 2;
     }
+    StudioProject::Workspace session;
+    if (!workspace_path.empty())
+    {
+        session.file = std::filesystem::absolute(workspace_path);
+        if (std::filesystem::exists(session.file))
+        {
+            if (!project.empty() || !entry.empty() || !preview_host.empty() || !candidate.empty())
+            {
+                std::cerr << "已有工作区只需传入 --workspace，请勿重复指定项目参数。\n";
+                return 2;
+            }
+            session.load();
+            project      = session.project;
+            entry        = session.entry;
+            preview_host = session.host;
+            candidate    = session.candidate;
+            light |= session.light;
+        }
+        else if (entry.empty() || project.empty())
+        {
+            std::cerr << "新建工作区需要 --project 和 --entry。\n";
+            return 2;
+        }
+    }
     if ((!candidate.empty() && (entry.empty() || !application.empty())) || (!preview_host.empty() && entry.empty()) ||
         (!output.empty() && preview.empty()) || (!baseline.empty() && output.empty()))
     {
@@ -1482,7 +1507,9 @@ try
         take(register_ui_controls());
         auto               directory = std::filesystem::canonical(project);
         ApplicationOptions options;
-        options.window.title                    = "Simple Studio - Project";
+        options.window.title = "Simple Studio - Project";
+        options.window.style =
+            Platform::WindowStyle::Bare | Platform::WindowStyle::Resizable | Platform::WindowStyle::CloseButton;
         options.window.width                    = 1080;
         options.window.height                   = 740;
         options.window.size_constraints.minimum = {920, 560};
@@ -1493,7 +1520,9 @@ try
                                                                                     .face_index = font.face_index};
         auto app                                = take(Application::create(std::move(options)));
         {
-            StudioProject::Workbench workbench(*app, directory, entry, light, verbose, preview_host, candidate);
+            session.host      = preview_host;
+            session.candidate = candidate;
+            StudioProject::Workbench workbench(*app, directory, entry, light, verbose, session);
             std::unique_ptr<Studio>  inspector;
             Connection               retired;
             WindowId                 inspector_id {};

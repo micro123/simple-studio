@@ -1,5 +1,8 @@
 #include "workbench.hpp"
 #include "source.hpp"
+#include <libsimple/extras/crypto/crypto.hpp>
+#include <libsimple/native_gui/menu.hpp>
+#include <libsimple/native_gui/image.hpp>
 #include <libsimple/platform/system_font.hpp>
 #include <libsimple/reflection/data/sequence_view.hpp>
 #include <iostream>
@@ -11,10 +14,12 @@ namespace StudioProject
     namespace fs = std::filesystem;
 
     Workbench::Workbench(Application &host, std::filesystem::path project, std::filesystem::path page_path, bool light,
-                         bool verbose, const str &host_path, const str &candidate)
+                         bool verbose, const Workspace &settings)
         : app(host), window(app.window()), root(std::move(project)), entry(std::move(page_path)),
           index(take(read(root, entry))), colors(fluent_palette(!light))
     {
+        const auto &host_path = settings.host;
+        const auto &candidate = settings.candidate;
         if (host_path.empty())
         {
             auto binary     = fs::path("simple-studio-preview");
@@ -34,34 +39,152 @@ namespace StudioProject
             mono = take(app.load_font(
                 {.path = font->path.to_string(), .family = "Studio Code", .face_index = font->face_index}));
         }
-        auto page = std::make_unique<Container>(Flow::Grid);
-        take(page->set_layout({
-            .padding = {20, 16},
-            .gap     = 12
+        take(load_studio_icons(app, true));
+        dark               = !light;
+        auto      document = take(UiDocument::load(Path::app_binary_dir() / "ui/Workbench.gui"));
+        UiContext context;
+        context.resources = std::make_shared<UiResources>();
+        take(context.resources->set_snapshot({
+            {"dark", dark}
         }));
-        take(page->set_grid_columns({GridTrack::star()}));
-        take(page->set_grid_rows(
-            {GridTrack::pixels(40), GridTrack::star(), GridTrack::automatic(), GridTrack::pixels(38)}));
-        auto *tools = add<Container>(*page, {}, Flow::Grid);
-        take(tools->set_grid_rows({GridTrack::star()}));
-        take(tools->set_grid_columns({GridTrack::star()}));
-        bar = add<Container>(*tools, {.gap = 8}, Flow::Row);
-        label(*bar, "项目工作台", colors.text, 21, 700, {.vertical_alignment = Alignment::Center});
-        summary = label(*bar, "", colors.secondary_text, 14, 400, {.flex = 1, .vertical_alignment = Alignment::Center});
-        summary->set_scroll_on_overflow(true);
-        auto button = [&](Container &parent, str title, float width, bool primary, auto action)
+        auto page          = take(document.instantiate(window, "Main", context));
+        auto project_pane  = take(document.instantiate(window, "ProjectPane", context));
+        auto outline_pane  = take(document.instantiate(window, "OutlinePane", context));
+        auto property_pane = take(document.instantiate(window, "PropertyPane", context));
+        auto named         = [&]<typename T>(T *&target, const char *name)
         {
-            auto *b       = add<Button>(parent, {.width = width, .height = 38, .padding = 4}, title);
-            auto  caption = std::make_unique<TextBlock>(title);
-            caption->set_wrap(false);
-            take(caption->set_layout(
-                {.horizontal_alignment = Alignment::Center, .vertical_alignment = Alignment::Center}));
-            take(b->set_content(std::move(caption)));
-            take(b->set_pointer_focus(false));
-            take(apply_fluent_button(*b, colors, primary));
-            take(links.add(b->clicked.connect(action)));
-            return b;
+            for (auto *component : {page.get(), project_pane.get(), outline_pane.get(), property_pane.get()})
+            {
+                if ((target = dynamic_cast<T *>(component->named(name))))
+                {
+                    return;
+                }
+            }
+            throw std::runtime_error(std::format("Workbench.gui 缺少控件或类型错误    {}", name));
         };
+        MenuButton *file_menu, *view_menu, *run_menu;
+        named(file_menu, "FileMenu");
+        named(view_menu, "ViewMenu");
+        named(run_menu, "RunMenu");
+        for (auto *menu : {file_menu, view_menu, run_menu})
+        {
+            take(menu->set_menu_background(colors.surface));
+            take(menu->set_menu_foreground(colors.text));
+            take(menu->header().set_style({
+                .foreground   = colors.text,
+                .background   = Color {0, 0, 0, 0},
+                .border_width = 0
+            }));
+        }
+        auto command = [&](const char *name, auto action, MenuButton *menu = nullptr, str label = {}, str key = {})
+        {
+            Button *button;
+            named(button, name);
+            take(button->set_pointer_focus(false));
+            take(links.add(button->clicked.connect(action)));
+            if (menu)
+            {
+                auto item = std::make_unique<MenuItem>();
+                take(item->set_text(std::move(label)));
+                take(item->set_shortcut(key));
+                take(links.add(item->clicked.connect(action)));
+                menu_buttons.emplace_back(item.get(), button);
+                take(menu->append_item(std::move(item)));
+            }
+            return button;
+        };
+#ifdef _WIN32
+        ImageView *brand;
+        named(brand, "Brand");
+        take(links.add(brand->loaded.connect(
+            [this, brand]
+            {
+                const auto     &frame = *brand->frame();
+                Platform::Image icon;
+                icon.width  = frame.width;
+                icon.height = frame.height;
+                icon.stride = frame.stride;
+                icon.pixels.assign(frame.pixels.begin(), frame.pixels.end());
+                if (auto result = window.native_window()->set_icon(std::span {&icon, 1}); !result)
+                {
+                    note(result.error().message);
+                }
+            })));
+#endif
+        named(bar, "Commands");
+        named(body, "Body");
+        named(confirm, "Confirm");
+        named(question, "Question");
+        named(dock, "Documents");
+        named(detail, "Detail");
+        named(input, "Input");
+        named(count, "Count");
+        named(status, "Status");
+        named(summary, "Summary");
+        named(runtime, "Runtime");
+        named(preview_status, "PreviewStatus");
+        named(filename, "Filename");
+        named(caption, "DocumentTitle");
+        named(position, "Position");
+        take(filename->set_text(Path {root.native()}.filename()));
+        auto list = [&](auto *&target, const char *name)
+        {
+            named(target, name);
+            take(target->set_selection_border_visible(false));
+            take(target->set_row_colors({.hover = colors.hover, .selection = colors.info_surface}));
+        };
+        list(files, "Files");
+        list(outline, "Outline");
+        list(properties, "Properties");
+        list(references, "References");
+        take(properties->set_item_context(
+            [this](const Any &, const ItemContext &row, Ref<const ISequenceSnapshot>) -> Result<ItemScope>
+            {
+                const auto &field = fields.rows[visible[row.index]];
+                str         category, hint;
+                switch (field.kind)
+                {
+                case Kind::Control:
+                    if (field.key != field.title)
+                    {
+                        hint = field.key;
+                    }
+                    break;
+                case Kind::Property:
+                    {
+                        auto        range = field.site.range;
+                        const auto &doc   = *index.files[field.site.file].session.document();
+                        const auto &text  = doc.text();
+                        if (range.end - range.begin <= 18 &&
+                            (row.index + 1 == visible.size() ||
+                             fields.rows[visible[row.index + 1]].kind == Kind::Property ||
+                             fields.rows[visible[row.index + 1]].kind == Kind::Control))
+                        {
+                            hint = text.substr(range.begin, range.end - range.begin);
+                            if (hint.find_first_of("\r\n") != str::npos)
+                            {
+                                hint.clear();
+                            }
+                        }
+                        break;
+                    }
+                case Kind::Resource:
+                    category = "资源";
+                    break;
+                case Kind::Model:
+                    category = "模型";
+                    break;
+                case Kind::Translation:
+                    category = "翻译";
+                    break;
+                }
+                ItemScope scope;
+                scope.roots.emplace("heading", Any {field.kind == Kind::Control}.as_read_only());
+                scope.roots.emplace("binding", Any {!category.empty()}.as_read_only());
+                scope.roots.emplace("category", Any {std::move(category)}.as_read_only());
+                scope.roots.emplace("hint", Any {std::move(hint)}.as_read_only());
+                return scope;
+            }));
         auto save_action = [this]
         {
             publish();
@@ -101,98 +224,77 @@ namespace StudioProject
                     });
             }
         };
-        undo  = button(*bar, "撤销", 62, false,
-                       [this]
-                       {
-                          take(tabs.at(*active).editor->undo());
-                       });
-        redo  = button(*bar, "重做", 62, false,
-                       [this]
-                       {
-                          take(tabs.at(*active).editor->redo());
-                       });
-        save  = button(*bar, "保存", 68, true, save_action);
-        close = button(*bar, "关闭", 62, false, close_active);
-        button(*bar, "刷新", 68, false, refresh_action);
-        back = button(*bar, "返回", 84, false, go_back);
-        button(*bar, "转到定义", 94, false, go_to);
-        confirm  = add<Container>(*tools, {.gap = 10, .row = 0, .column = 0}, Flow::Row);
-        question = label(*confirm, "", colors.text, 16, 600, {.flex = 1, .vertical_alignment = Alignment::Center});
-        question->set_scroll_on_overflow(true);
-        discard = button(*confirm, "放弃修改", 110, false,
-                         [this]
-                         {
-                             pending.push_back(
-                                 [this]
-                                 {
-                                     dismiss(true);
-                                 });
-                         });
-        cancel  = button(*confirm, "取消", 90, true,
-                         [this]
-                         {
-                            dismiss(false);
-                         });
-        take(confirm->set_visibility(Visibility::Collapsed));
-        body = add<Container>(*page, {.gap = 14}, Flow::Grid);
-        take(body->set_grid_columns({GridTrack::pixels(268), GridTrack::star()}));
-        take(body->set_grid_rows({GridTrack::star()}));
-        auto panel = [&]
-        {
-            auto *box = add<Container>(*body, {.padding = 14, .gap = 10}, Flow::Grid);
-            take(box->set_grid_columns({GridTrack::star()}));
-            take(box->set_style({.background = colors.surface}));
-            take(box->set_corner_radius(10));
-            return box;
-        };
-        auto *sidebar = panel();
-        take(sidebar->set_grid_rows({GridTrack::star()}));
-        navigation = add<Container>(*sidebar, {.gap = 10}, Flow::Grid);
-        auto *left = navigation;
-        take(left->set_grid_columns({GridTrack::star()}));
-        take(left->set_grid_rows(
-            {GridTrack::pixels(24), GridTrack::star(2), GridTrack::pixels(24), GridTrack::star(3)}));
-        auto list = [&](Container &parent, str title)
-        {
-            auto *items = add<ListBox>(parent, {});
-            items->set_semantics(title, Role::List);
-            take(items->set_text_field(1));
-            take(items->set_row_height(34));
-            take(items->set_selection_border_visible(false));
-            take(items->set_style({.background = colors.surface, .font_size = 14}));
-            take(items->set_row_colors({.hover = colors.hover, .selection = colors.info_surface}));
-            return items;
-        };
-        label(*left, "入口与依赖", colors.text, 16, 600);
-        files = list(*left, "入口与依赖");
-        label(*left, "导入与组件", colors.text, 16, 600);
-        outline   = list(*left, "导入与组件");
-        inspector = add<Container>(*sidebar, {.gap = 8}, Flow::Grid);
-        take(inspector->set_visibility(Visibility::Collapsed));
-        take(inspector->set_grid_columns({GridTrack::star()}));
-        take(inspector->set_grid_rows({GridTrack::pixels(24), GridTrack::star(2), GridTrack::pixels(22),
-                                       GridTrack::pixels(38), GridTrack::pixels(38), GridTrack::pixels(22),
-                                       GridTrack::star()}));
-        label(*inspector, "属性与绑定", colors.text, 16, 600);
-        properties = list(*inspector, "属性与绑定");
-        detail     = label(*inspector, "", colors.info_text, 14);
-        detail->set_scroll_on_overflow(true);
-        input = add<TextBox>(*inspector, {.height = 38, .padding = 7});
-        take(input->set_style({.background = colors.canvas, .font_size = 14}));
-        auto *actions = add<Container>(*inspector, {.gap = 8}, Flow::Row);
-        auto  commit  = [this]
+        undo  = command("Undo",
+                        [this]
+                        {
+                           take(tabs.at(*active).editor->undo());
+                        });
+        redo  = command("Redo",
+                        [this]
+                        {
+                           take(tabs.at(*active).editor->redo());
+                        });
+        save  = command("Save", save_action, file_menu, "保存", "Ctrl+S");
+        close = command("CloseTab", close_active, file_menu, "关闭文档", "Ctrl+W");
+        command("Reload", refresh_action, file_menu, "刷新项目", "F5");
+        back = command("Back", go_back, view_menu, "返回", "Alt+B");
+        command("Definition", go_to, view_menu, "转到定义", "F12");
+        discard     = command("Discard",
+                              [this]
+                              {
+                              pending.push_back(
+                                  [this]
+                                  {
+                                      dismiss(true);
+                                  });
+                              });
+        cancel      = command("Cancel",
+                              [this]
+                              {
+                             dismiss(false);
+                              });
+        auto commit = [this]
         {
             apply_field();
         };
-        apply = button(*actions, "应用到草稿", 114, true, commit);
-        write = button(*actions, "保存配置", 114, true, commit);
-        button(*actions, "项目  F9", 110, false,
-               [this]
-               {
-                   toggle_properties();
-               });
-        count      = label(*inspector, "", colors.text, 15, 600);
-        references = list(*inspector, "项目引用");
+        apply       = command("Apply", commit);
+        write       = command("Write", commit);
+        auto toggle = [this]
+        {
+            pending.push_back(
+                [this]
+                {
+                    toggle_panel("properties");
+                });
+        };
+        auto browse = [this]
+        {
+            pending.push_back(
+                [this]
+                {
+                    toggle_panel("project");
+                });
+        };
+        auto problem = [this]
+        {
+            pending.push_back(
+                [this]
+                {
+                    next_problem();
+                });
+        };
+        explorer       = command("Explorer", browse, view_menu, "项目文件", "Ctrl+B");
+        inspect_button = command("Inspect", toggle, view_menu, "属性与绑定", "F9");
+        symbols_button = command("Symbols",
+                                 [this]
+                                 {
+                                     pending.push_back(
+                                         [this]
+                                         {
+                                             toggle_panel("outline");
+                                         });
+                                 });
+        command("Problems", problem, view_menu, "下一处问题", "F8");
         take(links.add(properties->changed.connect(
             [this](const str &)
             {
@@ -216,23 +318,6 @@ namespace StudioProject
                         follow_use();
                     });
             })));
-        auto *right = panel();
-
-        take(right->set_grid_rows({GridTrack::star(), GridTrack::pixels(24)}));
-        dock = add<DockLayout>(*right, {});
-        take(dock->set_style({.background = colors.canvas, .font_size = 14}));
-        status = label(*right, "", colors.info_text, 14);
-        status->set_scroll_on_overflow(true);
-        auto *messages = add<Container>(*page, {.gap = 4}, Flow::Column);
-        runtime        = label(*messages, "", colors.info_text, 14);
-        runtime->set_scroll_on_overflow(true);
-        take(runtime->set_visibility(Visibility::Collapsed));
-        preview_status = label(*messages, "", colors.info_text, 14);
-        preview_status->set_scroll_on_overflow(true);
-        take(preview_status->set_visibility(Visibility::Collapsed));
-        footer = add<Container>(*page, {.gap = 8}, Flow::Row);
-        label(*footer, "Ctrl+S  保存    F12  定义    Alt+B  返回    F8  待核对    F5  重读    F6  焦点",
-              colors.secondary_text, 14, 400, {.flex = 1, .vertical_alignment = Alignment::Center});
         auto run = [this]
         {
             start_preview();
@@ -241,47 +326,47 @@ namespace StudioProject
         {
             stop_preview("预览已停止");
         };
-        auto toggle = [this]
-        {
-            toggle_properties();
-        };
         auto alternate = [this]
         {
             start_preview(true);
         };
-        button(*footer, "属性  F9", 96, false, toggle);
-        button(*footer, "预览 A  F7", 105, true, run);
-        button(*footer, "预览 B  F10", 116, false, alternate);
-        stop_preview_button = button(*footer, "停止", 68, false, stop);
+        command("Preview", run, run_menu, "预览 A", "F7");
+        command("Alternate", alternate, run_menu, "预览 B", "F10");
+        stop_preview_button = command("StopPreview", stop, run_menu, "停止预览", "Shift+F7");
         take(stop_preview_button->set_enabled(false));
+        Container *run_tools;
+        named(run_tools, "RunTools");
+        take(run_tools->set_visibility(candidate.empty() ? Visibility::Collapsed : Visibility::Visible));
         if (!candidate.empty())
         {
             run_session     = std::make_unique<Run>();
             auto &session   = *run_session;
             session.profile = fs::absolute(candidate);
             session.scope   = take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}));
-            auto *line      = add<Container>(*messages, {.height = 38, .gap = 8}, Flow::Row);
-            session.status =
-                label(*line, "", colors.text, 14, 600, {.flex = 1, .vertical_alignment = Alignment::Center});
-            session.status->set_scroll_on_overflow(true);
-            session.build    = button(*line, "调试  F11", 106, true,
-                                      [this]
-                                      {
-                                       start_run(false);
-                                      });
-            session.test     = button(*line, "回归  F2", 102, false,
-                                      [this]
-                                      {
-                                      start_run(true);
-                                      });
-            session.stop     = button(*line, "结束", 68, false,
-                                      [this]
-                                      {
-                                      stop_run();
-                                      });
-            session.versions = label(*messages, "", colors.secondary_text, 14);
-            session.versions->set_scroll_on_overflow(true);
-            take(session.versions->set_visibility(Visibility::Collapsed));
+            named(session.status, "RunStatus");
+            named(session.versions, "Versions");
+            take(session.status->set_visibility(Visibility::Visible));
+            session.build = command(
+                "Build",
+                [this]
+                {
+                    start_run(false);
+                },
+                run_menu, "构建并调试", "F11");
+            session.test = command(
+                "Test",
+                [this]
+                {
+                    start_run(true);
+                },
+                run_menu, "运行回归", "F2");
+            session.stop = command(
+                "EndRun",
+                [this]
+                {
+                    stop_run();
+                },
+                run_menu, "结束运行", "Shift+F11");
             run_note("构建并启动    " + Path {session.profile.native()}.filename());
             session.timer = take(app.runtime().scheduler()->schedule_every(
                 std::chrono::milliseconds(150), PeriodicPolicy::FixedRateSkip, app.runtime().main_executor(),
@@ -290,8 +375,42 @@ namespace StudioProject
                     poll_run();
                 }));
         }
+        take(dock->append_item(std::move(project_pane)));
+        take(dock->append_item(std::move(outline_pane)));
+        take(dock->append_item(std::move(property_pane)));
         window.set_root(std::move(page));
-        workspace = take(DockWorkspace::create(app, window, *dock));
+        using namespace Docking;
+        LayoutSplit tools {
+            .axis     = Axis::Vertical,
+            .children = {{"files", TabGroup {{"project"}, "project"}}, {"symbols", TabGroup {{"outline"}, "outline"}}},
+            .weights  = {2,                                            3                                             }
+        };
+        LayoutSplit layout {
+            .axis     = Axis::Horizontal,
+            .children = {{"tools", std::move(tools)},
+                         {"editors", TabGroup {.central = true}},
+                         {"fields", TabGroup {{"properties"}, "properties"}}},
+            .weights  = {22,                          52,         26        }
+        };
+        take(dock->set_layout_model({
+            LayoutNode {"studio", std::move(layout)}
+        }));
+        workspace = take(DockWorkspace::create(app, window, *dock, "main",
+                                               {.floating_presentation = DockFloatingPresentation::Overlay}));
+        take(workspace->hide("main", {"properties"}));
+        take(workspace->set_default_layout());
+        take(links.add(workspace->changed.connect(
+            [this](u64)
+            {
+                sync_panels();
+                report = true;
+            })));
+        take(links.add(workspace->errors.connect(
+            [this](const Error &error)
+            {
+                note(error.message);
+            })));
+        sync_panels();
         take(links.add(files->changed.connect(
             [this](const str &)
             {
@@ -324,27 +443,35 @@ namespace StudioProject
         take(links.add(dock->selected.connect(
             [this](const str &key)
             {
-                pending.push_back(
-                    [this, id = size_t(std::stoul(key))]
+                for (const auto &[id, tab] : tabs)
+                {
+                    if (tab.item->key() == key)
                     {
-                        open(id, {}, true);
-                    });
+                        pending.push_back(
+                            [this, selected = id]
+                            {
+                                open(selected, {}, true);
+                            });
+                        break;
+                    }
+                }
             })));
         take(links.add(window.close_requested.connect(
-            [this](WindowCloseRequest &request)
+            [this, &settings](WindowCloseRequest &request)
             {
-                if (allow_exit)
-                {
-                    return;
-                }
-                if (std::ranges::any_of(index.files,
-                                        [](const File &file)
-                                        {
-                                            return file.session.document()->dirty();
-                                        }))
+                if (!allow_exit && std::ranges::any_of(index.files,
+                                                       [](const File &file)
+                                                       {
+                                                           return file.session.document()->dirty();
+                                                       }))
                 {
                     request.reject("项目有未保存的修改");
                     ask({});
+                    return;
+                }
+                if (!settings.file.empty())
+                {
+                    save_workspace(settings);
                 }
             })));
         take(links.add(app.updating.connect(
@@ -365,42 +492,26 @@ namespace StudioProject
                 },
                 ShortcutPhase::BeforeControls)));
         };
-        shortcut("Ctrl+S", save_action);
-        shortcut("Ctrl+W", close_active);
-        shortcut("F5", refresh_action);
-        shortcut("F7", run);
-        if (run_session)
-        {
-            shortcut("F11",
-                     [this]
-                     {
-                         start_run(false);
-                     });
-            shortcut("F2",
-                     [this]
-                     {
-                         start_run(true);
-                     });
-            shortcut("Shift+F11",
-                     [this]
-                     {
-                         stop_run();
-                     });
-        }
-        shortcut("F9", toggle);
-        shortcut("F10", alternate);
-        shortcut("Shift+F7", stop);
-        shortcut("F12", go_to);
-        shortcut("Alt+B", go_back);
-        shortcut("F8",
-                 [this]
-                 {
-                     pending.push_back(
-                         [this]
-                         {
-                             next_problem();
-                         });
-                 });
+        auto reset = std::make_unique<MenuItem>();
+        take(reset->set_text("还原默认布局"));
+        take(links.add(reset->clicked.connect(
+            [this]
+            {
+                pending.push_back(
+                    [this]
+                    {
+                        auto layout = workspace->reset_layout();
+                        if (!layout)
+                        {
+                            note(layout.error().message);
+                        }
+                        else if (active)
+                        {
+                            open(*active, {}, true);
+                        }
+                    });
+            })));
+        take(view_menu->append_item(std::move(reset)));
         shortcut("Ctrl+Q",
                  [this]
                  {
@@ -409,7 +520,7 @@ namespace StudioProject
         shortcut("F6",
                  [this]
                  {
-                     if (inspecting)
+                     if (inspecting && properties->visible())
                      {
                          window.focus(properties->focused()             ? input->id()
                                       : input->focused()                ? references->id()
@@ -417,9 +528,30 @@ namespace StudioProject
                                                                         : properties->id());
                          return;
                      }
-                     window.focus(files->focused()               ? outline->id()
-                                  : outline->focused() && active ? tabs.at(*active).editor->id()
-                                                                 : files->id());
+                     if (files->focused() && outlining && outline->visible())
+                     {
+                         window.focus(outline->id());
+                     }
+                     else if ((files->focused() || outline->focused()) && active)
+                     {
+                         window.focus(tabs.at(*active).editor->id());
+                     }
+                     else if (browsing && files->visible())
+                     {
+                         window.focus(files->id());
+                     }
+                     else if (outlining && outline->visible())
+                     {
+                         window.focus(outline->id());
+                     }
+                     else
+                     {
+                         pending.push_back(
+                             [this]
+                             {
+                                 toggle_panel("project");
+                             });
+                     }
                  });
         if (verbose)
         {
@@ -454,13 +586,46 @@ namespace StudioProject
                     {
                         std::cout << " preview_pid=" << preview->child.id();
                     }
+                    std::cout << " panels=" << (files->visible() ? "P" : "-") << (outline->visible() ? "O" : "-")
+                              << (properties->visible() ? "I" : "-");
                     std::cout << " " << summary->text() << " " << status->text() << " " << question->text() << " "
                               << runtime->text() << " " << preview_status->text() << std::endl;
                 })));
         }
         refresh_files();
-        open(0);
-        window.focus(files->id());
+        if (settings.layout)
+        {
+            for (const auto &name : settings.documents)
+            {
+                auto doc = std::ranges::find(index.files, name, &File::name);
+                if (doc != index.files.end())
+                {
+                    open(doc - index.files.begin());
+                }
+            }
+            auto restored = workspace->restore_available(*settings.layout);
+            sync_panels();
+            auto current = std::ranges::find(index.files, settings.active, &File::name);
+            if (current != index.files.end())
+            {
+                open(current - index.files.begin(), {}, true);
+            }
+            else if (!active && !settings.documents.empty())
+            {
+                open(0);
+            }
+            if (inspecting && active)
+            {
+                sync_properties(true);
+            }
+            update_buttons();
+            note(restored ? "已恢复工作区" : "布局恢复失败    " + restored.error().message);
+        }
+        else
+        {
+            open(0);
+            window.focus(files->id());
+        }
     }
 
     void Workbench::note(str message)
@@ -472,11 +637,13 @@ namespace StudioProject
 
     void Workbench::populate(ListBox &box, std::vector<str> rows)
     {
-        auto source = take(make_reflected_sequence_view(Any {std::move(rows)}, {71, ++revision},
-                                                        {.stable_key = [](const Any &, u64 row) -> Result<str>
-                                                         {
-                                                             return std::to_string(row);
-                                                         }}));
+        auto source = take(make_reflected_sequence_view(
+            Any {std::move(rows)}, {71, ++revision},
+            {.mode       = &box == properties ? SequencePublishMode::Items : SequencePublishMode::Fields,
+             .stable_key = [](const Any &, u64 row) -> Result<str>
+             {
+                 return std::to_string(row);
+             }}));
         take(box.set_source(std::move(source)));
         take(box.set_selected_key({}));
         take(box.scroll_to(0));
@@ -493,7 +660,7 @@ namespace StudioProject
                                                                                     {
                                                                                         return !s.problem.empty();
                                                                                     });
-            names.push_back((warning ? "!  " : "") + file.name);
+            names.push_back((warning ? "\ue613  " : "\ue611  ") + file.name);
         }
         populate(*files, std::move(names));
         take(summary->set_text(std::format("{} 个文件    {} 个组件    {} 处待核对", index.files.size(),
@@ -516,16 +683,73 @@ namespace StudioProject
         {
             auto begin = take(doc.view_offset(s.range.begin));
             line += std::count(doc.view().begin() + offset, doc.view().begin() + begin, '\n');
-            offset = begin;
-            rows.push_back(std::format("{}{}    {}", s.problem.empty() ? "" : "!  ", line, s.title));
-            styles.push_back({
-                begin, take(doc.view_offset(s.range.end)),
-                s.problem.empty() ? colors.info_text : Color {.92f, .39f, .22f, 1}
-            });
+            offset          = begin;
+            const auto icon = !s.problem.empty() ? "\ue613" : s.target ? "\ue615" : "\ue612";
+            rows.push_back(std::format("{}  {}  {}", icon, line, s.title));
+        }
+        auto       symbol  = file.symbols.begin();
+        const auto warning = dark ? Color {1, .54f, .46f, 1} : Color {.76f, .18f, .09f, 1};
+        for (const auto &token : doc.tokens())
+        {
+            if (styles.size() == 65536)
+            {
+                break; // TextArea 的着色区间上限
+            }
+            const auto range = token.range;
+            while (symbol != file.symbols.end() && symbol->range.end <= range.begin)
+            {
+                ++symbol;
+            }
+            Color ink;
+            if (symbol != file.symbols.end() && symbol->range.begin < range.end)
+            {
+                ink = symbol->problem.empty() ? colors.info_text : warning;
+            }
+            else
+            {
+                switch (token.kind)
+                {
+                case UiSourceTokenKind::Comment:
+                    ink = dark ? Color {.54f, .68f, .57f, 1} : Color {.28f, .43f, .3f, 1};
+                    break;
+                case UiSourceTokenKind::String:
+                    ink = dark ? Color {.96f, .75f, .52f, 1} : Color {.64f, .26f, .09f, 1};
+                    break;
+                case UiSourceTokenKind::Number:
+                    ink = dark ? Color {.55f, .85f, .76f, 1} : Color {.02f, .43f, .38f, 1};
+                    break;
+                case UiSourceTokenKind::Name:
+                    {
+                        auto name = std::string_view(doc.text()).substr(range.begin, range.end - range.begin);
+                        constexpr std::string_view keywords[] {
+                            "import", "component", "style", "on",   "true",    "false", "resource", "tr",   "if",
+                            "else",   "repeat",    "as",    "slot", "present", "when",  "key",      "input"};
+                        if (std::ranges::contains(keywords, name))
+                        {
+                            ink = dark ? Color {.8f, .66f, 1, 1} : Color {.49f, .19f, .69f, 1};
+                        }
+                        else if (std::string_view(doc.text()).substr(range.end).starts_with(':'))
+                        {
+                            ink = dark ? Color {.54f, .77f, 1, 1} : Color {.09f, .32f, .63f, 1};
+                        }
+                        else
+                        {
+                            continue;
+                        }
+                        break;
+                    }
+                case UiSourceTokenKind::Incomplete:
+                    ink = warning;
+                    break;
+                case UiSourceTokenKind::Symbol:
+                    continue;
+                }
+            }
+            styles.push_back({take(doc.view_offset(range.begin)), take(doc.view_offset(range.end)), ink});
         }
         populate(*outline, std::move(rows));
         take(tab.editor->set_text_presentation(tab.editor->text_revision(), std::move(styles)));
-        take(tab.item->set_header((doc.dirty() ? "*  " : "") + file.name));
+        take(tab.item->set_header((doc.dirty() ? "•  " : "\ue614  ") + file.name));
     }
 
     void Workbench::update_buttons()
@@ -535,6 +759,7 @@ namespace StudioProject
         take(redo->set_enabled(doc && doc->can_redo()));
         take(save->set_enabled(doc && doc->dirty()));
         take(close->set_enabled(active.has_value()));
+        take(caption->set_text(active ? (doc->dirty() ? "•  " : "") + index.files[*active].name : str {}));
         take(back->set_enabled(!history.empty()));
     }
 
@@ -542,12 +767,14 @@ namespace StudioProject
     {
         auto      &file = index.files[id];
         auto      &doc  = *file.session.document();
-        const auto key  = std::to_string(id);
+        const auto key =
+            "doc-" + Crypto::hex_encode(
+                         take(Crypto::sha256({reinterpret_cast<const u8 *>(file.name.data()), file.name.size()})));
         if (!tabs.contains(id))
         {
             auto pane = std::make_unique<DockItem>();
             take(pane->set_key(key));
-            take(pane->set_header(file.name));
+            take(pane->set_header("\ue614  " + file.name));
             take(pane->set_can_float(false));
             take(pane->set_can_auto_hide(false));
             auto *editor = add<TextArea>(*pane, {
@@ -594,7 +821,7 @@ namespace StudioProject
             tabs.emplace(id, std::move(tab));
         }
         auto &tab = tabs.at(id);
-        if (active != id)
+        if (active != id || !tab.item->visible())
         {
             if (auto result = dock->select(key); !result)
             {
@@ -602,7 +829,9 @@ namespace StudioProject
                 return;
             }
             active = id;
-            take(files->set_selected_key(key));
+            caret.reset();
+            take(filename->set_text(file.name));
+            take(files->set_selected_key(std::to_string(id)));
             take(files->scroll_to(id > 2 ? id - 2 : 0));
             outline_for(id);
         }
@@ -646,6 +875,7 @@ namespace StudioProject
         if (edited)
         {
             edited = false;
+            caret.reset();
             if (preview && !preview->stale)
             {
                 preview->stale = true;
@@ -680,12 +910,37 @@ namespace StudioProject
         }
         if (!closing && !exiting)
         {
+            for (auto [item, button] : menu_buttons)
+            {
+                if (item->enabled() != button->enabled())
+                {
+                    take(item->set_enabled(button->enabled()));
+                }
+            }
             for (auto &[id, tab] : tabs)
             {
                 if (tab.editor->focused() && id != active)
                 {
                     open(id);
                     break;
+                }
+            }
+            if (active)
+            {
+                auto &editor = *tabs.at(*active).editor;
+                auto  offset = editor.buffer().selection().caret;
+                if (offset != caret)
+                {
+                    caret     = offset;
+                    auto text = std::string_view(editor.buffer().text()).substr(0, offset);
+                    auto line = 1 + std::ranges::count(text, '\n');
+                    text.remove_prefix(text.rfind('\n') + 1);
+                    auto column = 1 + std::ranges::count_if(text,
+                                                            [](unsigned char c)
+                                                            {
+                                                                return (c & 0xc0) != 0x80;
+                                                            });
+                    take(position->set_text(std::format("行 {}    列 {}", line, column)));
                 }
             }
             if (inspecting)
@@ -805,7 +1060,7 @@ namespace StudioProject
         const auto saved = file.session.save_current();
         if (saved.published())
         {
-            take(tabs.at(*active).item->set_header(file.name));
+            take(tabs.at(*active).item->set_header("\ue614  " + file.name));
             update_buttons();
             note(file.name + (saved.succeeded() ? "    已保存" : "    已写入，但未确认持久化"));
         }
@@ -829,9 +1084,9 @@ namespace StudioProject
                                            });
         take(question->set_text(tab ? index.files[*tab].name + " 有未保存的修改，放弃并关闭？"
                                     : std::format("有 {} 份未保存的文档，放弃全部修改并退出？", count)));
+        take(caption->set_visibility(Visibility::Collapsed));
         take(bar->set_visibility(Visibility::Collapsed));
         take(body->set_enabled(false));
-        take(footer->set_enabled(false));
         take(confirm->set_visibility(Visibility::Visible));
         window.focus(cancel->id());
         report = true;
@@ -844,8 +1099,8 @@ namespace StudioProject
         take(confirm->set_visibility(Visibility::Collapsed));
         take(question->set_text(""));
         take(bar->set_visibility(Visibility::Visible));
+        take(caption->set_visibility(Visibility::Visible));
         take(body->set_enabled(true));
-        take(footer->set_enabled(true));
         if (discard_changes && quit)
         {
             allow_exit = true;
@@ -878,7 +1133,7 @@ namespace StudioProject
             ask(id);
             return;
         }
-        if (auto result = workspace->remove_item(std::to_string(id)); !result)
+        if (auto result = workspace->remove_item(tabs.at(id).item->key()); !result)
         {
             note(result.error().message);
             return;
@@ -923,8 +1178,10 @@ namespace StudioProject
         {
             if (inspecting)
             {
-                toggle_properties();
+                toggle_panel("properties");
             }
+            take(filename->set_text("未打开文档"));
+            take(position->set_text(""));
             take(files->set_selected_key({}));
             populate(*outline, {});
             note("从左侧打开文件");

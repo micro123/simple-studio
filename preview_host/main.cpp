@@ -1,6 +1,11 @@
 #include "preview_host.hpp"
+#include "../src/widgets.hpp"
 
 int main(int argc, char **argv)
 {
-    return StudioPreview::run(argc, argv);
+    return StudioPreview::run(argc, argv,
+                              [](StudioPreview::Page page)
+                              {
+                                  return StudioUi::load_studio_icons(page.app, false);
+                              });
 }

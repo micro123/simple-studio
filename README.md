@@ -1,9 +1,12 @@
 # Simple Studio
 
+使用[工作区与菜单](docs/workbench.md)可保存和恢复项目、工具配置、文档与停靠布局。
+
 Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编辑多文件 `.gui` 项目、检查属性和引用、预览未保存的修改，也可以从运行中的控件回到源码，构建指定目标并执行回归测试。
 
 | 想完成的工作 | 从这里开始 |
 | --- | --- |
+| 调整停靠面板、查看快捷键、预览工作台自身 | [项目工作台界面](docs/workbench.md) |
 | 第一次打开项目、预览、运行和定位 | [快速入门](docs/getting-started.md) |
 | 给已有应用配置预览、检查器和测试 | [项目接入](docs/project-integration.md) |
 | 用播放器验证预览、滚轮、源码定位与持久化 | [S5 真实项目联调](docs/s5-integration.md) |

@@ -13,6 +13,16 @@
 
 namespace StudioProject
 {
+    struct Workspace
+    {
+        std::filesystem::path             file;
+        str                               project, entry, host, candidate, active;
+        std::vector<str>                  documents;
+        std::optional<DockWorkspaceState> layout;
+        bool                              light {};
+        void                              load();
+    };
+
     class Workbench
     {
         struct Launch
@@ -82,8 +92,8 @@ namespace StudioProject
         TextBlock               *preview_status {};
         Button                  *stop_preview_button {};
         void                     start_preview(bool alternate = false);
-        Container               *navigation {}, *inspector {};
-        ListBox                 *properties {}, *references {};
+        ItemsView               *properties {};
+        ListBox                 *references {};
         TextBlock               *detail {}, *count {};
         TextBox                 *input {};
         Button                  *apply {}, *write {};
@@ -94,7 +104,7 @@ namespace StudioProject
         std::optional<size_t>    inspected;
         u64                      inspected_revision {};
         TextSelection            last_selection {};
-        void                     toggle_properties();
+        void                     toggle_panel(const str &key);
         void                     sync_properties(bool rebuild = false);
         void                     select_field(size_t row, bool highlight);
         void                     follow_use();
@@ -112,7 +122,12 @@ namespace StudioProject
         ListBox                       *files {}, *outline {};
         DockLayout                    *dock {};
         TextBlock                     *summary {}, *status {}, *runtime {}, *question {};
-        Container                     *body {}, *bar {}, *confirm {}, *footer {};
+        Container                     *body {}, *bar {}, *confirm {};
+        TextBlock                     *filename {}, *position {}, *caption {};
+        Button                        *explorer {}, *inspect_button {}, *symbols_button {};
+        bool                           dark {}, browsing {}, outlining {};
+        std::optional<size_t>          caret;
+        void                           sync_panels();
         Button                        *back {}, *save {}, *undo {}, *redo {}, *close {}, *discard {}, *cancel {};
         std::unique_ptr<DockWorkspace> workspace;
         std::map<size_t, Tab>          tabs;
@@ -132,12 +147,14 @@ namespace StudioProject
         std::deque<std::function<void()>> pending;
         ConnectionGroup                   links;
 
-        void note(str message);
-        void populate(ListBox &, std::vector<str>);
-        void refresh_files();
-        void outline_for(size_t id);
-        void update_buttons();
-        void update();
+        std::vector<std::pair<Control *, Button *>> menu_buttons;
+        void                                        save_workspace(const Workspace &);
+        void                                        note(str message);
+        void                                        populate(ListBox &, std::vector<str>);
+        void                                        refresh_files();
+        void                                        outline_for(size_t id);
+        void                                        update_buttons();
+        void                                        update();
         void open(size_t id, std::optional<UiSourceRange> range = {}, bool focus = false);
         void follow();
         void previous();
@@ -150,7 +167,7 @@ namespace StudioProject
 
     public:
         Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose,
-                  const str &host_path, const str &candidate);
+                  const Workspace &);
         std::function<void(str, str, std::shared_ptr<InspectionClient>, std::optional<AutomationNode>)> inspect_run;
         std::function<void()>                                                                           close_inspector;
         str locate(const InspectionTree &live, const InspectionTree &original, const InspectionNode &node);

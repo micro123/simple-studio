@@ -42,17 +42,28 @@ namespace StudioProject
             };
             for (const auto &node : source->nodes)
             {
+                if (node.properties.empty())
+                {
+                    continue;
+                }
+                auto      &rows = result.rows;
+                const auto name = node.name.empty() ? node.type_range : node.name_range;
+                rows.push_back({
+                    Kind::Control,
+                    {id, name},
+                    node.id,
+                    node.type,
+                    node.name.empty() ? node.type : node.name
+                });
                 for (const auto &property : node.properties)
                 {
-                    auto  range = property.value;
-                    auto &rows  = result.rows;
-                    auto  owner = node.name.empty() ? node.type : node.name;
+                    auto range = property.value;
                     rows.push_back({
                         Kind::Property,
                         {id, range},
                         node.id,
                         node.type + "." + property.name,
-                        owner + "  /  " + property.name,
+                        property.name,
                         {},
                         property.declaration
                     });
@@ -70,7 +81,7 @@ namespace StudioProject
                                 {id, ref.expression},
                                 node.id,
                                 str(path),
-                                "    模型    " + str(path)
+                                str(path)
                             });
                         }
                     }
@@ -84,7 +95,7 @@ namespace StudioProject
                                 {id, {it->begin, it->end}},
                                 node.id,
                                 {},
-                                "    翻译    " + it->source.text,
+                                it->source.text,
                                 it->source
                             });
                         }
@@ -117,7 +128,7 @@ namespace StudioProject
                             {id, {it->range.begin, it[3].range.end}},
                             node.id,
                             key,
-                            "    资源    " + key
+                            key
                         });
                     }
                 }
@@ -130,6 +141,11 @@ namespace StudioProject
     {
         const auto &doc   = *index.files[field.site.file].session.document();
         const auto  range = field.site.range;
+        if (field.kind == Kind::Control)
+        {
+            const auto &node = doc.snapshot()->nodes.at(field.node - 1);
+            return Value {field.title, std::format("{}    ·    {} 个属性", node.type, node.properties.size()), false};
+        }
         if (field.kind == Kind::Property)
         {
             const auto &node       = doc.snapshot()->nodes.at(field.node - 1);

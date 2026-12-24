@@ -96,7 +96,16 @@ try
     options.window.title  = "Simple Studio - Preview / " + component;
     options.window.width  = settings.width;
     options.window.height = settings.height;
-    options.rendering     = take(software_backend());
+    if (std::ranges::any_of(document.source_snapshot()->nodes,
+                            [&](const UiSourceNode &node)
+                            {
+                                return !node.dynamic && node.component == component && node.type == "TitleBar";
+                            }))
+    {
+        options.window.style =
+            Platform::WindowStyle::Bare | Platform::WindowStyle::Resizable | Platform::WindowStyle::CloseButton;
+    }
+    options.rendering = take(software_backend());
     FontSource font;
     if (config.contains("font_file"))
     {

@@ -143,6 +143,10 @@ int main(int argc, char **argv)
         return 1;
     }
     auto fields = inspect(*project);
+    check(fields.rows.size() > 5 && fields.rows[0].kind == Kind::Control && fields.rows[0].title == "Dashboard" &&
+              fields.rows[1].title == "Flex" && fields.rows[4].title == "Background" &&
+              fields.rows[5].kind == Kind::Resource && fields.rows[5].node == fields.rows[0].node,
+          "control, property and binding hierarchy");
     check(!fields.incomplete && std::ranges::count(fields.rows, "accent", &StudioProject::Field::key) == 2,
           "shared resource");
     check(std::ranges::count(fields.rows, "model.value", &StudioProject::Field::key) == 2,

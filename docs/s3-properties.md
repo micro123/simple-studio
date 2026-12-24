@@ -4,12 +4,13 @@
 
 ## 从控件走到配置
 
-在源码中点到控件名、属性名或具体表达式，也可以先从检查器按 F4 定位。按 **F9** 打开属性栏。选中控件名时显示该控件的第一项直接属性，选中属性名时定位值，选中模型、资源或翻译调用时定位对应条目。当前控件没有直接属性时不向其他控件写值。再次按 F9 返回文件与组件。
+在源码中点到控件名、属性名或具体表达式，也可以先从检查器按 F4 定位。按 **F9** 打开属性栏。选中控件名时显示该控件的第一项直接属性，选中属性名时定位值，选中模型、资源或翻译调用时定位对应条目。当前控件没有直接属性时不向其他控件写值。再次按 F9 收起属性面板。项目文件和大纲可以同时保留。
 
 **F6** 依次聚焦属性、输入、引用和源码。方向键选择，Enter 将当前内容选中供输入或复制。下方列出引用行号、相对文件名和控件类型。选择另一处引用可打开关联文档，Alt+B 恢复原选区与视口。单选列表中，键盘与自动化的焦点框跟随可见选中项。鼠标接管后保留底色。没有可见选中行时焦点框留在列表外缘。
 
 | 选择对象 | 匹配与操作 |
 | --- | --- |
+| 控件标题 | 显示名称与类型，未命名时显示类型。选中后定位到声明，查看直接属性数量和同类型控件，标题只读。 |
 | 控件属性 | 按当前声明类型与属性名列出同类声明。输入完整单行表达式，点「应用到草稿」。使用控件目录和 `UiSourceBuffer::set_literal` 或 `set_expression`，静态校验与版本检查失败时零写入。撤销和 Ctrl+S 沿用当前文档。动态节点、重复声明、未注册及多行属性在面板只读。 |
 | 模型 | 对 `model.name` 等直接绑定和消息内的模型路径按原路径定位。对应 `sample` 里的已有标量可以保存。业务模型、组件输入和局部变量不推导为 C++ 定义。修改绑定本身需选上一级属性。 |
 | 资源 | 按正式词法序列识别 `resource("key")`，解码字符串键，跳过注释和字符串内的伪调用。对应预览配置中的 `resources`，例如同一主题色 `accent` 在两个文件中各引用一次。 |
@@ -44,6 +45,8 @@ $config | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$demo/Main.preview
 入口配置的 `definitions` 指向项目内基础清单，`catalog` 可指定一份由工具编译的语言目录文件，`context` 是可选的原文上下文。路径均相对项目根。示例源码直接打开时使用基础原文。目录未包含译文时使用框架回退规则。配置限 128 KiB，面板定位所读单个翻译文件限 1 MiB。提取更新请用 `simple-i18n scan --sources examples/properties/sources.json --project examples/properties/translations/i18n.project.json --out build-s1/updated`，复核后再编译。
 
 ## Windows 复验
+
+桌面回归需要 pywin32，属性行文字居中检查还需要 Pillow。当前工作台的分层显示和验收记录见[项目工作台界面](workbench.md)。
 
 ```powershell
 cmake --build build-s1 --target simple-studio studio-level-preview studio-source-target studio-project-tests studio-layout-tests

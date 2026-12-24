@@ -4,32 +4,73 @@ namespace StudioProject
 {
     using namespace StudioUi;
 
-    void Workbench::toggle_properties()
+    void Workbench::sync_panels()
     {
-        if (!inspecting && !active)
+        const auto layout = take(workspace->snapshot());
+        auto       shown  = [&](const str &key, Button &button)
         {
-            note("请先打开文档");
-            return;
+            const bool visible = !layout.hidden.contains(key);
+            take(button.set_style(visible && dock->item(key)->visible()
+                                      ? StylePatch {.foreground = colors.info_text, .background = colors.info_surface}
+                                      : StylePatch {}));
+            return visible;
+        };
+        browsing            = shown("project", *explorer);
+        outlining           = shown("outline", *symbols_button);
+        const bool previous = inspecting;
+        inspecting          = shown("properties", *inspect_button);
+        if (inspecting && !previous)
+        {
+            inspected.reset();
         }
+        if (!inspecting)
+        {
+            value.reset();
+        }
+    }
+
+    void Workbench::toggle_panel(const str &key)
+    {
         if (window.has_text_composition())
         {
             note("请先完成输入法组合");
             return;
         }
-        inspecting = !inspecting;
-        take(navigation->set_visibility(inspecting ? Visibility::Collapsed : Visibility::Visible));
-        take(inspector->set_visibility(inspecting ? Visibility::Visible : Visibility::Collapsed));
-        if (inspecting)
+        const bool open_panel = key == "project" ? browsing : key == "outline" ? outlining : inspecting;
+        const bool hide       = open_panel && dock->item(key)->visible();
+        if (key == "properties" && !hide && !active)
+        {
+            note("请先打开文档");
+            return;
+        }
+        if (!open_panel || hide)
+        {
+            auto result = hide ? workspace->hide("main", {key}) : workspace->show(key);
+            if (!result)
+            {
+                note(result.error().message);
+                return;
+            }
+        }
+        if (hide)
+        {
+            if (active && tabs.at(*active).editor->visible())
+            {
+                window.focus(tabs.at(*active).editor->id());
+            }
+            else if (browsing)
+            {
+                window.focus(files->id());
+            }
+            note("项目与组件");
+            return;
+        }
+        take(dock->select(key));
+        if (key == "properties" && !open_panel)
         {
             sync_properties(true);
-            window.focus(properties->id());
         }
-        else
-        {
-            value.reset();
-            window.focus(files->id());
-            note("项目与组件");
-        }
+        window.focus(key == "project" ? files->id() : key == "outline" ? outline->id() : properties->id());
     }
 
     void Workbench::sync_properties(bool rebuild)
@@ -94,18 +135,18 @@ namespace StudioProject
             take(apply->set_enabled(false));
             return;
         }
-        size_t best    = 0;
+        size_t best    = 1; // 每个控件标题之后至少有一个可选属性。
         bool   matched = false;
         for (size_t row = 0; row < visible.size(); ++row)
         {
             const auto &field = fields.rows[visible[row]];
             auto        r     = field.kind == Kind::Property ? field.declaration : field.site.range;
-            if (node && field.node == node->id && !matched)
+            if (node && field.node == node->id && field.kind == Kind::Property && !matched)
             {
                 best    = row;
                 matched = true;
             }
-            if (r.begin <= cursor && cursor <= r.end)
+            if (field.kind != Kind::Control && r.begin <= cursor && cursor <= r.end)
             {
                 best = row;
                 if (field.kind != Kind::Property)
@@ -120,7 +161,14 @@ namespace StudioProject
             return;
         }
         take(properties->set_selected_key(std::to_string(best)));
-        take(properties->reveal(best));
+        if (refresh)
+        {
+            take(properties->scroll_to(best > 2 ? best - 2 : 0));
+        }
+        else
+        {
+            take(properties->reveal(best));
+        }
         select_field(best, rebuild && matched);
     }
 
@@ -160,7 +208,10 @@ namespace StudioProject
             uses.push_back(i);
         }
         populate(*references, std::move(labels));
-        take(count->set_text(std::format("{}    {} 处{}", field.kind == Kind::Property ? "同类型属性" : "项目引用",
+        take(count->set_text(std::format("{}    {} 处{}",
+                                         field.kind == Kind::Control    ? "同类型控件"
+                                         : field.kind == Kind::Property ? "同类型属性"
+                                                                        : "项目引用",
                                          uses.size(), fields.incomplete ? "  ·  部分" : "")));
         auto found = lookup(index, field, root);
         value.reset();
