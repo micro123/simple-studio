@@ -72,7 +72,7 @@ def exercise(args, directory):
 
     def start(mouse=False):
         if mouse:
-            click(native, 650, 35)
+            click(native, 699, 35)
         else:
             key(native, "F9")
         expect("正在记录目标窗口输入。蓝色")

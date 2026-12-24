@@ -115,6 +115,21 @@ int main()
           "nearest rank percentiles");
     check(perf.steps.contains("100 × 24 dp") && perf.steps.contains("实际重绘  0 像素") && perf.steps.contains("#42"),
           "recorded frame");
+    InputTraceSnapshot paired {.dropped = 3};
+    paired.records = {
+        {.frame = 1, .target = 11, .receiver = 11, .kind = InputEvent::Kind::Wheel},
+        {.frame = 2, .target = 42, .receiver = 42, .kind = InputEvent::Kind::Down, .consumed = true},
+        {.frame = 3, .target = 42, .receiver = 42, .kind = InputEvent::Kind::Up},
+        {.frame = 4, .target = 42, .receiver = 42, .kind = InputEvent::Kind::Key}
+    };
+    auto interval = frame_report(sample, tree, peak, &paired);
+    check(interval.steps.contains("提交前输入  1 条交付") && interval.steps.contains("按下") &&
+              interval.steps.contains("已消费") && !interval.steps.contains("释放") &&
+              !interval.steps.contains("滚轮") && interval.title.contains("丢失 3 条交付") &&
+              interval.steps.contains("1 条交付在保留帧范围外"),
+          "input belongs to following submission only");
+    paired.scene = 1;
+    check(frame_report(sample, tree, peak, &paired).steps.contains("输入追踪不可用"), "reject unrelated input trace");
     sample.renderer = RenderApi::Vulkan;
     sample.dropped  = 5;
     auto gpu        = frame_report(sample, tree, 0);

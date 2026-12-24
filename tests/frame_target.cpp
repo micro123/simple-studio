@@ -54,7 +54,7 @@ try
     }));
     root->append(std::move(pulse));
     auto instructions = std::make_unique<TextBlock>(
-        "F6   Repeat unchanged redraws\nF7   One slow layout frame\nF8   Fill the frame history");
+        "F6   Repeat unchanged redraws\nF7 or press Pulse   One slow layout frame\nF8   Fill the frame history");
     auto *other = instructions.get();
     root->append(std::move(instructions));
     window.set_root(std::move(root));
@@ -80,6 +80,41 @@ try
                                                                     }
                                                                     }));
     };
+    bool toggle {};
+    auto local     = take(window.register_shortcut(take(KeyGesture::parse("F5")),
+                                                   [&]
+                                                   {
+                                                   toggle = true;
+                                                   }));
+    auto update    = take(app->updating.connect(
+        [&]
+        {
+            if (!std::exchange(toggle, false))
+            {
+                return;
+            }
+            if (take(window.input_trace()).running)
+            {
+                take(window.stop_input_trace());
+                std::cout << "local stopped" << std::endl;
+            }
+            else
+            {
+                take(window.start_input_trace());
+                std::cout << "local started" << std::endl;
+            }
+        }));
+    auto pointer   = take(view->input.connect(
+        [&](InputEvent &event)
+        {
+            if (event.kind == InputEvent::Kind::Down && event.button == 0)
+            {
+                other->request_redraw();
+                other->request_redraw();
+                view->relayout();
+                event.handle();
+            }
+        }));
     auto periodic  = take(window.register_shortcut(take(KeyGesture::parse("F6")),
                                                    [&]
                                                    {

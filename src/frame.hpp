@@ -1,5 +1,5 @@
 #pragma once
-#include "layout.hpp"
+#include "input.hpp"
 #include <map>
 
 namespace StudioLayout
@@ -14,7 +14,8 @@ namespace StudioLayout
         str title, summary, metrics, steps;
     };
 
-    inline FrameReport frame_report(const FrameTraceSnapshot &sample, const InspectionTree &tree, size_t index)
+    inline FrameReport frame_report(const FrameTraceSnapshot &sample, const InspectionTree &tree, size_t index,
+                                    const InputTraceSnapshot *input = nullptr)
     {
         auto ms = [](Duration v)
         {
@@ -32,11 +33,17 @@ namespace StudioLayout
         {
             report.title += std::format("\n不完整，丢失 {} 帧", sample.dropped);
         }
+        const bool paired = input && input->window == sample.window && input->scene == sample.scene;
+        if (paired && input->dropped)
+        {
+            report.title += std::format("\n输入不完整，丢失 {} 条交付", input->dropped);
+        }
         if (!count)
         {
             report.summary = "采集期间没有成功提交帧";
             report.metrics = "没有可供比较的帧耗时";
-            report.steps   = "可重新开始采集，再操作目标窗口。";
+            report.steps   = paired ? std::format("记录了 {} 条输入交付，无提交帧可关联。", input->records.size())
+                                    : "输入追踪不可用，无法关联。";
             return report;
         }
         std::vector<Duration>    times;
@@ -79,6 +86,43 @@ namespace StudioLayout
         auto       &s        = report.steps;
         s = std::format("帧 #{}  ·  {:.3f} ms  ·  {} / {}{}", f.submitted, ms(f.duration), index + 1, count,
                         f.duration == times.back() ? "   最慢" : "");
+        if (paired)
+        {
+            // Input records name the last successful submission on entry to delivery.
+            size_t deliveries {}, outside {};
+            str    routes;
+            for (const auto &r : input->records)
+            {
+                if (r.frame + 1 < sample.frames.front().submitted || r.frame >= sample.frames.back().submitted)
+                {
+                    ++outside;
+                }
+                if (r.frame + 1 != f.submitted)
+                {
+                    continue;
+                }
+                ++deliveries;
+                if (deliveries <= 6)
+                {
+                    routes += std::format("\n{}  #{}  →  {}{}  {:.3f} ms", input_kind(r.kind), r.target,
+                                          node(r.receiver), r.consumed ? "  已消费" : "", ms(r.duration));
+                }
+            }
+            s += std::format("\n提交前输入  {} 条交付  ·  按提交顺序关联", deliveries);
+            s += routes;
+            if (deliveries > 6)
+            {
+                s += std::format("\n另有 {} 条交付未展开", deliveries - 6);
+            }
+            if (outside)
+            {
+                s += std::format("\n整个采集另有 {} 条交付在保留帧范围外", outside);
+            }
+        }
+        else
+        {
+            s += "\n输入追踪不可用，无法关联";
+        }
         s += v.last ? std::format("\n最近请求  {}  ·  共 {} 次", node(v.last), v.count) : "\n未观察到控件请求";
         if (!v.sources.empty())
         {

@@ -232,7 +232,7 @@ def exercise(studio, fixture, runtime, large, output, scale, light, measure):
                     trace_cost()
                     xdo("windowsize", app, 480 * scale, 560 * scale)
                     accepted(lambda s: s["nodes"][0]["bounds"][3] == 560)
-                click(native, 803, 35)
+                click(native, 846, 35)
                 expect("等待下一次布局")
                 shot("waiting")
                 key(native, "F8")

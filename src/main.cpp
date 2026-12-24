@@ -65,7 +65,7 @@ namespace
         u64                               input_session {};
         bool                              highlighted {};
         std::optional<InputTraceSnapshot> input;
-        u64                               frame_session {};
+        u64                               frame_session {}, frame_input_session {};
         std::optional<FrameTraceSnapshot> frames;
         TreeNodeId                        focused_root {};
     };
@@ -476,6 +476,7 @@ namespace
             }
             take(trace_panel->set_visibility(Visibility::Collapsed));
             current.frames.reset();
+            current.input.reset();
             take(frame_bar->set_visibility(Visibility::Collapsed));
             take(frame_button->set_enabled(node && !task && !current.input_session));
             take(input_button->set_enabled(node && !task && !current.frame_session));
@@ -670,7 +671,8 @@ namespace
             }
             const auto peak   = StudioLayout::slowest_frame(sample);
             frame_index       = direction < 0 ? frame_index - 1 : direction > 0 ? frame_index + 1 : peak;
-            const auto report = StudioLayout::frame_report(sample, *current.tree, frame_index);
+            const auto report = StudioLayout::frame_report(sample, *current.tree, frame_index,
+                                                           current.input ? &*current.input : nullptr);
             take(trace_title->set_text(report.title));
             take(trace_summary->set_text(report.summary));
             take(trace_metrics->set_text(report.metrics));
@@ -778,7 +780,9 @@ namespace
                 current.frame_session = result ? result->frame_session : 0;
                 if (result)
                 {
-                    current.frames = std::move(result->frames);
+                    current.frame_input_session = result->frame_input_session;
+                    current.input               = std::move(result->input);
+                    current.frames              = std::move(result->frames);
                     if (current.frames)
                     {
                         browse_frame(0);
@@ -788,7 +792,9 @@ namespace
                     }
                     else
                     {
-                        feedback("正在采集目标窗口的提交帧，保留最近 120 帧。按 F10 停止。");
+                        feedback(current.frame_input_session
+                                     ? "正在采集目标窗口的提交帧与输入交付，保留最近 120 帧。按 F10 停止。"
+                                     : "正在采集目标窗口的提交帧，输入追踪不可用。按 F10 停止。");
                     }
                     return;
                 }
@@ -1048,8 +1054,8 @@ namespace
                 [client = current.client, id = str(application->buffer().text()), name = str(endpoint->buffer().text()),
                  root = subtree, window, token, target, sequence, input, session = current.input_session,
                  failure = failure_target, project = bool(workbench), focused = current.focused_root,
-                 highlighted   = current.highlighted, frames, source_action,
-                 frame_session = current.frame_session](TaskContext &ctx) -> Result<Sample>
+                 highlighted = current.highlighted, frames, source_action, frame_session = current.frame_session,
+                 frame_input_session = current.frame_input_session](TaskContext &ctx) -> Result<Sample>
                 {
                     if (source_action)
                     {
@@ -1066,21 +1072,39 @@ namespace
                         const auto deadline = SteadyClock::now() + 3s;
                         if (!frame_session)
                         {
+                            auto inputs =
+                                client->start_input_trace(window, target->high, deadline, ctx.stop.stop_token());
                             auto started =
                                 client->start_frame_trace(window, target->high, deadline, ctx.stop.stop_token());
                             if (!started)
                             {
+                                if (inputs)
+                                {
+                                    (void)client->stop_input_trace(window, target->high, *inputs,
+                                                                   SteadyClock::now() + 3s);
+                                }
                                 return std::unexpected(started.error());
                             }
-                            return Sample {.frame_session = *started};
+                            return Sample {.frame_session = *started, .frame_input_session = inputs.value_or(0)};
                         }
-                        auto sample = client->stop_frame_trace(window, target->high, frame_session, deadline,
-                                                               ctx.stop.stop_token());
+                        auto   sample = client->stop_frame_trace(window, target->high, frame_session, deadline,
+                                                                 ctx.stop.stop_token());
+                        Sample report;
+                        if (frame_input_session)
+                        {
+                            auto inputs = client->stop_input_trace(window, target->high, frame_input_session,
+                                                                   SteadyClock::now() + 3s, ctx.stop.stop_token());
+                            if (inputs)
+                            {
+                                report.input = std::move(*inputs);
+                            }
+                        }
                         if (!sample)
                         {
                             return std::unexpected(sample.error());
                         }
-                        return Sample {.frames = std::move(*sample)};
+                        report.frames = std::move(*sample);
+                        return report;
                     }
                     if (input)
                     {
@@ -1132,6 +1156,7 @@ namespace
                 return;
             }
             current.frames.reset();
+            current.input.reset();
             take(frame_bar->set_visibility(Visibility::Collapsed));
             if (frames)
             {
@@ -1177,12 +1202,12 @@ namespace
                 .padding = {22, 18},
                 .gap     = 16
             }));
-            auto *header = add<Container>(*root, {.height = 34, .gap = 16}, Flow::Row);
+            auto *header = add<Container>(*root, {.height = 34, .gap = 10}, Flow::Row);
             label(*header, "Simple Studio", colors.text, 23, 700, {.vertical_alignment = Alignment::Center});
             label(*header, "控件检查器", colors.accent, 16, 500, {.flex = 1, .vertical_alignment = Alignment::Center});
             frame_button = add<Button>(*header,
                                        {
-                                           .width   = 148,
+                                           .width   = 140,
                                            .height  = 34,
                                            .padding = {10, 4}
             },
@@ -1195,7 +1220,7 @@ namespace
                 })));
             input_button = add<Button>(*header,
                                        {
-                                           .width   = 146,
+                                           .width   = 138,
                                            .height  = 34,
                                            .padding = {10, 4}
             },
@@ -1208,7 +1233,7 @@ namespace
                 })));
             trace_button = add<Button>(*header,
                                        {
-                                           .width   = 156,
+                                           .width   = 140,
                                            .height  = 34,
                                            .padding = {10, 4}
             },

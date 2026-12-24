@@ -62,7 +62,7 @@ def exercise(args, directory):
 
     def start(mouse=False):
         if mouse:
-            click(native, 495, 35)
+            click(native, 556, 35)
         else:
             key(native, "F10")
         expect("正在采集目标窗口的提交帧")
