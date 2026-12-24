@@ -1,5 +1,5 @@
 #pragma once
-#include "project.hpp"
+#include "project_properties.hpp"
 #include "widgets.hpp"
 #include <libsimple/native_gui/docking.hpp>
 #include <libsimple/native_gui/items.hpp>
@@ -37,7 +37,24 @@ namespace StudioProject
         Path                     preview_host;
         TextBlock               *preview_status {};
         Button                  *stop_preview_button {};
-        void                     start_preview();
+        void                     start_preview(bool alternate = false);
+        Container               *navigation {}, *inspector {};
+        ListBox                 *properties {}, *references {};
+        TextBlock               *detail {}, *count {};
+        TextBox                 *input {};
+        Button                  *apply {}, *write {};
+        bool                     inspecting {};
+        Fields                   fields;
+        std::vector<size_t>      visible, uses;
+        std::optional<Value>     value;
+        std::optional<size_t>    inspected;
+        u64                      inspected_revision {};
+        TextSelection            last_selection {};
+        void                     toggle_properties();
+        void                     sync_properties(bool rebuild = false);
+        void                     select_field(size_t row, bool highlight);
+        void                     follow_use();
+        void                     apply_field();
         void                     stop_preview(str message);
         void                     preview_note(str message);
         void                     poll_preview();

@@ -1,27 +1,27 @@
 #include "preview_host.hpp"
 #include "source.hpp"
+#include "profile.hpp"
 #include "widgets.hpp"
 #include <libsimple/native_gui/preview_settings.hpp>
 #include <libsimple/native_gui/ui_catalog.hpp>
 #include <libsimple/platform/system_font.hpp>
 #include <libsimple/runtime/app/command_line.hpp>
-#include <nlohmann/json.hpp>
-#include <fstream>
 #include <iostream>
 
 using namespace StudioUi;
 using namespace Simple::NativeDesigner;
 namespace fs = std::filesystem;
-using Json   = nlohmann::json;
 
 int StudioPreview::run(int argc, char **argv, Status (*configure)(UiContext &))
 try
 {
     str               directory, project, page;
+    bool              alternate {};
     CommandLineParser parser;
     take(parser.add_option("snapshot", directory, 's', "DIR", "工作台临时快照"));
     take(parser.add_option("project", project, 'p', "DIR", "项目资源目录"));
     take(parser.add_option("entry", page, 'i', "PAGE.gui", "相对入口"));
+    take(parser.add_flag("alternate", alternate, 0, "使用第二组预览参数"));
     take(parser.parse(CommandLineArguments::from_argv(argc, argv)));
     if (directory.empty() || project.empty() || page.empty() || !parser.positionals().empty())
     {
@@ -44,33 +44,49 @@ try
         {
             return StudioSource::resolve(snapshot, file).has_value();
         }));
-    auto profile  = root / entry;
-    profile.replace_extension(".preview.json");
-    auto config = Json::object();
-    if (fs::exists(profile))
+    auto config   = take(StudioProfile::read(root, entry));
+    if (alternate)
     {
-        if (fs::canonical(profile) != profile || fs::file_size(profile) > 128 * 1024)
+        if (!config.contains("alternate") || config.at("alternate").empty())
         {
-            throw std::runtime_error("预览配置路径无效或超过 128 KiB");
+            throw std::runtime_error("请先在预览配置中设置 alternate");
         }
-        std::ifstream stream(profile);
-        config = Json::parse(stream);
+        for (const auto &[key, value] : config.at("alternate").items())
+        {
+            if (key != "width" && key != "height" && key != "language" && key != "dark" && key != "font_size")
+            {
+                throw std::runtime_error("第二组只支持尺寸、语言、主题和字号");
+            }
+            config[key] = value;
+        }
     }
     const auto &components = document.source_snapshot()->components;
     const auto  component  = config.value("component", components.size() == 1 ? components.front().name : str {"Main"});
     PreviewSettingsInput input;
-    input.width               = config.contains("width") ? config.at("width").dump() : input.width;
-    input.height              = config.contains("height") ? config.at("height").dump() : input.height;
-    input.font_size           = config.contains("font_size") ? config.at("font_size").dump() : input.font_size;
-    input.language            = config.value("language", input.language);
-    input.font_family         = config.value("font_family", input.font_family);
-    input.resource_root       = Path {root.native()}.path();
-    input.resources           = config.value("resources", Json::object()).dump();
-    input.sample              = config.value("sample", Json::object()).dump();
-    input.scenario            = config.contains("sample") ? "custom" : "empty";
-    const auto       settings = take(parse_preview_settings(input));
-    const bool       dark     = config.value("dark", false);
-    auto             context  = take(make_preview_context(settings, dark));
+    input.width         = config.contains("width") ? config.at("width").dump() : input.width;
+    input.height        = config.contains("height") ? config.at("height").dump() : input.height;
+    input.font_size     = config.contains("font_size") ? config.at("font_size").dump() : input.font_size;
+    input.language      = config.value("language", input.language);
+    input.font_family   = config.value("font_family", input.font_family);
+    input.resource_root = Path {root.native()}.path();
+    StudioProfile::model_resources(input, config);
+    const auto settings = take(parse_preview_settings(input));
+    const bool dark     = config.value("dark", false);
+    auto       context  = take(make_preview_context(settings, dark));
+    if (config.contains("definitions"))
+    {
+        auto base               = take(StudioProfile::definitions(root, config));
+        context.ui.i18n_domain  = base->domain();
+        context.ui.i18n_context = config.value("context", str {});
+        std::vector<std::shared_ptr<const I18n::Catalog>> catalogs;
+        if (config.contains("catalog"))
+        {
+            auto path = take(StudioProfile::local(root, config.at("catalog").get<fs::path>()));
+            catalogs.push_back(take(I18n::load_catalog_file(path, *base)));
+        }
+        auto locale               = take(I18n::prepare_snapshot(settings.language, {}, {base}, std::move(catalogs)));
+        context.ui.locale_context = take(I18n::LocaleContext::create(locale));
+    }
     std::vector<str> extra;
     if (configure)
     {
@@ -151,7 +167,8 @@ try
                     std::cout << "CONTROL " << name << '\n';
                 }
                 std::cout << "READY " << component << "  " << settings.width << " × " << settings.height << " dp  "
-                          << settings.language << "  " << font.path.filename() << std::endl;
+                          << settings.language << "  " << font.path.filename() << (alternate ? "  B" : "  A")
+                          << (dark ? "  深色" : "  浅色") << std::endl;
             }));
         window.set_root(std::move(root_control));
         take(app->run());

@@ -1,0 +1,21 @@
+import "Detail.gui";
+
+component Main {
+    Panel Dashboard {
+        Flex: 1;
+        Padding: 24;
+        Gap: 14;
+        Background: resource("paper");
+        TextBlock Section {
+            Text: tr("Monitor");
+            FontSize: 16;
+            Foreground: resource("accent");
+        }
+        TextBlock Title {
+            Text: model.name;
+            FontSize: 28;
+            Foreground: "#233346";
+        }
+        Detail {}
+    }
+}

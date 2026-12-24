@@ -145,13 +145,16 @@ namespace StudioProject
             take(box->set_corner_radius(10));
             return box;
         };
-        auto *left = panel();
+        auto *sidebar = panel();
+        take(sidebar->set_grid_rows({GridTrack::star()}));
+        navigation = add<Container>(*sidebar, {.gap = 10}, Flow::Grid);
+        auto *left = navigation;
+        take(left->set_grid_columns({GridTrack::star()}));
         take(left->set_grid_rows(
             {GridTrack::pixels(24), GridTrack::star(2), GridTrack::pixels(24), GridTrack::star(3)}));
-        auto list = [&](str title)
+        auto list = [&](Container &parent, str title)
         {
-            label(*left, title, colors.text, 16, 600);
-            auto *items = add<ListBox>(*left, {});
+            auto *items = add<ListBox>(parent, {});
             items->set_semantics(title, Role::List);
             take(items->set_text_field(1));
             take(items->set_row_height(34));
@@ -160,8 +163,59 @@ namespace StudioProject
             take(items->set_row_colors({.hover = colors.hover, .selection = colors.info_surface}));
             return items;
         };
-        files       = list("入口与依赖");
-        outline     = list("导入与组件");
+        label(*left, "入口与依赖", colors.text, 16, 600);
+        files = list(*left, "入口与依赖");
+        label(*left, "导入与组件", colors.text, 16, 600);
+        outline   = list(*left, "导入与组件");
+        inspector = add<Container>(*sidebar, {.gap = 8}, Flow::Grid);
+        take(inspector->set_visibility(Visibility::Collapsed));
+        take(inspector->set_grid_columns({GridTrack::star()}));
+        take(inspector->set_grid_rows({GridTrack::pixels(24), GridTrack::star(2), GridTrack::pixels(22),
+                                       GridTrack::pixels(38), GridTrack::pixels(38), GridTrack::pixels(22),
+                                       GridTrack::star()}));
+        label(*inspector, "属性与绑定", colors.text, 16, 600);
+        properties = list(*inspector, "属性与绑定");
+        detail     = label(*inspector, "", colors.info_text, 14);
+        detail->set_scroll_on_overflow(true);
+        input = add<TextBox>(*inspector, {.height = 38, .padding = 7});
+        take(input->set_style({.background = colors.canvas, .font_size = 14}));
+        auto *actions = add<Container>(*inspector, {.gap = 8}, Flow::Row);
+        auto  commit  = [this]
+        {
+            apply_field();
+        };
+        apply = button(*actions, "应用到草稿", 114, true, commit);
+        write = button(*actions, "保存配置", 114, true, commit);
+        button(*actions, "项目  F9", 110, false,
+               [this]
+               {
+                   toggle_properties();
+               });
+        count      = label(*inspector, "", colors.text, 15, 600);
+        references = list(*inspector, "项目引用");
+        take(links.add(properties->changed.connect(
+            [this](const str &)
+            {
+                if (auto row = properties->selected_index())
+                {
+                    select_field(*row, true);
+                }
+            })));
+        take(links.add(properties->activated.connect(
+            [this](const str &)
+            {
+                window.focus(input->id());
+                take(input->select({0, input->buffer().text().size()}));
+            })));
+        take(links.add(references->changed.connect(
+            [this](const str &)
+            {
+                pending.push_back(
+                    [this]
+                    {
+                        follow_use();
+                    });
+            })));
         auto *right = panel();
 
         take(right->set_grid_rows({GridTrack::star(), GridTrack::pixels(24)}));
@@ -177,9 +231,7 @@ namespace StudioProject
         preview_status->set_scroll_on_overflow(true);
         take(preview_status->set_visibility(Visibility::Collapsed));
         footer = add<Container>(*page, {.gap = 8}, Flow::Row);
-        label(*footer,
-              "Ctrl+S  保存    Ctrl+W  关闭    F12  定义    Alt+B  返回    F8  待核对    F5  重读    F6  焦点    "
-              "Ctrl+Q  退出",
+        label(*footer, "Ctrl+S  保存    F12  定义    Alt+B  返回    F8  待核对    F5  重读    F6  焦点",
               colors.secondary_text, 14, 400, {.flex = 1, .vertical_alignment = Alignment::Center});
         auto run = [this]
         {
@@ -189,7 +241,17 @@ namespace StudioProject
         {
             stop_preview("预览已停止");
         };
-        button(*footer, "预览  F7", 105, true, run);
+        auto toggle = [this]
+        {
+            toggle_properties();
+        };
+        auto alternate = [this]
+        {
+            start_preview(true);
+        };
+        button(*footer, "属性  F9", 96, false, toggle);
+        button(*footer, "预览 A  F7", 105, true, run);
+        button(*footer, "预览 B  F10", 116, false, alternate);
         stop_preview_button = button(*footer, "停止", 68, false, stop);
         take(stop_preview_button->set_enabled(false));
         window.set_root(std::move(page));
@@ -271,6 +333,8 @@ namespace StudioProject
         shortcut("Ctrl+W", close_active);
         shortcut("F5", refresh_action);
         shortcut("F7", run);
+        shortcut("F9", toggle);
+        shortcut("F10", alternate);
         shortcut("Shift+F7", stop);
         shortcut("F12", go_to);
         shortcut("Alt+B", go_back);
@@ -291,6 +355,14 @@ namespace StudioProject
         shortcut("F6",
                  [this]
                  {
+                     if (inspecting)
+                     {
+                         window.focus(properties->focused()             ? input->id()
+                                      : input->focused()                ? references->id()
+                                      : references->focused() && active ? tabs.at(*active).editor->id()
+                                                                        : properties->id());
+                         return;
+                     }
                      window.focus(files->focused()               ? outline->id()
                                   : outline->focused() && active ? tabs.at(*active).editor->id()
                                                                  : files->id());
@@ -315,6 +387,10 @@ namespace StudioProject
                                   << take(doc.raw_offset(selection.caret)) << " history=" << history.size()
                                   << " dirty=" << doc.dirty() << " tabs=" << tabs.size()
                                   << " scroll=" << tabs.at(*active).editor->text_scroll().y;
+                    }
+                    if (inspecting)
+                    {
+                        std::cout << " panel=" << detail->text() << " " << count->text();
                     }
                     if (preview)
                     {
@@ -518,6 +594,7 @@ namespace StudioProject
                 preview_note("源码有变化，按 F7 更新预览");
             }
             index.rebuild();
+            inspected.reset();
             refresh_files();
             outline_for(*active);
             update_buttons();
@@ -552,6 +629,10 @@ namespace StudioProject
                     open(id);
                     break;
                 }
+            }
+            if (inspecting)
+            {
+                sync_properties();
             }
         }
     }
@@ -745,6 +826,7 @@ namespace StudioProject
             return;
         }
         tabs.erase(id);
+        inspected.reset();
         std::erase_if(history,
                       [id](const auto &step)
                       {
@@ -781,6 +863,10 @@ namespace StudioProject
         }
         if (!active)
         {
+            if (inspecting)
+            {
+                toggle_properties();
+            }
             take(files->set_selected_key({}));
             populate(*outline, {});
             note("从左侧打开文件");

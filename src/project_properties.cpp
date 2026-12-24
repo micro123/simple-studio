@@ -1,0 +1,372 @@
+#include "project_properties.hpp"
+#include "profile.hpp"
+#include <libsimple/core/i18n/source.hpp>
+#include <libsimple/native_gui/ui_catalog.hpp>
+
+namespace StudioProject
+{
+    using namespace StudioProfile;
+
+    Fields inspect(const Index &index)
+    {
+        Fields result;
+        result.incomplete = index.imports_changed;
+        for (size_t id = 0; id < index.files.size(); ++id)
+        {
+            const auto &file   = index.files[id];
+            const auto &doc    = *file.session.document();
+            auto        source = doc.snapshot();
+            if (!source)
+            {
+                result.incomplete = true;
+                continue;
+            }
+            for (const auto &[path, symbol] : file.imports)
+            {
+                result.incomplete |= !symbol.target;
+            }
+            auto calls = I18n::scan_source_calls(doc.text(), I18n::SourceLanguage::NativeGui);
+            if (!calls)
+            {
+                result.incomplete = true;
+            }
+            auto tokens = doc.tokens();
+            std::erase_if(tokens,
+                          [](const auto &token)
+                          {
+                              return token.kind == UiSourceTokenKind::Comment;
+                          });
+            auto slice = [&](UiSourceRange range)
+            {
+                return std::string_view(doc.text()).substr(range.begin, range.end - range.begin);
+            };
+            for (const auto &node : source->nodes)
+            {
+                for (const auto &property : node.properties)
+                {
+                    auto  range = property.value;
+                    auto &rows  = result.rows;
+                    auto  owner = node.name.empty() ? node.type : node.name;
+                    rows.push_back({
+                        Kind::Property,
+                        {id, range},
+                        node.id,
+                        node.type + "." + property.name,
+                        owner + "  /  " + property.name,
+                        {},
+                        property.declaration
+                    });
+                    for (const auto &ref : node.references)
+                    {
+                        if (ref.expression.begin < range.begin || ref.expression.end > range.end || ref.deferred)
+                        {
+                            continue;
+                        }
+                        auto path = slice(ref.expression);
+                        if (path.starts_with("model.") && !path.contains('('))
+                        {
+                            rows.push_back({
+                                Kind::Model,
+                                {id, ref.expression},
+                                node.id,
+                                str(path),
+                                "    模型    " + str(path)
+                            });
+                        }
+                    }
+                    if (calls)
+                    {
+                        auto it = std::ranges::lower_bound(*calls, range.begin, {}, &I18n::SourceCall::begin);
+                        for (; it != calls->end() && it->end <= range.end; ++it)
+                        {
+                            rows.push_back({
+                                Kind::Translation,
+                                {id, {it->begin, it->end}},
+                                node.id,
+                                {},
+                                "    翻译    " + it->source.text,
+                                it->source
+                            });
+                        }
+                    }
+                    // Use the public lexer so strings, comments and member calls never count as resource reads.
+                    auto first = std::ranges::lower_bound(tokens,
+                                                          range.begin,
+                                                          {},
+                                                          [](auto &t)
+                                                          {
+                                                              return t.range.begin;
+                                                          });
+                    for (auto it = first; tokens.end() - it >= 4 && it[3].range.end <= range.end; ++it)
+                    {
+                        if (slice(it->range).compare("resource") != 0 ||
+                            (it != first && slice(it[-1].range).compare(".") == 0) ||
+                            slice(it[1].range).compare("(") != 0 || it[2].kind != UiSourceTokenKind::String ||
+                            slice(it[3].range).compare(")") != 0)
+                        {
+                            continue;
+                        }
+                        auto literal = Json::parse(slice(it[2].range), nullptr, false);
+                        if (!literal.is_string())
+                        {
+                            continue;
+                        }
+                        auto key = literal.get<str>();
+                        rows.push_back({
+                            Kind::Resource,
+                            {id, {it->range.begin, it[3].range.end}},
+                            node.id,
+                            key,
+                            "    资源    " + key
+                        });
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    Result<Value> lookup(const Index &index, const Field &field, const fs::path &root)
+    {
+        const auto &doc   = *index.files[field.site.file].session.document();
+        const auto  range = field.site.range;
+        if (field.kind == Kind::Property)
+        {
+            const auto &node       = doc.snapshot()->nodes.at(field.node - 1);
+            auto        type       = describe_ui_control(TypeDB::instance().snapshot(), node.type);
+            auto        name       = field.key.substr(node.type.size() + 1);
+            bool        writable   = !node.dynamic && type &&
+                                     std::ranges::any_of(type->properties,
+                                                         [&](const auto &p)
+                                                         {
+                                                    return p.name == name && p.writable;
+                                                         }) &&
+                                     std::ranges::count(node.properties, name, &UiSourceProperty::name) == 1;
+            auto        expression = doc.text().substr(range.begin, range.end - range.begin);
+            if (expression.find_first_of("\r\n") != str::npos)
+            {
+                writable   = false;
+                expression = "多行表达式，请在源码中编辑";
+            }
+            return Value {field.key, std::move(expression), writable};
+        }
+        fs::path entry = fs::path(std::u8string(index.files[0].name.begin(), index.files[0].name.end()));
+        entry.replace_extension(".preview.json");
+        auto path = local(root, entry);
+        if (!path)
+        {
+            return invalid("找不到项目内的预览配置");
+        }
+        auto session = NativeDesigner::SourceFile::open(*path);
+        if (!session)
+        {
+            return std::unexpected(session.error());
+        }
+        const auto &text = session->document()->text();
+        if (text.size() > 128 * 1024)
+        {
+            return invalid("预览配置超过 128 KiB");
+        }
+        auto config = parse(text);
+        if (!config)
+        {
+            return std::unexpected(config.error());
+        }
+        if (field.message)
+        {
+            if (!config->contains("definitions"))
+            {
+                return invalid("未设置翻译基础清单 definitions");
+            }
+            auto definition_path = local(root, config->at("definitions").get<fs::path>());
+            if (!definition_path)
+            {
+                return std::unexpected(definition_path.error());
+            }
+            auto original = read_ui_source_file(*definition_path);
+            if (!original)
+            {
+                return std::unexpected(original.error());
+            }
+            auto base = I18n::load_definitions(std::as_bytes(std::span(original->text)));
+            if (!base)
+            {
+                return std::unexpected(base.error());
+            }
+            auto source     = *field.message;
+            source.context  = config->value("context", str {});
+            auto message    = I18n::source_message((*base)->domain(), std::move(source));
+            auto definition = (*base)->find(message.id);
+            if (!definition || definition->signature() != message.signature)
+            {
+                return invalid("翻译定义未同步，请运行 simple-i18n scan");
+            }
+            auto  definitions = Json::parse(original->text, nullptr, false);
+            auto  offset      = definitions.at("messages").at(message.id).start_pos();
+            auto  line        = 1 + std::count(original->text.begin(), original->text.begin() + offset, '\n');
+            Value result {std::format("{}:{}    {}", config->at("definitions").get<str>(), line, message.domain),
+                          message.id};
+            result.caption = "原文    " + field.message->text;
+            if (config->contains("catalog"))
+            {
+                auto catalog_path = local(root, config->at("catalog").get<fs::path>());
+                if (!catalog_path)
+                {
+                    return std::unexpected(catalog_path.error());
+                }
+                auto translated = read_ui_source_file(*catalog_path);
+                if (!translated)
+                {
+                    return std::unexpected(translated.error());
+                }
+                auto catalog = I18n::load_catalog(std::as_bytes(std::span(translated->text)), **base);
+                if (!catalog)
+                {
+                    return std::unexpected(catalog.error());
+                }
+                auto data = Json::parse(translated->text, nullptr, false);
+                for (const auto &item : data.at("messages"))
+                {
+                    if (item.at("id") != message.id)
+                    {
+                        continue;
+                    }
+                    result.caption = (*catalog)->locale();
+                    for (auto &form : item.at("forms"))
+                    {
+                        result.caption += "    " + form.get<str>();
+                    }
+                    result.location += "    " + result.caption;
+                    break;
+                }
+            }
+            return result;
+        }
+        const str group = field.kind == Kind::Model ? "sample" : "resources";
+        auto      key   = field.kind == Kind::Model ? field.key.substr(6) : field.key;
+        if (!config->contains(group) || !config->at(group).contains(key))
+        {
+            return invalid("未配置 " + group + "." + key);
+        }
+        const auto &item = config->at(group).at(key);
+        if (item.is_structured() || item.is_null())
+        {
+            return invalid("只支持标量配置");
+        }
+        size_t begin = item.start_pos(), end = item.end_pos();
+        if (end > text.size() || begin >= end)
+        {
+            return invalid("无法定位配置值");
+        }
+        // Escaped strings can have more bytes on disk than in the decoded JSON value.
+        if (item.is_string())
+        {
+            begin = end - 1;
+            while (begin > 0)
+            {
+                if (text[--begin] != '"')
+                {
+                    continue;
+                }
+                size_t slash = begin;
+                while (slash && text[slash - 1] == '\\')
+                {
+                    --slash;
+                }
+                if ((begin - slash) % 2 == 0)
+                {
+                    break;
+                }
+            }
+        }
+        auto token = text.substr(begin, end - begin);
+        if (Json::parse(token, nullptr, false) != item)
+        {
+            return invalid("配置位置不匹配");
+        }
+        auto line = 1 + std::count(text.begin(), text.begin() + begin, '\n');
+        return Value {
+            std::format("{}:{}    {}.{}", path->filename(), line, group, key),
+            token,
+            true,
+            std::move(*session),
+            {begin, end},
+            group + "." + key
+        };
+    }
+
+    Status save_value(Value &value, const fs::path &root, str text)
+    {
+        auto &file    = *value.profile;
+        auto &doc     = *file.document();
+        auto  path    = file.path()->get_relative_path(Path {root.native()});
+        auto  checked = local(root, fs::path(std::u8string(path.begin(), path.end())));
+        if (!checked || *checked != *file.path())
+        {
+            return invalid("配置文件路径已变化");
+        }
+        auto scalar = Json::parse(text, nullptr, false);
+        if (scalar.is_discarded() || scalar.is_structured() || scalar.is_null())
+        {
+            return invalid("请输入一个 JSON 标量，字符串需加双引号");
+        }
+        auto candidate = doc.text();
+        candidate.replace(value.range.begin, value.range.end - value.range.begin, text);
+        if (candidate.size() > 128 * 1024)
+        {
+            return invalid("预览配置超过 128 KiB");
+        }
+        auto config = parse(candidate);
+        if (!config)
+        {
+            return std::unexpected(config.error());
+        }
+        NativeDesigner::PreviewSettingsInput input;
+        model_resources(input, *config);
+        auto settings = NativeDesigner::parse_preview_settings(input);
+        if (!settings)
+        {
+            return std::unexpected(settings.error());
+        }
+        UiSourceReplacement change {value.range, value.text, std::move(text)};
+        if (auto changed = doc.apply(doc.revision(), {&change, 1}); !changed)
+        {
+            return changed;
+        }
+        auto outcome = file.save_current();
+        if (!outcome.published())
+        {
+            doc.discard_changes();
+        }
+        if (!outcome.succeeded())
+        {
+            return invalid(outcome.published() ? "配置已写入，未确认持久化"
+                           : outcome.error && outcome.error->kind == ErrorKind::ExternalModification
+                               ? "配置已被外部修改，未覆盖"
+                               : "无法保存配置");
+        }
+        return {};
+    }
+
+    Status edit_property(UiSourceBuffer &doc, u64 revision, const Field &field, str expression)
+    {
+        auto source = doc.snapshot();
+        if (!source || revision != doc.revision())
+        {
+            return invalid("源码已变化，请重新选择");
+        }
+        auto name   = field.key.substr(source->nodes.at(field.node - 1).type.size() + 1);
+        auto types  = TypeDB::instance().snapshot();
+        auto parsed = UiDocument::parse("component Check { Panel { Value: " + expression + "; } }");
+        if (!parsed)
+        {
+            return std::unexpected(parsed.error());
+        }
+        const auto &nodes = parsed->source_snapshot()->nodes;
+        if (nodes.size() == 1 && nodes.front().properties.size() == 1 && nodes.front().properties.front().literal)
+        {
+            return doc.set_literal(types, revision, field.node, name, std::move(expression), true);
+        }
+        return doc.set_expression(types, revision, field.node, name, std::move(expression), true);
+    }
+} // namespace StudioProject

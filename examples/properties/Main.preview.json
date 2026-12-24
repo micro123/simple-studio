@@ -1,0 +1,20 @@
+{
+  "width": 520,
+  "height": 300,
+  "language": "zh-CN",
+  "font_family": "Microsoft YaHei UI",
+  "resources": {
+    "paper": "#f5fafb",
+    "accent": "#007e75"
+  },
+  "sample": {
+    "name": "Studio A",
+    "value": 67
+  },
+  "definitions": "translations/sources/studio.monitor.json",
+  "alternate": {
+    "width": 360,
+    "height": 288,
+    "language": "en"
+  }
+}

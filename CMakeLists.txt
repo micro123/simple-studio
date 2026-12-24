@@ -26,9 +26,11 @@ function(studio_executable name)
   libsimple_deploy_runtime(TARGET ${name} SEARCH_DIRECTORIES ${STUDIO_RUNTIME_DIRS})
 endfunction()
 
-find_package(nlohmann_json CONFIG REQUIRED)
+find_package(nlohmann_json 3.12 CONFIG REQUIRED)
+set_source_files_properties(src/project_properties.cpp preview_host/preview_host.cpp
+                            PROPERTIES COMPILE_DEFINITIONS JSON_DIAGNOSTIC_POSITIONS=1)
 studio_executable(simple-studio src/main.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
-                  src/project_preview.cpp)
+                  src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp)
 add_library(studio-preview-host STATIC preview_host/preview_host.cpp)
 target_compile_features(studio-preview-host PUBLIC cxx_std_23)
 target_include_directories(studio-preview-host PUBLIC preview_host PRIVATE src)
@@ -60,7 +62,8 @@ endforeach()
 if(BUILD_TESTING)
   studio_executable(studio-level-preview examples/preview-project/host.cpp)
   target_link_libraries(studio-level-preview PRIVATE studio-preview-host)
-  studio_executable(studio-project-tests tests/project_tests.cpp src/project_index.cpp)
+  studio_executable(studio-project-tests tests/project_tests.cpp src/project_index.cpp src/project_properties.cpp)
+  target_link_libraries(studio-project-tests PRIVATE nlohmann_json::nlohmann_json)
   add_test(NAME studio_project_index
     COMMAND studio-project-tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/project"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/project")

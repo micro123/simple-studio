@@ -1,0 +1,117 @@
+#pragma once
+#include <libsimple/native_gui/preview_settings.hpp>
+#include <libsimple/core/i18n/resources.hpp>
+#include <filesystem>
+#include <nlohmann/json.hpp>
+#include <set>
+
+namespace StudioProfile
+{
+    using namespace Simple;
+    using Json   = nlohmann::json;
+    namespace fs = std::filesystem;
+
+    inline auto invalid(str why)
+    {
+        return std::unexpected(Error {ErrorKind::InvalidArgument, "studio.profile", 0, std::move(why)});
+    }
+
+    inline Result<Path> local(const fs::path &root, const fs::path &relative)
+    {
+        auto            path = root / relative;
+        std::error_code ec;
+        if (relative.empty() || relative.has_root_path() || *relative.begin() == ".." ||
+            path != path.lexically_normal() || fs::canonical(path, ec) != path || !fs::is_regular_file(path, ec))
+        {
+            return invalid("需要项目内的普通文件");
+        }
+        return Path {path.native()};
+    }
+
+    inline Result<Json> parse(std::string_view text)
+    {
+        std::vector<std::set<str>> objects;
+        bool                       duplicate = false;
+        auto                       config    = Json::parse(
+            text,
+            [&](int, Json::parse_event_t event, Json &value)
+            {
+                using Event = Json::parse_event_t;
+                if (event == Event::object_start)
+                {
+                    objects.emplace_back();
+                }
+                if (event == Event::key && !objects.back().insert(value.get<str>()).second)
+                {
+                    duplicate = true;
+                }
+                if (event == Event::object_end)
+                {
+                    objects.pop_back();
+                }
+                return true;
+            },
+            false);
+        if (!config.is_object() || duplicate)
+        {
+            return invalid("预览配置需要有效的 JSON 对象，键名不能重复");
+        }
+        for (auto key : {"resources", "sample", "alternate"})
+        {
+            if (config.contains(key) && !config[key].is_object())
+            {
+                return invalid(str(key) + " 需要 JSON 对象");
+            }
+        }
+        for (auto key : {"definitions", "catalog", "context"})
+        {
+            if (config.contains(key) && (!config[key].is_string() || config[key].get_ref<const str &>().contains('\0')))
+            {
+                return invalid(str(key) + " 需要有效字符串");
+            }
+        }
+        if (config.contains("catalog") && !config.contains("definitions"))
+        {
+            return invalid("翻译目录需要 definitions");
+        }
+        return config;
+    }
+
+    inline Result<Json> read(const fs::path &root, fs::path entry)
+    {
+        entry.replace_extension(".preview.json");
+        std::error_code ec;
+        if (!fs::exists(root / entry, ec) && !ec)
+        {
+            return Json::object();
+        }
+        auto path = local(root, entry);
+        if (!path || fs::file_size(root / entry, ec) > 128 * 1024)
+        {
+            return invalid("预览配置路径无效或超过 128 KiB");
+        }
+        auto read = NativeGui::read_ui_source_file(*path);
+        if (!read)
+        {
+            return std::unexpected(read.error());
+        }
+        return parse(read->text);
+    }
+
+    inline Result<std::shared_ptr<const I18n::DefinitionSet>> definitions(const fs::path &root, const Json &config)
+    {
+        auto path = local(root, config.at("definitions").get<fs::path>());
+        if (!path)
+        {
+            return std::unexpected(path.error());
+        }
+        return I18n::load_definitions_file(*path);
+    }
+
+    inline void model_resources(NativeDesigner::PreviewSettingsInput &input, const Json &config)
+    {
+        input.resources = config.value("resources", Json::object()).dump();
+        input.sample    = config.value("sample", Json::object()).dump();
+        input.scenario  = config.contains("sample") ? "custom" : "empty";
+    }
+} // namespace StudioProfile

@@ -1,0 +1,15 @@
+component Detail {
+    Panel Summary {
+        Gap: 10;
+        TextBlock Caption {
+            Text: tr("Input gain");
+            Foreground: resource("accent");
+            FontSize: 20;
+        }
+        TextBlock Reading {
+            Text: tr("Level {0}", model.value);
+            Foreground: "#506079";
+        }
+        Slider Level { Range: "0,100,1"; Value: model.value; }
+    }
+}

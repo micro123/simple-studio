@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "domain": "studio.monitor",
+  "files": ["Main.gui", "Detail.gui"],
+  "locales": ["zh-CN"]
+}

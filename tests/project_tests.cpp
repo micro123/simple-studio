@@ -1,4 +1,4 @@
-#include "../src/project.hpp"
+#include "../src/project_properties.hpp"
 #include <libsimple/native_gui/ui_document.hpp>
 #include <iostream>
 
@@ -91,5 +91,57 @@ int main(int argc, char **argv)
     auto unicode = read(root, "Unicode.gui");
     check(unicode && unicode->problems.empty() && unicode->files.size() == 2 && unicode->files[1].name == "部件.gui",
           "escaped UTF-8 import");
+    check(inspect(*issues).incomplete, "missing imports leave a partial reference list");
+    const auto monitor = fs::canonical(argv[1]).parent_path() / "properties";
+    auto       project = read(monitor, "Main.gui");
+    if (!project)
+    {
+        return 1;
+    }
+    auto fields = inspect(*project);
+    check(!fields.incomplete && std::ranges::count(fields.rows, "accent", &StudioProject::Field::key) == 2,
+          "shared resource");
+    check(std::ranges::count(fields.rows, "model.value", &StudioProject::Field::key) == 2,
+          "model inside a message and slider");
+    check(std::ranges::count(fields.rows, Kind::Translation, &StudioProject::Field::kind) == 3, "original messages");
+    auto text   = std::ranges::find(fields.rows, Kind::Translation, &StudioProject::Field::kind);
+    auto gap    = std::ranges::find(fields.rows, "Panel.Gap", &StudioProject::Field::key);
+    auto accent = std::ranges::find(fields.rows, "accent", &StudioProject::Field::key);
+    if (text == fields.rows.end() || gap == fields.rows.end() || accent == fields.rows.end())
+    {
+        return 1;
+    }
+    auto message = lookup(*project, *text, monitor);
+    check(message && !message->writable && message->text.starts_with("tr_30d4566d") &&
+              message->location.contains("studio.monitor.json:"),
+          "translation identity and location");
+    auto resource = lookup(*project, *accent, monitor);
+    check(resource && resource->writable && resource->text == "\"#007e75\"", "locate the scalar in the profile");
+    auto &buffer  = *project->files.front().session.document();
+    auto  before  = buffer.text();
+    auto  version = buffer.revision();
+    check(!edit_property(buffer, version, *gap, "8; Width: 70") && !buffer.dirty(), "reject statement injection");
+    check(edit_property(buffer, version, *gap, "8") && buffer.text().contains("Gap: 8;"), "apply typed value");
+    check(!edit_property(buffer, version, *gap, "9") && buffer.undo() && buffer.text() == before,
+          "stale edit and undo");
+    check(edit_property(buffer, buffer.revision(), *gap, "model.value").has_value(), "change binding");
+    check(std::ranges::count(inspect(*project).rows, "model.value", &StudioProject::Field::key) == 3 && buffer.undo(),
+          "draft references");
+    const str grammar = R"gui(component Test { TextBlock {
+        Text: trn("{0} item", "{0} items", model.count);
+        Foreground: resource(/* key */ "a\u0063cent");
+        // Text: resource("ignore");
+    } })gui";
+    check(buffer.replace_view(buffer.revision(), {0, buffer.view().size()}, buffer.view(), grammar).has_value(),
+          "grammar fixture");
+    auto draft = inspect(*project);
+    check(std::ranges::count(draft.rows, "accent", &StudioProject::Field::key) == 2 &&
+              std::ranges::count(draft.rows, "ignore", &StudioProject::Field::key) == 0 &&
+              std::ranges::any_of(draft.rows,
+                                  [](auto &row)
+                                  {
+                                      return row.message && row.message->plural == "{0} items";
+                                  }),
+          "plural, escapes and comments");
     return failures != 0;
 }

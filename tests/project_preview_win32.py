@@ -51,6 +51,15 @@ def check_invalid_inputs(host, root):
         )
 
     rejected("../Outside.gui", "需要项目内")
+    for bad, reason in [
+        (dict(config, definitions="../External.json"), "需要项目内的普通文件"),
+        (dict(config, catalog="unknown.json"), "翻译目录需要 definitions"),
+        (dict(config, alternate=3), "alternate 需要 JSON 对象"),
+    ]:
+        profile.write_text(json.dumps(bad), encoding="utf-8")
+        rejected("Main.gui", reason)
+    profile.write_text('{"sample": {}, "sample": {}}', encoding="utf-8")
+    rejected("Main.gui", "键名不能重复")
     profile.write_text(
         json.dumps(dict(config, font_file="../Outside.ttf")), encoding="utf-8"
     )
@@ -93,7 +102,7 @@ def exercise(exe, root, font):
     with launch(log, args) as (process, wait):
         wait("1 处待核对")
         view = View(process, "Simple Studio - Project")
-        view.click(925, 706)
+        view.click(804, 706)
         wait("0 处待核对")
         wait("预览已显示    Main  520 × 288 dp  zh-CN")
         window, pid = preview_window(log)

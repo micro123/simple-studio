@@ -1,0 +1,18 @@
+msgid ""
+msgstr "Language: zh-CN\nContent-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=1; plural=0;\nX-Source-Language: en\nX-Language: zh\n"
+
+#. Parameter 0: scalar
+#: Detail.gui:10
+msgctxt "tr_092d849a178117ede09bcf2d16eab6a6b52b8639a7a8f4a95e136857c7f53d77"
+msgid "Level {0}"
+msgstr "电平 {0}"
+
+#: Main.gui:10
+msgctxt "tr_30d4566d3b03b6665bd24a7489be7897d77f52604ed5e29cc7a35b0c78cbf247"
+msgid "Monitor"
+msgstr "监听"
+
+#: Detail.gui:5
+msgctxt "tr_843044fdb088da67c49cb758229956d0874ada86e8e77f6ecfaa3f3f14ead4ef"
+msgid "Input gain"
+msgstr "输入增益"

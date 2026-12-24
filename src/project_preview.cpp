@@ -47,7 +47,7 @@ namespace StudioProject
         preview_note(std::move(message));
     }
 
-    void Workbench::start_preview()
+    void Workbench::start_preview(bool alternate)
     {
         using namespace std::chrono_literals;
         if (window.has_text_composition())
@@ -91,9 +91,13 @@ namespace StudioProject
             }
         }
         SubProcessOptions options;
-        options.executable  = preview_host;
-        options.arguments   = {"--snapshot", Path {dir.native()}.path(), "--project", Path {root.native()}.path(),
-                               "--entry",    index.files.front().name};
+        options.executable = preview_host;
+        options.arguments  = {"--snapshot", Path {dir.native()}.path(), "--project", Path {root.native()}.path(),
+                              "--entry",    index.files.front().name};
+        if (alternate)
+        {
+            options.arguments.push_back("--alternate");
+        }
         options.stdin_mode  = SubProcessStreamMode::Null;
         options.stdout_mode = SubProcessStreamMode::Pipe;
         options.hide_window = false;

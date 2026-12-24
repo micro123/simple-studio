@@ -6,7 +6,7 @@
 
 开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient` 的拾取、子树检查、布局追踪、输入追踪、帧采集和描边实现，以及共享预览头 `libsimple/native_gui/preview_settings.hpp`、源码保存头 `libsimple/native_gui/source_file.hpp` 和语义客户端 `libsimple/native_gui/semantic_client.hpp`。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
 
-以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang、nlohmann_json 的 CMake 配置包和框架的 NativeGui 构建依赖。预览快照使用框架的 image 与 crypto 模块，需具备对应的 PNG 和 OpenSSL 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
+以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang、nlohmann_json 3.12 以上的 CMake 配置包和框架的 NativeGui 构建依赖。预览快照使用框架的 image 与 crypto 模块，需具备对应的 PNG 和 OpenSSL 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -52,6 +52,18 @@ cmake --build build-s1 --target simple-studio studio-level-preview
 ```
 
 按 F7 后可以拖动示例的输入电平，或用方向键调节。打开 [示例配置](examples/preview-project/Main.preview.json) 修改 `sample.value`，保存配置并再次按 F7。自定义程序拥有当前用户的权限，只应运行可信程序。配置文件不能指定执行程序。详见 [S2 项目预览与验收](docs/s2-project-preview.md)。
+
+## F9 属性、绑定与资源
+
+```powershell
+./build-s1/simple-studio.exe --project examples/properties --entry Main.gui
+```
+
+把光标放到控件或属性上，按 **F9** 切换左栏。选择一行定位源码，按 **Enter** 选中输入框内容，**F6** 循环切换焦点。选择下方的引用可跨文件跳转，用 **Alt+B** 返回。
+
+- **应用到草稿** 修改当前文档，支持撤销。按 **Ctrl+S** 保存。
+- **保存配置** 直接写入入口旁的 `Main.preview.json`。例如选择资源 `paper`，输入带引号的 `"#e4efff"`。若要保留仓库样例，请在副本练习。
+- **F7** 运行 A 组，**F10** 运行 B 组。两个窗口依次启动，共用资源和样例。未提供编译目录时翻译回退到原文。带中文译文的示例准备命令见 [S3 操作与验收](docs/s3-properties.md)。
 
 ## 连接第一个应用
 
