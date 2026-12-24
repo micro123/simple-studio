@@ -1,10 +1,10 @@
 # Simple Studio
 
-用于检查 NativeGui 应用的独立桌面工具。连接目标后，从控件树选择节点或在获准的窗口中拾取控件，检查尺寸声明、已接纳几何、裁剪差值和声明位置，再沿父级排查。
+用于检查 NativeGui 应用的独立桌面工具。连接目标后，从控件树选择节点或在获准的窗口中拾取控件，检查尺寸声明、已接纳几何、裁剪差值和声明位置，再沿父级排查。还可以追踪输入路由和提交帧，定位控件遮挡、滚轮交接和多余重绘。
 
 ## 从源码构建
 
-开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient` 的拾取、子树检查、布局追踪、输入追踪和描边实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
+开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient` 的拾取、子树检查、布局追踪、输入追踪、帧采集和描边实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
 
 以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang 和框架的 NativeGui 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
 
@@ -82,6 +82,21 @@ Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分�
 
 详见 [D3 输入路由、裁剪与记录缺口](docs/d3-input-tracing.md)。
 
+## 分析帧耗时与重绘来源
+
+分别启动软件绘制样例和 Studio。
+
+```sh
+./build/studio-frame-target
+./build/simple-studio -a studio.frame
+```
+
+1. 保持目标不动，在 Studio 按 **F10** 开始，再按 **F10** 停止。没有成功帧时会显示空结果。采集不会主动要求目标重绘。
+2. 再开始采集，切到目标按 **F6**，等约一秒后按 **F7**。F6 让 Pulse 周期性请求重绘，显示内容保持不变。F7 让它请求布局，并在录制时模拟一次耗时操作。
+3. 回到 Studio 按 **F10**。默认显示保留帧中耗时最长的一帧。查看最近请求、布局次数、排列边界及各阶段耗时。用 **Alt+左 / 右** 比较相邻帧，点击 **最慢帧** 返回。按 **F5** 退出结果并刷新控件树。
+
+F10 采集整个目标窗口。最后一次控件请求可帮助排查重绘来源，多次请求可能合并在同一帧。详见 [D4 复现与成本对照](docs/d4-frame-tracing.md)。
+
 ## 开发记录
 
 - [R0 联调记录与复现步骤](docs/r0-validation.md)
@@ -91,5 +106,6 @@ Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分�
 - [L3 源码联编验收、播放器联调与成本](docs/l3-validation.md)
 - [D2 单次布局追踪联调](docs/d2-layout-tracing.md)
 - [D3 输入与绘制联调](docs/d3-input-tracing.md)
+- [D4 帧分析联调](docs/d4-frame-tracing.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)

@@ -7,6 +7,7 @@
 #include <libsimple/runtime/app/command_line.hpp>
 #include "trace.hpp"
 #include "input.hpp"
+#include "frame.hpp"
 #include <algorithm>
 #include <charconv>
 #include <deque>
@@ -69,6 +70,8 @@ namespace
         u64                               input_session {};
         bool                              highlighted {};
         std::optional<InputTraceSnapshot> input;
+        u64                               frame_session {};
+        std::optional<FrameTraceSnapshot> frames;
     };
 
     Result<Sample> read_target(std::shared_ptr<InspectionClient> client, const str &application, const str &endpoint,
@@ -170,7 +173,10 @@ namespace
         Sample                            current;
         bool                              cancelling {};
         std::optional<StopSource>         interaction;
-        bool                              tracing {}, input_pending {};
+        bool                              tracing {}, input_pending {}, frame_pending {};
+        size_t                            frame_index {};
+        Button                           *frame_button {}, *previous_frame {}, *next_frame {}, *slowest {};
+        Container                        *frame_bar {};
         Button                           *input_button {};
         Button                           *trace_button {};
         Container                        *trace_panel {};
@@ -299,6 +305,28 @@ namespace
             trace_title   = label(*trace_panel, "", colors.accent, 15, 600);
             trace_summary = label(*trace_panel, "", colors.text, 15, 600);
             trace_metrics = label(*trace_panel, "", colors.secondary_text, 14);
+            frame_bar         = add<Container>(*trace_panel, {.height = 34, .gap = 8}, Flow::Row);
+            auto frame_action = [&](str name, int direction)
+            {
+                auto *item = add<Button>(*frame_bar,
+                                         {
+                                             .height  = 34,
+                                             .padding = {10, 4},
+                                             .flex    = 1
+                },
+                                         std::move(name));
+                take(apply_fluent_button(*item, colors, false));
+                take(links.add(item->clicked.connect(
+                    [this, direction]
+                    {
+                        browse_frame(direction);
+                    })));
+                return item;
+            };
+            previous_frame = frame_action("上一帧", -1);
+            slowest        = frame_action("最慢帧", 0);
+            next_frame     = frame_action("下一帧", 1);
+            take(frame_bar->set_visibility(Visibility::Collapsed));
             trace_steps   = label(*trace_panel, "", colors.text, 14);
             for (auto *line : {trace_title, trace_summary, trace_metrics, trace_steps})
             {
@@ -368,8 +396,8 @@ namespace
         void feedback(str message)
         {
             take(status->set_text(std::move(message)));
-            const bool recording = current.input_session != 0;
-            const bool locked    = tracing || input_pending || recording;
+            const bool recording = current.input_session || current.frame_session;
+            const bool locked    = tracing || frame_pending || input_pending || recording;
             const auto phase     = task             ? (cancelling    ? "正在取消"
                                                        : tracing     ? "追踪中"
                                                        : interaction ? "拾取中"
@@ -382,8 +410,10 @@ namespace
             take(application->set_enabled(editable));
             take(endpoint->set_enabled(editable));
             take(connect->set_enabled(editable));
-            take(input_button->set_text(recording ? "停止采集  F9" : "追踪输入  F9"));
-            take(input_button->set_enabled(!task && selected()));
+            take(input_button->set_text(current.input_session ? "停止采集  F9" : "追踪输入  F9"));
+            take(input_button->set_enabled(!task && !current.frame_session && selected()));
+            take(frame_button->set_text(current.frame_session ? "停止采集  F10" : "分析帧  F10"));
+            take(frame_button->set_enabled(!task && !current.input_session && selected()));
             take(trace_button->set_enabled(!task && !recording && selected()));
             take(tree->set_enabled(!locked));
             take(up->set_enabled(!locked && selected() && StudioLayout::find(*current.tree, selected()->parent)));
@@ -409,8 +439,11 @@ namespace
         void describe(const InspectionNode *node)
         {
             take(trace_panel->set_visibility(Visibility::Collapsed));
-            take(input_button->set_enabled(node && !task));
-            take(trace_button->set_enabled(node && !task && !current.input_session));
+            current.frames.reset();
+            take(frame_bar->set_visibility(Visibility::Collapsed));
+            take(frame_button->set_enabled(node && !task && !current.input_session));
+            take(input_button->set_enabled(node && !task && !current.frame_session));
+            take(trace_button->set_enabled(node && !task && !current.input_session && !current.frame_session));
             take(title->set_text(node ? StudioLayout::identity(*node) : "布局检查"));
             take(hint->set_visibility(node ? Visibility::Collapsed : Visibility::Visible));
             take(details->set_visibility(node ? Visibility::Visible : Visibility::Collapsed));
@@ -549,7 +582,8 @@ namespace
         void navigate(bool returning)
         {
             auto *node = selected();
-            if (tracing || input_pending || current.input_session || !node || (returning && history.empty()))
+            if (tracing || frame_pending || input_pending || current.input_session || current.frame_session || !node ||
+                (returning && history.empty()))
             {
                 return;
             }
@@ -584,6 +618,39 @@ namespace
             take(windows->set_options({}));
             take(empty->set_visibility(Visibility::Visible));
             take(empty->set_text("连接目标应用后，在这里浏览控件层次。"));
+        }
+
+        void browse_frame(int direction)
+        {
+            if (!current.frames || task)
+            {
+                return;
+            }
+            const auto &sample = *current.frames;
+            const auto  count  = sample.frames.size();
+            if ((direction < 0 && !frame_index) || (direction > 0 && frame_index + 1 >= count))
+            {
+                return;
+            }
+            const auto peak   = StudioLayout::slowest_frame(sample);
+            frame_index       = direction < 0 ? frame_index - 1 : direction > 0 ? frame_index + 1 : peak;
+            const auto report = StudioLayout::frame_report(sample, *current.tree, frame_index);
+            take(trace_title->set_text(report.title));
+            take(trace_summary->set_text(report.summary));
+            take(trace_metrics->set_text(report.metrics));
+            take(trace_steps->set_text(report.steps));
+            take(frame_bar->set_visibility(count > 1 ? Visibility::Visible : Visibility::Collapsed));
+            take(previous_frame->set_enabled(frame_index > 0));
+            take(next_frame->set_enabled(frame_index + 1 < count));
+            take(slowest->set_enabled(peak != frame_index));
+            take(trace_panel->set_visibility(Visibility::Visible));
+            details->set_scroll({});
+            if (verbose)
+            {
+                std::cout << report.title << " " << report.summary << "\n"
+                          << report.metrics << "\n"
+                          << report.steps << std::endl;
+            }
         }
 
         void show_input(const InputTraceSnapshot &sample)
@@ -643,6 +710,31 @@ namespace
             const bool was_tracing = std::exchange(tracing, false);
             const bool was_picking = interaction.has_value() && !was_tracing;
             interaction.reset();
+            if (std::exchange(frame_pending, false) && !cancelled)
+            {
+                current.frame_session = result ? result->frame_session : 0;
+                if (result)
+                {
+                    current.frames = std::move(result->frames);
+                    if (current.frames)
+                    {
+                        browse_frame(0);
+                        app.window().focus(details->id());
+                        feedback(current.frames->frames.size() > 1 ? "已停止帧采集。Alt+左 / 右切换帧，按 F5 刷新快照。"
+                                                                   : "已停止帧采集。按 F5 刷新快照。");
+                    }
+                    else
+                    {
+                        feedback("正在采集目标窗口的提交帧，保留最近 120 帧。按 F10 停止。");
+                    }
+                    return;
+                }
+                if (result.error().kind == ErrorKind::Conflict)
+                {
+                    feedback("帧采集会话冲突，未停止其他采集。");
+                    return;
+                }
+            }
             if (std::exchange(input_pending, false) && !cancelled)
             {
                 current.input_session = result ? result->input_session : 0;
@@ -817,12 +909,14 @@ namespace
             Read,
             Pick,
             Input,
+            Frame,
             Trace
         };
 
         void load(WindowId window = {}, Action action = Action::Read)
         {
-            if (task || (current.input_session && action != Action::Input))
+            if (task || (current.input_session && action != Action::Input) ||
+                (current.frame_session && action != Action::Frame))
             {
                 return;
             }
@@ -839,9 +933,10 @@ namespace
             {
                 subtree = {};
             }
+            const bool frames = action == Action::Frame;
             const bool input  = action == Action::Input;
-            const auto target = input || action == Action::Trace ? tree->selected_node() : std::nullopt;
-            if ((input || action == Action::Trace) && (!selected() || !target))
+            const auto target = input || frames || action == Action::Trace ? tree->selected_node() : std::nullopt;
+            if ((input || frames || action == Action::Trace) && (!selected() || !target))
             {
                 feedback("请先在树中选择要追踪的控件。");
                 return;
@@ -855,8 +950,30 @@ namespace
             auto work = scope->submit(
                 [client = current.client, id = str(application->buffer().text()), name = str(endpoint->buffer().text()),
                  root = subtree, window, token, target, sequence, input, session = current.input_session,
-                 highlighted = current.highlighted](TaskContext &ctx) -> Result<Sample>
+                 highlighted   = current.highlighted, frames,
+                 frame_session = current.frame_session](TaskContext &ctx) -> Result<Sample>
                 {
+                    if (frames)
+                    {
+                        const auto deadline = SteadyClock::now() + 3s;
+                        if (!frame_session)
+                        {
+                            auto started =
+                                client->start_frame_trace(window, target->high, deadline, ctx.stop.stop_token());
+                            if (!started)
+                            {
+                                return std::unexpected(started.error());
+                            }
+                            return Sample {.frame_session = *started};
+                        }
+                        auto sample = client->stop_frame_trace(window, target->high, frame_session, deadline,
+                                                               ctx.stop.stop_token());
+                        if (!sample)
+                        {
+                            return std::unexpected(sample.error());
+                        }
+                        return Sample {.frames = std::move(*sample)};
+                    }
                     if (input)
                     {
                         return capture_input(*client, window, *target, session, highlighted, ctx.stop.stop_token());
@@ -900,6 +1017,15 @@ namespace
                 return;
             }
             completion = std::move(*callback);
+            current.frames.reset();
+            take(frame_bar->set_visibility(Visibility::Collapsed));
+            if (frames)
+            {
+                frame_pending = true;
+                take(trace_panel->set_visibility(Visibility::Collapsed));
+                feedback(current.frame_session ? "正在读取帧记录…" : "正在启动帧采集…");
+                return;
+            }
             if (input)
             {
                 input_pending = true;
@@ -938,6 +1064,19 @@ namespace
             auto *header = add<Container>(*root, {.height = 34, .gap = 16}, Flow::Row);
             label(*header, "Simple Studio", colors.text, 23, 700, {.vertical_alignment = Alignment::Center});
             label(*header, "控件检查器", colors.accent, 16, 500, {.flex = 1, .vertical_alignment = Alignment::Center});
+            frame_button = add<Button>(*header,
+                                       {
+                                           .width   = 148,
+                                           .height  = 34,
+                                           .padding = {10, 4}
+            },
+                                       "分析帧  F10");
+            take(apply_fluent_button(*frame_button, colors, false));
+            take(links.add(frame_button->clicked.connect(
+                [this]
+                {
+                    load({}, Action::Frame);
+                })));
             input_button = add<Button>(*header,
                                        {
                                            .width   = 146,
@@ -1061,6 +1200,11 @@ namespace
                 take(links.add(app.window().presented.connect(
                     [this](const FrameStatistics &frame)
                     {
+                        if (current.frame_session && !task)
+                        {
+                            std::cout << "frame session=" << current.frame_session << " frame=" << frame.submitted
+                                      << std::endl;
+                        }
                         if (current.input_session && !task)
                         {
                             std::cout << "input session=" << current.input_session << " frame=" << frame.submitted
@@ -1085,6 +1229,21 @@ namespace
             {
                 take(links.add(app.window().register_shortcut(take(KeyGesture::parse(key)), std::move(action))));
             };
+            shortcut("F10",
+                     [this]
+                     {
+                         load({}, Action::Frame);
+                     });
+            shortcut("Alt+Left",
+                     [this]
+                     {
+                         browse_frame(-1);
+                     });
+            shortcut("Alt+Right",
+                     [this]
+                     {
+                         browse_frame(1);
+                     });
             shortcut("F9",
                      [this]
                      {

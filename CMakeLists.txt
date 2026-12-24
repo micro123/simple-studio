@@ -43,6 +43,7 @@ if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     studio_executable(studio-layout-target tests/layout_target.cpp)
     studio_executable(studio-input-target tests/input_target.cpp)
+    studio_executable(studio-frame-target tests/frame_target.cpp)
     target_compile_definitions(studio-layout-target PRIVATE
       STUDIO_FIXTURE_FONT="${STUDIO_LIBSIMPLE_SOURCE_DIR}/tests/fixtures/fonts/LatoLatin-Regular.ttf")
     add_dependencies(studio-layout-target libsimple_native_devtools)
@@ -50,6 +51,10 @@ if(BUILD_TESTING)
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/session.py"
               "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-target>")
+    add_test(NAME studio_frame_navigation
+      COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
+              "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/frame_navigation.py"
+              "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-frame-target>")
     add_test(NAME studio_input_navigation
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_navigation.py"
@@ -63,6 +68,6 @@ if(BUILD_TESTING)
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/layout_baseline.py"
               "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-layout-target>"
               "$<TARGET_FILE:libsimple_native_devtools>" "${CMAKE_CURRENT_BINARY_DIR}/layout-baseline")
-    set_tests_properties(studio_session studio_layout_baseline studio_layout_navigation studio_input_navigation PROPERTIES TIMEOUT 50)
+    set_tests_properties(studio_session studio_layout_baseline studio_layout_navigation studio_input_navigation studio_frame_navigation PROPERTIES TIMEOUT 50)
   endif()
 endif()

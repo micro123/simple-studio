@@ -1,5 +1,6 @@
 #include "../src/trace.hpp"
 #include "../src/input.hpp"
+#include "../src/frame.hpp"
 #include <iostream>
 using namespace StudioLayout;
 
@@ -89,5 +90,27 @@ int main()
     input.records.push_back(
         {.sequence = 5, .target = 17, .receiver = 17, .route = 5, .overlay = 11, .kind = K::Click, .consumed = true});
     check(input_report(input, tree, 3).summary.contains("浮层 #11"), "overlay not in initial sample");
+    FrameTraceSnapshot sample {.renderer = RenderApi::Software};
+    check(frame_report(sample, tree, 0).summary.contains("没有成功提交帧"), "empty frame history");
+    sample.frames = {
+        {.submitted = 2, .duration = std::chrono::milliseconds(2)},
+        {.submitted     = 3,
+         .layouts       = 1,
+         .invalidations = {2, 42, 42, Rect {1, 2, 100, 24}},
+         .duration      = std::chrono::milliseconds(10)},
+        {.submitted = 4, .duration = std::chrono::milliseconds(1)}
+    };
+    auto peak = slowest_frame(sample);
+    auto perf = frame_report(sample, tree, peak);
+    check(peak == 1 && perf.metrics.contains("P50 2.000") && perf.metrics.contains("P95 10.000"),
+          "nearest rank percentiles");
+    check(perf.steps.contains("100 × 24 dp") && perf.steps.contains("实际重绘  0 像素") && perf.steps.contains("#42"),
+          "recorded frame");
+    sample.renderer = RenderApi::Vulkan;
+    sample.dropped  = 5;
+    auto gpu        = frame_report(sample, tree, 0);
+    check(gpu.steps.contains("GPU 执行时间不可用") && !gpu.steps.contains("实际重绘") &&
+              gpu.title.contains("丢失 5 帧"),
+          "gpu evidence and history loss");
     return failures ? 1 : 0;
 }

@@ -1,0 +1,172 @@
+"""Exercise frame history and measure matched fixed batches on a private X11 display."""
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+
+from x11_matrix import parse_args
+from layout_baseline import launch, wait_for
+
+
+def exercise(args, directory):
+    env = dict(
+        os.environ,
+        XDG_RUNTIME_DIR=str(directory),
+        XDG_SESSION_TYPE="x11",
+        LIBSIMPLE_PLATFORM_BACKEND="x11",
+        XMODIFIERS="@im=none",
+    )
+    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "LD_LIBRARY_PATH"):
+        env.pop(key, None)
+    scale = args.scale
+    log = directory / "studio.log"
+    frames = directory / "target.log"
+    offset = 0
+
+    def xdo(*args):
+        return subprocess.check_output(["xdotool", *map(str, args)], env=env, text=True).strip()
+
+    def key(window, name):
+        xdo("windowraise", window, "windowfocus", window, "key", name)
+
+    def click(window, x, y, button=1):
+        xdo(
+            "windowraise",
+            window,
+            "windowfocus",
+            window,
+            "mousemove",
+            "--window",
+            window,
+            x * scale,
+            y * scale,
+            "click",
+            button,
+        )
+
+    def expect(pattern):
+        nonlocal offset
+        match = wait_for(ui, lambda: re.search(pattern, log.read_text()[offset:]), log)
+        offset += match.end()
+        return match
+
+    def shot(name):
+        if args.output:
+            args.output.mkdir(exist_ok=True, parents=True)
+            time.sleep(0.2)
+            subprocess.run(["import", "-window", native, args.output / (name + ".png")], env=env, check=True)
+
+    def start(mouse=False):
+        if mouse:
+            click(native, 495, 35)
+        else:
+            key(native, "F10")
+        expect("正在采集目标窗口的提交帧")
+        expect(r"frame session=\d+ frame=\d+")
+
+    def stop():
+        key(native, "F10")
+        expect("已停止帧采集")
+        return log.read_text().rsplit("帧分析  ·  ", 1)[1]
+
+    def idle():
+        time.sleep(0.22)
+        before = frames.read_text()
+        time.sleep(0.35)
+        assert frames.read_text() == before, frames.read_text()[-450:]
+
+    def batch(number):
+        key(app, "F6")
+        wait_for(target, lambda: f"done={number}\n" in frames.read_text(), frames)
+        rows = re.findall(
+            rf"frame=(\d+) batch={number} ns=(\d+) record=(\d+) pixels=(\d+) layouts=(\d+)",
+            frames.read_text(),
+        )
+        assert len(rows) == 30 and all(int(row[3]) == 0 for row in rows), rows
+        assert len({row[4] for row in rows}) == 1
+        times = sorted(int(row[1]) for row in rows)
+        rss = int(re.search(r"VmRSS:\s+(\d+)", Path(f"/proc/{target.pid}/status").read_text())[1])
+        return dict(frames=len(times), p50_ns=times[14], p95_ns=times[28], max_ns=times[-1], rss_kib=rss)
+
+    with launch([args.fixture], frames, env) as target:
+        wait_for(target, lambda: "frame=" in frames.read_text(), frames)
+        app = xdo("search", "--onlyvisible", "--name", "^Studio frame fixture$")
+        xdo("windowmove", app, 0, 0)
+        with launch(
+            [args.studio, "-v", "-a", "studio.frame"] + (["--light"] if args.light else []), log, env
+        ) as ui:
+            try:
+                expect("已读取 1 个窗口")
+                native = xdo("search", "--onlyvisible", "--name", "^Simple Studio$")
+                xdo("windowmove", native, 0, 0)
+                xdo("windowraise", native, "windowfocus", native)
+                idle()
+                start(True)
+                shot("recording")
+                idle()
+                report = stop()
+                assert "采集期间没有成功提交帧" in report, report
+                shot("idle")
+                costs = {"off": batch(1)}
+                start()
+                costs["on"] = batch(2)
+                before_slow = len(frames.read_text())
+                key(app, "F7")
+                slow = wait_for(
+                    target,
+                    lambda: re.search(
+                        r"frame=(\d+) batch=0 ns=\d+ record=(\d{8,}) pixels=\d+ layouts=(\d+)",
+                        frames.read_text()[before_slow:],
+                    ),
+                    frames,
+                )
+                assert int(slow[2]) >= 22_000_000
+                report = stop()
+                assert f"帧 #{slow[1]} " in report and "最慢" in report, report
+                assert "实际布局  1 次" in report and "排列边界" in report, report
+                assert "TextBlock  Pulse  #2 是 31 帧的最后请求者" in report, report
+                assert f"录制  {int(slow[2])/1e6:.3f}" in report, report
+                shot("slow")
+                key(native, "alt+Left")
+                expect(f"帧 #{int(slow[1])-1} ")
+                expect("实际重绘  0 像素")
+                shot("previous")
+                click(native, 785, 350)
+                expect(f"帧 #{slow[1]} ")
+                key(native, "alt+Left")
+                expect(f"帧 #{int(slow[1])-1} ")
+                key(native, "alt+Right")
+                expect(f"帧 #{slow[1]} ")
+                key(native, "F5")
+                expect("已读取 1 个窗口")
+                idle()
+                costs["stopped"] = batch(3)
+                print(json.dumps(costs), flush=True)
+                start()
+                key(app, "F8")
+                wait_for(target, lambda: "done=4" in frames.read_text(), frames)
+                report = stop()
+                assert re.search(r"120 帧.*\n不完整，丢失 [1-9]\d* 帧", report), report
+                shot("overflow")
+                start()
+                click(native, 990, 112)
+                expect("已断开连接")
+                key(native, "ctrl+q")
+                assert ui.wait(timeout=5) == 0 and target.poll() is None
+                if args.output:
+                    (args.output / "cost.json").write_text(json.dumps(costs, indent=2))
+            finally:
+                if args.output:
+                    args.output.mkdir(exist_ok=True, parents=True)
+                    (args.output / "studio.log").write_text(log.read_text())
+                    (args.output / "target.log").write_text(frames.read_text())
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    with tempfile.TemporaryDirectory(prefix="studio-frame-") as directory:
+        exercise(args, Path(directory))
