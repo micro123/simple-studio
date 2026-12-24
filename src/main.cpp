@@ -5,6 +5,8 @@
 #include <libsimple/native_gui/selection.hpp>
 #include <libsimple/native_gui/tree.hpp>
 #include <libsimple/runtime/app/command_line.hpp>
+#include "widgets.hpp"
+#include "preview.hpp"
 #include "trace.hpp"
 #include "input.hpp"
 #include "frame.hpp"
@@ -20,18 +22,7 @@ using namespace std::chrono_literals;
 
 namespace
 {
-    template <class T>
-    T take(Result<T> result)
-    {
-        if (!result)
-        {
-            throw std::runtime_error(result.error().describe());
-        }
-        if constexpr (!std::is_void_v<T>)
-        {
-            return std::move(*result);
-        }
-    }
+    using namespace StudioUi;
 
     struct Subtree
     {
@@ -204,24 +195,6 @@ namespace
         std::array<TextBlock *, 7>                declaration {};
         bool                                      verbose {};
 
-        template <class T, class... Args>
-        T *add(Container &parent, Layout layout, Args &&...args)
-        {
-            auto  item    = std::make_unique<T>(std::forward<Args>(args)...);
-            auto *control = item.get();
-            take(control->set_layout(layout));
-            parent.append(std::move(item));
-            return control;
-        }
-
-        TextBlock *label(Container &parent, str value, Color ink, float size = 15, int weight = 400, Layout layout = {})
-        {
-            auto *text = add<TextBlock>(parent, layout, std::move(value));
-            take(text->set_style({.foreground = ink, .font_size = size, .font_weight = weight}));
-            text->set_wrap(false);
-            return text;
-        }
-
         TextBox *field(Container &bar, str title, str value, float flex)
         {
             auto *group = add<Container>(bar, {.gap = 6, .flex = flex});
@@ -302,9 +275,9 @@ namespace
             details->set_overlay_scroll_bars(false);
             trace_panel = add<Container>(*details, {.padding = 10, .gap = 8});
             take(trace_panel->set_style({.background = colors.canvas}));
-            trace_title   = label(*trace_panel, "", colors.accent, 15, 600);
-            trace_summary = label(*trace_panel, "", colors.text, 15, 600);
-            trace_metrics = label(*trace_panel, "", colors.secondary_text, 14);
+            trace_title       = label(*trace_panel, "", colors.accent, 15, 600);
+            trace_summary     = label(*trace_panel, "", colors.text, 15, 600);
+            trace_metrics     = label(*trace_panel, "", colors.secondary_text, 14);
             frame_bar         = add<Container>(*trace_panel, {.height = 34, .gap = 8}, Flow::Row);
             auto frame_action = [&](str name, int direction)
             {
@@ -327,7 +300,7 @@ namespace
             slowest        = frame_action("最慢帧", 0);
             next_frame     = frame_action("下一帧", 1);
             take(frame_bar->set_visibility(Visibility::Collapsed));
-            trace_steps   = label(*trace_panel, "", colors.text, 14);
+            trace_steps = label(*trace_panel, "", colors.text, 14);
             for (auto *line : {trace_title, trace_summary, trace_metrics, trace_steps})
             {
                 line->set_wrap(true);
@@ -1314,25 +1287,34 @@ int main(int argc, char **argv)
 try
 {
     std::setlocale(LC_CTYPE, "");
-    str               application, root, endpoint = "native-gui";
+    str               application, root, preview, endpoint = "native-gui";
     bool              help {}, verbose {}, light {};
     Subtree           subtree;
     CommandLineParser parser;
     take(parser.add_flag("help", help, 'h', "显示帮助"));
     take(parser.add_flag("light", light, 'l', "使用浅色主题"));
+    take(parser.add_option("preview", preview, 'p', "PLAN.json", "批量预览本地页面并比较尺寸、语言和主题"));
     take(parser.add_option("subtree", root, 's', "WINDOW:SCENE:NODE", "首次连接时只读取指定子树，需指定应用"));
-    take(parser.add_flag("verbose", verbose, 'v', "输出连接状态和节点编号"));
+    take(parser.add_flag("verbose", verbose, 'v', "输出检查状态或预览对比结果"));
     take(parser.add_option("application", application, 'a', "ID", "启动时连接指定应用"));
     take(parser.add_option("endpoint", endpoint, 'e', "NAME", "本机端点名称，默认 native-gui"));
     take(parser.parse(CommandLineArguments::from_argv(argc, argv)));
     if (help)
     {
-        std::cout << parser.help("simple-studio", "只读检查 NativeGui 应用。\n");
+        std::cout << parser.help("simple-studio", "检查 NativeGui 应用或批量预览本地页面。\n");
         return 0;
     }
     if (!parser.positionals().empty() || (!root.empty() && (application.empty() || !subtree.parse(root))))
     {
         return 2;
+    }
+    if (!preview.empty())
+    {
+        if (!application.empty() || endpoint != "native-gui")
+        {
+            return 2;
+        }
+        return run_preview(preview, light, verbose);
     }
     ApplicationOptions options;
     options.window.title                    = "Simple Studio";

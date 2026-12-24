@@ -1,0 +1,9 @@
+component Main {
+    Panel Root { Padding: 22; Gap: 12; Flex: 1; Background: resource("background");
+        TextBlock Section { Text: resource("section"); FontSize: 14; Foreground: "#568bca"; }
+        TextBlock Title { Text: resource("title"); FontSize: 22; Wrap: false; }
+        TextBlock Hint { Text: resource("hint"); FontSize: 14; }
+        TextBlock Summary { Text: model.error; Width: 236; Wrap: false; }
+        TextBlock Path { Text: model.name; Width: 236; Wrap: false; ScrollOnOverflow: true; }
+    }
+}

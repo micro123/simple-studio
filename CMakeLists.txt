@@ -21,7 +21,9 @@ function(studio_executable name)
   libsimple_deploy_runtime(TARGET ${name})
 endfunction()
 
-studio_executable(simple-studio src/main.cpp)
+find_package(nlohmann_json CONFIG REQUIRED)
+studio_executable(simple-studio src/main.cpp src/preview.cpp)
+target_link_libraries(simple-studio PRIVATE nlohmann_json::nlohmann_json)
 set_target_properties(simple-studio PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
 install(TARGETS simple-studio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
@@ -51,6 +53,11 @@ if(BUILD_TESTING)
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/session.py"
               "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-target>")
+    add_test(NAME studio_preview_navigation
+      COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
+              "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/preview_navigation.py"
+              "$<TARGET_FILE:simple-studio>" "${CMAKE_CURRENT_SOURCE_DIR}/examples/quality.json")
+    set_tests_properties(studio_preview_navigation PROPERTIES TIMEOUT 50)
     add_test(NAME studio_frame_navigation
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/frame_navigation.py"

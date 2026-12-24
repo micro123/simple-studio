@@ -4,9 +4,9 @@
 
 ## 从源码构建
 
-开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient` 的拾取、子树检查、布局追踪、输入追踪、帧采集和描边实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
+开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient` 的拾取、子树检查、布局追踪、输入追踪、帧采集和描边实现，以及共享预览头 `libsimple/native_gui/preview_settings.hpp`。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
 
-以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang 和框架的 NativeGui 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
+以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang、nlohmann_json 的 CMake 配置包和框架的 NativeGui 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -97,6 +97,14 @@ Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分�
 
 F10 采集整个目标窗口。最后一次控件请求可帮助排查重绘来源，多次请求可能合并在同一帧。详见 [D4 复现与成本对照](docs/d4-frame-tracing.md)。
 
+## 批量预览本地页面
+
+```sh
+./build/simple-studio --preview examples/quality.json
+```
+
+无需连接目标进程。左侧按窄屏和宽屏分组，选择一行查看对应的截图与声明位置。用 **Alt+上下** 切换配置，用 **Alt+左右** 切换检查点。示例故意让窄屏英文标题超宽，另有预期省略与单行滚动作为对照。加 `--light` 只改变工作台配色，加 `--verbose` 可读取每组 JSON 结果。详见 [D5 预览计划和判断依据](docs/d5-preview.md)。
+
 ## 开发记录
 
 - [R0 联调记录与复现步骤](docs/r0-validation.md)
@@ -107,5 +115,6 @@ F10 采集整个目标窗口。最后一次控件请求可帮助排查重绘来�
 - [D2 单次布局追踪联调](docs/d2-layout-tracing.md)
 - [D3 输入与绘制联调](docs/d3-input-tracing.md)
 - [D4 帧分析联调](docs/d4-frame-tracing.md)
+- [D5 批量预览联调](docs/d5-preview.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)

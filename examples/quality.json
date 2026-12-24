@@ -1,0 +1,18 @@
+{
+  "page": "quality.gui",
+  "entry": "Main",
+  "widths": [320, 620],
+  "height": 260,
+  "font_family": "Noto Sans CJK SC",
+  "font_size": 16,
+  "sample": {"error": "Design specification for the upcoming desktop release.gui", "name": "studio / examples / preview / release / documentation / layout / reference.gui"},
+  "languages": {
+    "en": {"section": "WORKSPACE", "title": "Review changes to all selected documents", "hint": "Document name and location"},
+    "zh-CN": {"section": "工作区", "title": "检查所有选中文档的更改", "hint": "文件名与位置"}
+  },
+  "checks": [
+    {"node": "Title"},
+    {"node": "Summary", "allow_truncation": true},
+    {"node": "Path"}
+  ]
+}
