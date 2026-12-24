@@ -1,6 +1,16 @@
 # Simple Studio
 
-用于检查 NativeGui 应用的独立桌面工具。连接目标后，从控件树选择节点或在获准的窗口中拾取控件，检查尺寸声明、已接纳几何、裁剪差值和声明位置，再沿父级排查。还可以追踪输入路由与重绘来源，批量比较页面快照，从运行中的组件定位源码，录制可独立复跑的语义测试。
+Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编辑多文件 `.gui` 项目、检查属性和引用、预览未保存的修改，也可以从运行中的控件回到源码，构建指定目标并执行回归测试。
+
+| 想完成的工作 | 从这里开始 |
+| --- | --- |
+| 第一次打开项目、预览、运行和定位 | [快速入门](docs/getting-started.md) |
+| 给已有应用配置预览、检查器和测试 | [项目接入](docs/project-integration.md) |
+| 用播放器验证预览、滚轮、源码定位与持久化 | [S5 真实项目联调](docs/s5-integration.md) |
+| 了解框架、Studio 和目标进程的职责 | [架构与数据流](docs/architecture.md) |
+| 区分现有能力、验收范围和下一阶段计划 | [产品路线图](docs/simple-studio-roadmap.md) |
+
+项目工作台以本地页面入口为起点。检查器、布局与输入追踪、帧分析、批量预览和语义录制也可以独立使用。拖放设计画布、完整项目配置界面和发布管理仍在规划中。
 
 ## 从源码构建
 
@@ -211,5 +221,10 @@ F10 采集整个目标窗口。选中 F7 触发的慢帧，可看到说明控件
 - [D5 批量预览联调](docs/d5-preview.md)
 - [D6 运行时与源码联动](docs/d6-source.md)
 - [D7 录制与脚本复跑](docs/d7-recording.md)
+- [S1 多文档项目与运行时定位](docs/s1-project.md)
+- [S2 独立预览宿主](docs/s2-project-preview.md)
+- [S3 属性、模型与资源](docs/s3-properties.md)
+- [S4 构建、运行和回归](docs/s4-run.md)
+- [S5 真实应用集成](docs/s5-integration.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)

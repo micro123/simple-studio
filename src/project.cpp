@@ -957,14 +957,10 @@ namespace StudioProject
         UiSourceRange                    range;
         if (!d.dependency_digest.empty())
         {
-            auto location = StudioSource::locate_import(root, live, node);
+            auto location = StudioSource::locate_import(root, live, node, (root / entry).lexically_normal());
             if (!location)
             {
                 return message(location.error().message);
-            }
-            if (location->entry != index.files.front().name)
-            {
-                return message("目标入口与工作台不符");
             }
             name     = location->file;
             versions = std::move(location->versions);

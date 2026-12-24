@@ -5,6 +5,7 @@
 #include <libsimple/core/encoding/utf8.hpp>
 #include <nlohmann/json.hpp>
 #include <fstream>
+#include <map>
 #include <thread>
 
 namespace StudioProject
@@ -36,16 +37,17 @@ namespace StudioProject
         {
             return fail("候选配置过大");
         }
-        auto   config        = Json::parse(std::ifstream(profile));
-        auto   target        = config.at("target").get<str>();
-        auto   build         = config.at("build").get<fs::path>();
-        auto   cmake         = config.at("cmake").get<fs::path>();
-        auto   binary        = config.at("executable").get<fs::path>();
-        auto   sdk           = config.at("sdk").get<fs::path>();
-        auto   configuration = config.at("config").get<str>();
-        auto   args          = config.at("args").get<std::vector<str>>();
-        auto   test          = regression ? config.at("test").get<fs::path>() : fs::path {};
-        Launch result;
+        auto       config        = Json::parse(std::ifstream(profile));
+        auto       target        = config.at("target").get<str>();
+        auto       build         = config.at("build").get<fs::path>();
+        auto       cmake         = config.at("cmake").get<fs::path>();
+        auto       binary        = config.at("executable").get<fs::path>();
+        auto       sdk           = config.at("sdk").get<fs::path>();
+        auto       configuration = config.at("config").get<str>();
+        auto       args          = config.at("args").get<std::vector<str>>();
+        auto       test          = regression ? config.at("test").get<fs::path>() : fs::path {};
+        const auto environment   = config.value("environment", std::map<str, str> {});
+        Launch     result;
         result.application = config.at("application").get<str>();
         result.endpoint    = config.at("endpoint").get<str>();
         if (target.empty() || target.front() == '-' || !build.is_absolute() || !cmake.is_absolute() ||
@@ -181,10 +183,11 @@ namespace StudioProject
         options.executable        = Path {binary.native()};
         options.arguments         = std::move(args);
         options.working_directory = Path {directory.native()};
-        options.hide_window       = false;
-        options.stdin_mode        = SubProcessStreamMode::Null;
-        result.process            = std::make_unique<SubProcess>();
-        auto &child               = *result.process;
+        options.environment.assign(environment.begin(), environment.end());
+        options.hide_window = false;
+        options.stdin_mode  = SubProcessStreamMode::Null;
+        result.process      = std::make_unique<SubProcess>();
+        auto &child         = *result.process;
         take(child.start(std::move(options)));
         const auto pid     = child.id();
         auto       expires = SteadyClock::now() + 10s;
@@ -328,6 +331,9 @@ namespace StudioProject
                      return;
                  }
                  run.process = std::move(result->process);
+                 // Reserve the location row before selection scrolls to the bottom of the editor.
+                 take(runtime->set_text("在检查器中选择控件，按 F4 定位项目源码"));
+                 take(runtime->set_visibility(Visibility::Visible));
                  take(run.versions->set_text(result->versions));
                  take(run.versions->set_visibility(Visibility::Visible));
                  run_note(result->outcome.message + "    PID " + std::to_string(run.process->id()));
@@ -349,6 +355,8 @@ namespace StudioProject
         {
             close_inspector();
             run.process.reset();
+            take(runtime->set_visibility(Visibility::Collapsed));
+            take(runtime->set_text(""));
             take(run.versions->set_visibility(Visibility::Collapsed));
             take(run.versions->set_text(""));
             run_note("候选已停止");

@@ -1,6 +1,6 @@
 # Generate a local, config-specific launch description from an existing executable target.
 function(studio_candidate target)
-  cmake_parse_arguments(PARSE_ARGV 1 run "" "APPLICATION;ENDPOINT;TEST;SDK;VERSION" "ARGS")
+  cmake_parse_arguments(PARSE_ARGV 1 run "" "APPLICATION;ENDPOINT;TEST;SDK;VERSION" "ARGS;ENVIRONMENT")
   if(NOT run_ENDPOINT)
     set(run_ENDPOINT "native-gui")
   endif()
@@ -23,6 +23,16 @@ function(studio_candidate target)
     string(JSON args SET "${args}" ${index} "\"${arg}\"")
     math(EXPR index "${index}+1")
   endforeach()
+  set(environment "{}")
+  foreach(pair IN LISTS run_ENVIRONMENT)
+    if(NOT pair MATCHES "^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+      message(FATAL_ERROR "studio_candidate ENVIRONMENT requires NAME=value entries")
+    endif()
+    set(key "${CMAKE_MATCH_1}")
+    string(REPLACE "\\" "\\\\" value "${CMAKE_MATCH_2}")
+    string(REPLACE "\"" "\\\"" value "${value}")
+    string(JSON environment SET "${environment}" "${key}" "\"${value}\"")
+  endforeach()
   file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${target}-$<CONFIG>.studio.json"
     CONTENT "{
   \"cmake\": \"${CMAKE_COMMAND}\",
@@ -35,7 +45,16 @@ function(studio_candidate target)
   \"application\": \"${run_APPLICATION}\",
   \"endpoint\": \"${run_ENDPOINT}\",
   \"args\": ${args},
+  \"environment\": ${environment},
   \"test\": \"${run_TEST}\"
 }
 ")
+endfunction()
+
+# Use the same standalone Python replay program as Studio's D7 recorder.
+function(studio_configure_test template output)
+  get_filename_component(replay "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/replay.py" ABSOLUTE)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${replay}")
+  file(READ "${replay}" STUDIO_REPLAY)
+  configure_file("${template}" "${output}" @ONLY)
 endfunction()

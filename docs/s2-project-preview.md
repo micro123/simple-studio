@@ -26,7 +26,7 @@
 
 ## 自定义控件
 
-参考 [示例宿主](../examples/preview-project/host.cpp) 和 [入口声明](../preview_host/preview_host.hpp)。在源码联编工程中链接 `studio-preview-host`，由项目自己的 main 调用 `StudioPreview::run(argc, argv, configure)`。通过 configure 注册控件工厂、基类转换、业务模型和资源。使用框架现有的类型注册批次及公开 NativeGui 工厂。示例的 LevelStrip 继承 Slider，重用数值域、指针和键盘逻辑，绘制 24 格刻度。
+参考 [示例宿主](../examples/preview-project/host.cpp) 和 [入口声明](../preview_host/preview_host.hpp)。在源码联编工程中链接 `studio-preview-host`，由项目自己的 main 调用 `StudioPreview::run(argc, argv, configure)`。在 configure 中通过 StudioPreview::Page 取得本次窗口、已校验的设置、主题和组件名，注册控件工厂、字体、业务模型和资源。需要选择列表或滚动外框时可另传第四个参数 wrap。它接收已实例化页面的所有权，返回包含该页的窗口根控件。两次回调都在预览线程执行，不能跨进程借用应用对象。项目也可以在已提供 libsimple::native_gui 和 nlohmann_json::nlohmann_json 的 CMake 工程中单独 add_subdirectory 引入 preview_host，不需要重新构建工作台。使用框架现有的类型注册批次及公开 NativeGui 工厂。示例的 LevelStrip 继承 Slider，重用数值域、指针和键盘逻辑，绘制 24 格刻度。
 
 宿主在自己的进程中完成注册。工作台使用 `SubProcess` 传递结构化参数，用 Runtime 定时器检查消息和退出状态。标准输出由宿主共用代码发送 CONTROL、READY 和 ERROR，项目日志应使用标准错误。首帧成功后，工作台根据宿主新增的控件目录更新静态提示，保留该目录直到重读项目或收到新目录。工作台不加载项目 DLL。独立进程可隔离预览崩溃，仍拥有当前用户权限，必须信任显式指定的程序。
 

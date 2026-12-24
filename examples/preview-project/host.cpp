@@ -33,7 +33,7 @@ namespace
         }
     };
 
-    Status configure(UiContext &)
+    Status configure(StudioPreview::Page)
     {
         TypeRegistrationBatch batch {
             TypeDB::instance(),

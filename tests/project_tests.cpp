@@ -1,4 +1,5 @@
 #include "../src/project_properties.hpp"
+#include "../src/source.hpp"
 #include <libsimple/native_gui/ui_document.hpp>
 #include <iostream>
 
@@ -67,7 +68,50 @@ int main(int argc, char **argv)
     },
           "restored declarations");
 
-    auto root   = fs::canonical(argv[2]);
+    auto root = fs::canonical(argv[2]);
+    {
+        // A subtree may contain only the control projected into an imported component.
+        const auto entry    = root / "Projected.gui";
+        auto       document = UiDocument::load(Path {entry.native()});
+        if (!document)
+        {
+            return 1;
+        }
+        auto frozen = document->freeze_imports();
+        if (!frozen || frozen->dependency_digest().empty())
+        {
+            return 1;
+        }
+        auto snapshot = frozen->source_snapshot();
+        auto output   = std::ranges::find(snapshot->nodes, "Output", &UiSourceNode::name);
+        if (output == snapshot->nodes.end())
+        {
+            return 1;
+        }
+        InspectionTree branch;
+        auto          &node   = branch.nodes.emplace_back();
+        node.id               = 7;
+        node.name             = output->name;
+        node.type             = "Simple.NativeGui.ComboBox";
+        node.source.file      = snapshot->file;
+        auto &ref             = node.declaration;
+        ref.component         = "Section";
+        ref.digest            = snapshot->digest;
+        ref.dependency_digest = frozen->dependency_digest();
+        ref.begin             = output->declaration.begin;
+        ref.end               = output->declaration.end;
+        auto located          = StudioSource::locate_import(root, branch, node, entry);
+        check(located && located->file == "Projected.gui" && located->type == output->type_range &&
+                  located->definition.contains("Slot.gui"),
+              "projected declaration in a focused sample");
+        ref.component = "OtherSection";
+        check(!StudioSource::locate_import(root, branch, node, entry),
+              "unrelated component cannot claim a projected node");
+        ref.component = "Section";
+        check(!StudioSource::locate_import(root, branch, node, root / "Slot.gui"), "different project entry rejected");
+        ref.digest.clear();
+        check(!StudioSource::locate_import(root, branch, node, entry), "missing declaration digest rejected");
+    }
     auto issues = read(root, "Main.gui");
     if (!issues || issues->files.size() != 3 || issues->files[0].symbols.size() != 10)
     {

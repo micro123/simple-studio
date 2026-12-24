@@ -1,0 +1,9 @@
+import "Slot.gui";
+
+component Main {
+    Section {
+        Panel {
+            ComboBox Output {}
+        }
+    }
+}

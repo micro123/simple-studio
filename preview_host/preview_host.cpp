@@ -12,7 +12,12 @@ using namespace StudioUi;
 using namespace Simple::NativeDesigner;
 namespace fs = std::filesystem;
 
-int StudioPreview::run(int argc, char **argv, Status (*configure)(UiContext &))
+int StudioPreview::run(int    argc,
+                       char **argv,
+                       std::function<Status(Page)>
+                           configure,
+                       std::function<std::unique_ptr<Control>(std::unique_ptr<UiComponent>)>
+                           wrap)
 try
 {
     str               directory, project, page;
@@ -87,15 +92,6 @@ try
         auto locale               = take(I18n::prepare_snapshot(settings.language, {}, {base}, std::move(catalogs)));
         context.ui.locale_context = take(I18n::LocaleContext::create(locale));
     }
-    std::vector<str> extra;
-    if (configure)
-    {
-        auto builtin = ui_control_names(TypeDB::instance().snapshot());
-        take(configure(context.ui));
-        auto registered = ui_control_names(TypeDB::instance().snapshot());
-        std::ranges::set_difference(registered, builtin, std::back_inserter(extra));
-    }
-
     ApplicationOptions options;
     options.window.title  = "Simple Studio - Preview / " + component;
     options.window.width  = settings.width;
@@ -132,6 +128,15 @@ try
                                .font_size   = settings.font_size,
                                .font_family = settings.font_family}));
         take(window.set_background(colors.canvas));
+        std::vector<str> extra;
+        if (configure)
+        {
+            auto builtin = ui_control_names(TypeDB::instance().snapshot());
+            take(configure({*app, context.ui, settings, component, dark}));
+            auto registered = ui_control_names(TypeDB::instance().snapshot());
+            std::ranges::set_difference(registered, builtin, std::back_inserter(extra));
+        }
+
         auto mounted = frozen.instantiate(window, component, std::move(context.ui));
         if (!mounted)
         {
@@ -170,7 +175,7 @@ try
                           << settings.language << "  " << font.path.filename() << (alternate ? "  B" : "  A")
                           << (dark ? "  深色" : "  浅色") << std::endl;
             }));
-        window.set_root(std::move(root_control));
+        window.set_root(wrap ? wrap(std::move(root_control)) : std::move(root_control));
         take(app->run());
     }
     take(app->shutdown());

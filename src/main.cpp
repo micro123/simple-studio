@@ -67,10 +67,12 @@ namespace
         std::optional<InputTraceSnapshot> input;
         u64                               frame_session {};
         std::optional<FrameTraceSnapshot> frames;
+        TreeNodeId                        focused_root {};
     };
 
     Result<Sample> read_target(std::shared_ptr<InspectionClient> client, const str &application, const str &endpoint,
-                               WindowId preferred, Subtree subtree, StopToken stop, std::optional<StopToken> picking)
+                               WindowId preferred, Subtree subtree, StopToken stop, std::optional<StopToken> picking,
+                               std::optional<AutomationNode> failure, bool project)
     {
         std::optional<TreeNodeId> picked;
         if (picking)
@@ -115,6 +117,29 @@ namespace
             if (!tree)
             {
                 return std::unexpected(tree.error());
+            }
+            // A large window can omit the actual regression or pick target. Request a
+            // new, independent sample instead of splicing nodes from different frames.
+            if (project && tree->truncated && id == preferred)
+            {
+                auto focus = picked;
+                if (failure && failure->window == id)
+                {
+                    focus = TreeNodeId {failure->scene, failure->node};
+                }
+                if (focus && focus->high == tree->scene)
+                {
+                    auto branch = result.client->inspect_subtree(id, *focus, deadline, stop);
+                    if (branch)
+                    {
+                        result.focused_root = *focus;
+                        tree                = std::move(branch);
+                    }
+                    else if (branch.error().kind != ErrorKind::NotFound && branch.error().kind != ErrorKind::Stale)
+                    {
+                        return std::unexpected(branch.error());
+                    }
+                }
             }
             result.tree = std::move(*tree);
         }
@@ -951,7 +976,7 @@ namespace
                 }
                 else
                 {
-                    feedback("失败节点已失效，保留回归记录");
+                    feedback(sample.truncated ? "样本不完整，无法核对失败节点" : "失败节点已失效，保留回归记录");
                 }
                 return;
             }
@@ -964,7 +989,7 @@ namespace
                 notice = "原选择已失效，请重新选择。";
             }
             feedback("已读取 " + std::to_string(current.windows.size()) +
-                     (subtree.root.low ? " 个窗口，当前子树 " : " 个窗口，当前窗口 ") +
+                     (subtree.root.low || current.focused_root.low ? " 个窗口，当前子树 " : " 个窗口，当前窗口 ") +
                      std::to_string(sample.nodes.size()) + " 个节点" +
                      (sample.truncated ? "。已达到采样上限，仅显示部分控件。" : "。") + notice);
         }
@@ -1022,12 +1047,14 @@ namespace
             auto work = scope->submit(
                 [client = current.client, id = str(application->buffer().text()), name = str(endpoint->buffer().text()),
                  root = subtree, window, token, target, sequence, input, session = current.input_session,
+                 failure = failure_target, project = bool(workbench), focused = current.focused_root,
                  highlighted   = current.highlighted, frames, source_action,
                  frame_session = current.frame_session](TaskContext &ctx) -> Result<Sample>
                 {
                     if (source_action)
                     {
-                        auto live = client->inspect(window, SteadyClock::now() + 3s, ctx.stop.stop_token());
+                        auto live =
+                            client->inspect_subtree(window, focused, SteadyClock::now() + 3s, ctx.stop.stop_token());
                         if (!live)
                         {
                             return std::unexpected(live.error());
@@ -1068,7 +1095,7 @@ namespace
                         }
                         return Sample {.trace = std::move(*captured)};
                     }
-                    return read_target(client, id, name, window, root, ctx.stop.stop_token(), token);
+                    return read_target(client, id, name, window, root, ctx.stop.stop_token(), token, failure, project);
                 });
             if (!work)
             {
@@ -1390,7 +1417,7 @@ namespace
             feedback(pinned ? "已连接构建候选" : "输入已启用调试端点的应用 ID，然后连接。");
             if (!application->buffer().text().empty())
             {
-                load(subtree.window);
+                load(failure ? failure->window : subtree.window);
             }
         }
 

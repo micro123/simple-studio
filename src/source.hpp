@@ -83,13 +83,13 @@ namespace StudioSource
     struct Location
     {
         str                              instance, definition;
-        str                              entry, file;
+        str                              file;
         std::vector<std::pair<str, str>> versions;
         UiSourceRange                    type;
     };
 
     inline Result<Location> locate_import(const fs::path &project, const InspectionTree &tree,
-                                          const InspectionNode &node)
+                                          const InspectionNode &node, const fs::path &project_entry = {})
     {
         const auto           &d     = node.declaration;
         const InspectionNode *entry = &node, *instance = nullptr;
@@ -102,7 +102,9 @@ namespace StudioSource
                 instance = p;
             }
         }
-        auto path = resolve(project, Path {entry->source.file});
+        // A focused subtree may have no page ancestor. The frozen graph digest
+        // covers the chosen local entry and every dependency together.
+        auto path = resolve(project, project_entry.empty() ? Path {entry->source.file} : Path {project_entry.native()});
         if (!path)
         {
             return std::unexpected(path.error());
@@ -133,13 +135,34 @@ namespace StudioSource
                 }
                 for (const auto &n : snapshot->nodes)
                 {
-                    if (n.declaration == UiSourceRange {size_t(ref.begin), size_t(ref.end)} && n.name == item.name &&
-                        (item.type.ends_with("UiComponent")
-                             ? n.type == ref.component
-                             : (n.component == ref.component &&
-                                (item.type == n.type || item.type == "Simple.NativeGui." + n.type))))
+                    if (n.declaration != UiSourceRange {size_t(ref.begin), size_t(ref.end)} || n.name != item.name)
+                    {
+                        continue;
+                    }
+                    if (item.type.ends_with("UiComponent"))
+                    {
+                        return n.type == ref.component ? &n : nullptr;
+                    }
+                    if (item.type != n.type && item.type != "Simple.NativeGui." + n.type)
+                    {
+                        return nullptr;
+                    }
+                    if (n.component == ref.component)
                     {
                         return &n;
+                    }
+                    // Projected content is declared by the caller but mounted in the
+                    // receiving component. Require its actual invocation above this node.
+                    if (project_entry.empty())
+                    {
+                        return nullptr;
+                    }
+                    for (auto parent = n.parent; parent; parent = snapshot->nodes[parent - 1].parent)
+                    {
+                        if (snapshot->nodes[parent - 1].type == ref.component)
+                        {
+                            return &n;
+                        }
                     }
                 }
             }
@@ -156,7 +179,6 @@ namespace StudioSource
             return Path {file}.get_relative_path(Path {project.native()});
         };
         Location result;
-        result.entry    = relative(entry->source.file);
         result.file     = relative(node.source.file);
         result.type     = selected->type_range;
         result.instance = std::format("实例  {} #{}    {}:{}:{}", d.component, d.instance, relative(site.source.file),

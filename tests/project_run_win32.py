@@ -109,8 +109,8 @@ def exercise(studio, profile, root, light):
         # Build the on-disk version while a draft is still open.
         source = root / "Mixer.gui"
         saved = source.read_bytes()
-        view.click(465, 211)
-        view.space()
+        view.press(key.VK_RIGHT)
+        view.press(key.VK_BACK)
         wait("dirty=1")
         source.write_bytes(saved.replace(b"Monitor input", b"Monitor output"))
         view.press(key.VK_F11)

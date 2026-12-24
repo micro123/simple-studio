@@ -1,0 +1,7 @@
+component Section {
+    slot default required;
+    Panel { present default }
+}
+component OtherSection {
+    Panel {}
+}
