@@ -62,11 +62,14 @@ namespace
         std::cout << "]}" << std::endl;
     }
 
-    void add_button(Container &view, str name, bool automatic, str caption)
+    void add_button(Container &view, str name, bool automatic, str caption, bool variant = false)
     {
         auto button = std::make_unique<Button>(std::move(caption));
         take(button->set_diagnostic_origin({
-            {"tests/layout_target.cpp", __LINE__, 1},
+            {variant
+                 ? "tests/fixtures/representative/long/path/to/components/settings/controls/automatic-width-button.gui"
+                 : "tests/layout_target.cpp",
+             __LINE__, 1},
             "Button",
             name
         }));
@@ -77,6 +80,15 @@ namespace
             .margin               = {120, 6, 0, 0},
             .horizontal_alignment = Alignment::Start
         };
+        if (variant)
+        {
+            layout.padding = {1, 2, 3, 4};
+            layout.margin  = {120, 6, 7, 8};
+            layout.row = layout.column = 0;
+            layout.row_span = layout.column_span = 2;
+            layout.flex                          = 1.5f;
+            layout.gap                           = 2.5f;
+        }
         if (!automatic)
         {
             layout.width = 144;
@@ -90,7 +102,8 @@ namespace
         view.append(std::move(button));
     }
 
-    Container *add_case(Container &root, str name, str title, bool automatic, float inset, str caption)
+    Container *add_case(Container &root, str name, str title, bool automatic, float inset, str caption,
+                        bool variant = false)
     {
         auto label = std::make_unique<TextBlock>(name + "    " + title);
         take(label->set_layout({.height = 23}));
@@ -112,7 +125,7 @@ namespace
             .background = Color {.125f, .16f, .22f, 1}
         }));
 
-        add_button(*view, name, automatic, std::move(caption));
+        add_button(*view, name, automatic, std::move(caption), variant);
         auto *result = view.get();
         root.append(std::move(view));
         return result;
@@ -167,7 +180,7 @@ try
         take(title->set_style({.font_size = 22}));
         take(title->set_layout({.height = 36}));
         root->append(std::move(title));
-        add_case(*root, "A1", "Automatic width", true, 0, "Apply");
+        add_case(*root, "A1", "Automatic width", true, 0, "Apply", picking);
         add_case(*root, "A2", "Fixed width", false, 0, "Apply");
         viewport = add_case(*root, "A3", "Scroll viewport", false, 200, "Apply");
         add_case(*root, "A4", "Long label", false, 0, "Apply changes to all selected tracks");

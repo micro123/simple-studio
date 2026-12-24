@@ -7,6 +7,7 @@
 #include <libsimple/runtime/app/command_line.hpp>
 #include "layout.hpp"
 #include <algorithm>
+#include <charconv>
 #include <deque>
 #include <clocale>
 #include <iostream>
@@ -30,6 +31,33 @@ namespace
         }
     }
 
+    struct Subtree
+    {
+        WindowId   window {};
+        TreeNodeId root {};
+
+        bool parse(std::string_view value)
+        {
+            auto number = [](std::string_view part, u64 &out)
+            {
+                const auto end     = part.data() + part.size();
+                auto [next, error] = std::from_chars(part.data(), end, out);
+                return error == std::errc {} && next == end && out;
+            };
+            const auto first = value.find(':');
+            const auto last  = value.rfind(':');
+            u64        id {};
+            if (first == last || !number(value.substr(0, first), id) ||
+                !number(value.substr(first + 1, last - first - 1), root.high) ||
+                !number(value.substr(last + 1), root.low))
+            {
+                return false;
+            }
+            window = static_cast<WindowId>(id);
+            return u64(window) == id;
+        }
+    };
+
     struct Sample
     {
         std::shared_ptr<InspectionClient> client;
@@ -39,7 +67,7 @@ namespace
     };
 
     Result<Sample> read_target(std::shared_ptr<InspectionClient> client, const str &application, const str &endpoint,
-                               WindowId preferred, StopToken stop, std::optional<StopToken> picking)
+                               WindowId preferred, Subtree subtree, StopToken stop, std::optional<StopToken> picking)
     {
         std::optional<TreeNodeId> picked;
         if (picking)
@@ -71,12 +99,16 @@ namespace
             return std::unexpected(windows.error());
         }
         Sample result {std::move(client), std::move(*windows), {}, picked};
+        if (subtree.root.low && std::ranges::find(result.windows, subtree.window) == result.windows.end())
+        {
+            return std::unexpected(Error {ErrorKind::Stale, "studio", 0, "Inspection window closed"});
+        }
         if (!result.windows.empty())
         {
             const auto id   = std::ranges::find(result.windows, preferred) == result.windows.end()
                                   ? result.windows.front()
                                   : preferred;
-            auto       tree = result.client->inspect(id, deadline, stop);
+            auto       tree = result.client->inspect_subtree(id, subtree.root, deadline, stop);
             if (!tree)
             {
                 return std::unexpected(tree.error());
@@ -89,7 +121,8 @@ namespace
     class Studio
     {
         Application                      &app;
-        FluentPalette                     colors = fluent_palette(true);
+        FluentPalette                     colors;
+        Subtree                           subtree;
         std::shared_ptr<TaskScope>        scope;
         std::optional<TaskHandle<Sample>> task;
         TaskCompletionConnection          completion;
@@ -164,15 +197,16 @@ namespace
             return item;
         }
 
-        TextBlock *property(Container &panel, str name)
+        TextBlock *property(Container &panel, str name, bool wrap = false)
         {
-            auto *row = add<Container>(panel, {.height = 25, .gap = 8}, Flow::Grid);
-            take(row->set_grid_rows({GridTrack::star()}));
+            auto *row = add<Container>(panel, {.min_height = 25, .gap = 8}, Flow::Grid);
+            take(row->set_grid_rows({GridTrack::automatic()}));
             take(row->set_grid_columns({GridTrack::pixels(112), GridTrack::star()}));
             label(*row, std::move(name), colors.secondary_text, 14, 400,
                   {.width = 112, .vertical_alignment = Alignment::Center});
             auto *value = label(*row, "—", colors.text, 14, 400, {.flex = 1, .vertical_alignment = Alignment::Center});
-            value->set_scroll_on_overflow(true);
+            value->set_wrap(wrap);
+            value->set_scroll_on_overflow(!wrap);
             return value;
         }
 
@@ -271,7 +305,7 @@ namespace
             section("父级与来源", "Alt+P 父级  ·  Alt+B 返回");
             parent  = property(*details, "父节点");
             overlay = property(*details, "浮层根");
-            source  = property(*details, "声明位置");
+            source  = property(*details, "声明位置", true);
             stamp   = property(*details, "采样信息");
         }
 
@@ -350,7 +384,8 @@ namespace
             if (verbose)
             {
                 std::cout << "node=" << node->id << " parent=" << node->parent << " sample=" << sample.sequence
-                          << " back=" << history.size() << " " << geo.summary << std::endl;
+                          << " back=" << history.size() << " " << geo.summary << " frame=" << sample.submitted
+                          << std::endl;
             }
         }
 
@@ -369,11 +404,12 @@ namespace
             details->set_scroll({});
             const auto &sample = *current.tree;
             const auto &nodes  = sample.nodes;
-            bool        expand = !node->parent && std::ranges::any_of(nodes,
-                                                                      [&](const auto &n)
-                                                                      {
-                                                                   return n.parent == node->id;
-                                                                      });
+            bool        expand =
+                (!node->parent || node == nodes.data()) && std::ranges::any_of(nodes,
+                                                                               [&](const auto &n)
+                                                                               {
+                                                                                   return n.parent == node->id;
+                                                                               });
             while (node)
             {
                 // Inspection nodes are in depth-first order. Ancestors precede the current row.
@@ -474,6 +510,7 @@ namespace
             locate(nullptr);
             take(tree->set_source({}));
             current = {};
+            subtree = {};
             take(windows->set_selection({}));
             take(windows->set_options({}));
             take(empty->set_visibility(Visibility::Visible));
@@ -506,6 +543,11 @@ namespace
                 if (!cancelled && verbose)
                 {
                     std::cerr << result.error().describe() << '\n';
+                }
+                if (!cancelled && result.error().kind == ErrorKind::Stale)
+                {
+                    feedback("目标窗口或子树已变化，已断开连接。");
+                    return;
                 }
                 if (!cancelled && result.error().kind == ErrorKind::ResourceExhausted)
                 {
@@ -594,7 +636,8 @@ namespace
             {
                 notice = "原选择已失效，请重新选择。";
             }
-            feedback("已读取 " + std::to_string(current.windows.size()) + " 个窗口，当前窗口 " +
+            feedback("已读取 " + std::to_string(current.windows.size()) +
+                     (subtree.root.low ? " 个窗口，当前子树 " : " 个窗口，当前窗口 ") +
                      std::to_string(sample.nodes.size()) + " 个节点" +
                      (sample.truncated ? "。已达到采样上限，仅显示部分控件。" : "。") + notice);
         }
@@ -614,6 +657,10 @@ namespace
             {
                 window = current.tree->window;
             }
+            if (window != subtree.window)
+            {
+                subtree = {};
+            }
             std::optional<StopToken> token;
             if (start_pick)
             {
@@ -621,9 +668,9 @@ namespace
             }
             auto work = scope->submit(
                 [client = current.client, id = str(application->buffer().text()), name = str(endpoint->buffer().text()),
-                 window, token](TaskContext &ctx)
+                 root = subtree, window, token](TaskContext &ctx)
                 {
-                    return read_target(client, id, name, window, ctx.stop.stop_token(), token);
+                    return read_target(client, id, name, window, root, ctx.stop.stop_token(), token);
                 });
             if (!work)
             {
@@ -657,8 +704,9 @@ namespace
         }
 
     public:
-        Studio(Application &host, str id, str name, bool log)
-            : app(host), scope(take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}))),
+        Studio(Application &host, str id, str name, bool log, bool light, Subtree root_sample)
+            : app(host), colors(fluent_palette(!light)), subtree(root_sample),
+              scope(take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}))),
               verbose(log)
         {
             take(app.window().set_theme(
@@ -814,7 +862,7 @@ namespace
             feedback("输入已启用调试端点的应用 ID，然后连接。");
             if (!application->buffer().text().empty())
             {
-                load();
+                load(subtree.window);
             }
         }
 
@@ -835,10 +883,13 @@ int main(int argc, char **argv)
 try
 {
     std::setlocale(LC_CTYPE, "");
-    str               application, endpoint = "native-gui";
-    bool              help {}, verbose {};
+    str               application, root, endpoint = "native-gui";
+    bool              help {}, verbose {}, light {};
+    Subtree           subtree;
     CommandLineParser parser;
     take(parser.add_flag("help", help, 'h', "显示帮助"));
+    take(parser.add_flag("light", light, 'l', "使用浅色主题"));
+    take(parser.add_option("subtree", root, 's', "WINDOW:SCENE:NODE", "首次连接时只读取指定子树，需指定应用"));
     take(parser.add_flag("verbose", verbose, 'v', "输出连接状态和节点编号"));
     take(parser.add_option("application", application, 'a', "ID", "启动时连接指定应用"));
     take(parser.add_option("endpoint", endpoint, 'e', "NAME", "本机端点名称，默认 native-gui"));
@@ -848,7 +899,7 @@ try
         std::cout << parser.help("simple-studio", "只读检查 NativeGui 应用。\n");
         return 0;
     }
-    if (!parser.positionals().empty())
+    if (!parser.positionals().empty() || (!root.empty() && (application.empty() || !subtree.parse(root))))
     {
         return 2;
     }
@@ -860,7 +911,7 @@ try
     options.rendering                       = take(software_backend());
     auto app                                = take(Application::create(std::move(options)));
     {
-        Studio studio(*app, std::move(application), std::move(endpoint), verbose);
+        Studio studio(*app, std::move(application), std::move(endpoint), verbose, light, subtree);
         take(app->run());
     }
     take(app->shutdown());

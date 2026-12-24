@@ -4,7 +4,7 @@
 
 ## 从源码构建
 
-开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient::pick` 实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
+开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient::pick` 和 `inspect_subtree` 实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
 
 以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang 和框架的 NativeGui 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
 
@@ -27,9 +27,19 @@ ctest --test-dir build --output-on-failure
 
 第一扇窗口包含四个节点。展开 Settings，选择 Reset，右侧显示它的类型、编号和父节点。切到第二扇窗口后应只显示 About。按 **F5** 刷新，按 **Ctrl+Q** 退出 Studio，目标进程可以继续运行。
 
-直接运行 `./build/simple-studio` 可从界面填写应用 ID 和端点名。默认端点名为 `native-gui`，也可用 `--endpoint` 指定。应用必须主动开启自动化端点。连接失败时先核对目标进程、应用 ID、端点名及运行时目录。使用 `--verbose` 可记录状态和选中的节点编号。
+直接运行 `./build/simple-studio` 可从界面填写应用 ID 和端点名。默认端点名为 `native-gui`，也可用 `--endpoint` 指定。应用必须主动开启自动化端点。连接失败时先核对目标进程、应用 ID、端点名及运行时目录。使用 `--light` 启用浅色主题，默认深色。`--verbose` 可记录连接状态、节点编号、快照序号和提交帧号。
 
 Studio 按需采样。目标退出后，下次读取时会清空旧树并报告断开。目标重启后可重新连接。若采样达到端点预算，节点数只代表收到的部分，不能据此判断目标缺少某个控件。
+
+### 查看整窗样本以外的子树
+
+如果目标开发者能提供本次运行的窗口、场景和节点编号，可用 `--subtree 窗口:场景:节点` 从指定位置读取。下面的编号仅为示例，需与正在运行的目标核对。不要复用上次启动的编号。
+
+```sh
+./build/simple-studio -a studio.layout --subtree 1:1:4 --light
+```
+
+从显示的根展开并选择控件。父节点在样本外时仍显示编号，父级按钮不可用。F5 刷新同一子树。切换到其他窗口或断开后清除子树范围，重新连接默认读取整窗。子树也有预算限制，Studio 不会自动拼接不同快照。
 
 ## 复现布局样例
 
@@ -53,5 +63,7 @@ Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分�
 - [L0 布局样例与载荷基线](docs/l0-baseline.md)
 - [L1 只读布局数据联调](docs/l1-validation.md)
 - [L2 布局视图与交互联调](docs/l2-validation.md)
+- [L3 源码联编验收、播放器联调与成本](docs/l3-validation.md)
+- [D2 文字与布局原因设计草案](docs/d2-layout-tracing.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)

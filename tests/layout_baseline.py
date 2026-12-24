@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import json
 import math
 import os
+import re
 from pathlib import Path
 import statistics
 import subprocess
@@ -37,6 +38,28 @@ def wait_for(process, predicate, log):
 def snapshots(log):
     # The target may be writing a frame while we read its output.
     return [json.loads(line) for line in log.read_text().split("\n")[:-1] if line.startswith('{"window":')]
+
+
+def counter_delta(before, after):
+    # One extra inspection is the measurement at the right boundary.
+    return {"inspections": after[0] - before[0] - 1, "frames": after[1] - before[1]}
+
+
+def studio_cost(log, refresh):
+    def boundary():
+        refresh()
+        match = re.search(r"sample=(\d+).*frame=(\d+)", log.read_text().splitlines()[-2])
+        return tuple(map(int, match.groups()))
+
+    time.sleep(0.6)
+    before = boundary()
+    time.sleep(2)
+    after = boundary()
+    started = time.monotonic()
+    for step in range(5):
+        refresh()
+        time.sleep(max(0, started + 0.4 * (step + 1) - time.monotonic()))
+    return {"idle": counter_delta(before, after), "refresh": counter_delta(after, boundary())}
 
 
 def inspect(peer, window):
@@ -234,6 +257,11 @@ def exercise(args, runtime, large):
                 peer.stdin.close()
                 peer.wait(timeout=5)
 
+        if args.cost:
+            time.sleep(0.6)
+            frame = snapshots(log)[-1]["frame"]
+            time.sleep(2)
+            disconnected = snapshots(log)[-1]["frame"] - frame
         ui_log = output / "studio.log"
         with launch([args.studio, "-v", "-a", "studio.layout"], ui_log, env) as studio:
             expected = f"当前窗口 {len(sample['nodes'])} 个节点"
@@ -257,6 +285,18 @@ def exercise(args, runtime, large):
 
                 wait_for(studio, select_button, ui_log)
             xdo("mousemove", 1400, 850)
+            if args.cost:
+
+                def refresh():
+                    count = ui_log.read_text().count(expected)
+                    xdo("key", "F5")
+                    wait_for(studio, lambda: ui_log.read_text().count(expected) > count, ui_log)
+
+                cost = studio_cost(ui_log, refresh)
+                cost["disconnected_frames"] = disconnected
+                save("cost", cost)
+                assert disconnected == 0 and cost["idle"] == {"inspections": 0, "frames": 0}, cost
+                assert cost["refresh"] == {"inspections": 5, "frames": 0}, cost
             shot(native, "studio")
             xdo("key", "ctrl+q")
             assert studio.wait(timeout=5) == 0
@@ -267,6 +307,7 @@ if __name__ == "__main__":
     for name in ("studio", "target", "peer", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--samples", type=int, default=30)
+    parser.add_argument("--cost", action="store_true")
     parser.add_argument("--screenshots", action="store_true")
     args = parser.parse_args()
     if args.samples < 1:

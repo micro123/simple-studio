@@ -1,5 +1,6 @@
 """Drive authorized picking and snapshot-local navigation on isolated X11 windows."""
 
+import argparse
 import os
 from pathlib import Path
 import re
@@ -11,7 +12,7 @@ import time
 from layout_baseline import launch, snapshots, wait_for
 
 
-def exercise(studio, fixture, runtime, large):
+def exercise(studio, fixture, runtime, large, output, scale, light):
     env = dict(
         os.environ,
         XDG_RUNTIME_DIR=runtime,
@@ -29,7 +30,19 @@ def exercise(studio, fixture, runtime, large):
         return subprocess.check_output(["xdotool", *map(str, args)], env=env, text=True).strip()
 
     def click(window, x, y):
-        xdo("windowraise", window, "windowfocus", window, "mousemove", "--window", window, x, y, "click", 1)
+        xdo(
+            "windowraise",
+            window,
+            "windowfocus",
+            window,
+            "mousemove",
+            "--window",
+            window,
+            x * scale,
+            y * scale,
+            "click",
+            1,
+        )
 
     def key(window, *keys):
         xdo("windowraise", window, "windowfocus", window, "key", *keys)
@@ -41,10 +54,10 @@ def exercise(studio, fixture, runtime, large):
         return match
 
     def shot(name):
-        if len(sys.argv) > 3:
-            out = Path(sys.argv[3])
+        if output:
+            out = output
             out.mkdir(parents=True, exist_ok=True)
-            xdo("mousemove", 1450, 950)
+            xdo("mousemove", 1450 * scale, 950 * scale)
             time.sleep(0.2)
             subprocess.run(["import", "-window", native, out / (name + ".png")], env=env, check=True)
 
@@ -67,12 +80,13 @@ def exercise(studio, fixture, runtime, large):
     with launch([fixture, "--pick"] + (["--large"] if large else []), frames, env) as target:
         accepted(lambda s: True)
         app = xdo("search", "--onlyvisible", "--name", "^Studio layout fixture$")
-        xdo("windowmove", app, 0, 0, "windowsize", app, 480, 560)
-        accepted(lambda s: s["nodes"][0]["bounds"][2] == 480)
-        with launch([studio, "-v", "-a", "studio.layout"], log, env) as ui:
+        xdo("windowmove", app, 0, 0, "windowsize", app, 480 * scale, 560 * scale)
+        current = accepted(lambda s: s["nodes"][0]["bounds"][2] == 480)
+        with launch([studio, "-v", "-a", "studio.layout"] + (["--light"] if light else []), log, env) as ui:
             expect("已读取 1 个窗口")
             native = xdo("search", "--onlyvisible", "--name", "^Simple Studio$")
             xdo("windowmove", native, 0, 0)
+            assert f"Geometry: {1060 * scale}x{810 * scale}" in xdo("getwindowgeometry", native)
             if large:
                 expect("仅显示部分控件")
                 key(app, "F6")
@@ -84,6 +98,18 @@ def exercise(studio, fixture, runtime, large):
                 assert log.read_text().count("node=") == 1
                 shot("missing")
             else:
+                shot("initial")
+                time.sleep(0.3)
+                click(native, 68, 342)
+                click(native, 165, 378)
+                expect("node=5 parent=4")
+                shot("declaration")
+                key(native, "F6")
+                if expect("focus=(tree|layout)").group(1) == "tree":
+                    key(native, "F6")
+                    expect("focus=layout")
+                key(native, "End")
+                shot("source")
                 pick()
                 click(app, 185, 335)
                 seq = expect(r"node=11 parent=10 sample=(\d+) back=0 右侧超出 32 dp").group(1)
@@ -125,7 +151,7 @@ def exercise(studio, fixture, runtime, large):
                 expect("node=14 parent=13 .*无法判断文字是否完整")
                 expect("已读取")
                 shot("long-text")
-                xdo("windowsize", native, 850, 550)
+                xdo("windowsize", native, 850 * scale, 550 * scale)
                 key(native, "F6")
                 if expect("focus=(tree|layout)").group(1) == "tree":
                     key(native, "F6")
@@ -141,8 +167,92 @@ def exercise(studio, fixture, runtime, large):
             key(native, "ctrl+q")
             assert ui.wait(timeout=5) == 0 and target.poll() is None
 
+        if not large:
+            scope = f'{current["window"]}:{current["scene"]}:4'
+            offset = 0
+            with launch(
+                [studio, "-v", "-a", "studio.layout", "--subtree", scope] + (["--light"] if light else []),
+                log,
+                env,
+            ) as ui:
+                expect("node=4 parent=1")
+                expect("当前子树 2 个节点")
+                native = xdo("search", "--onlyvisible", "--name", "^Simple Studio$")
+                xdo("windowmove", native, 0, 0)
+                shot("subtree")
+                time.sleep(0.3)
+                click(native, 160, 270)
+                expect("node=5 parent=4")
+                key(native, "alt+p", "alt+b", "F5")
+                expect("node=4 parent=1")
+                expect("node=5 parent=4")
+                expect("当前子树 2 个节点")
+                key(native, "ctrl+q")
+                assert ui.wait(timeout=5) == 0
+
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("studio")
+    parser.add_argument("fixture")
+    parser.add_argument("output", nargs="?", type=Path)
+    parser.add_argument("--matrix", action="store_true")
+    parser.add_argument("--light", action="store_true")
+    parser.add_argument("--private-dpi", type=int, choices=(96, 192))
+    args = parser.parse_args()
+    if args.matrix:
+        if not args.output:
+            parser.error("--matrix requires an output directory")
+        for dpi in (96, 192):
+            for theme in ("dark", "light"):
+                folder = args.output / f"{theme}-{dpi}"
+                print(folder, flush=True)
+                subprocess.run(
+                    [
+                        "xvfb-run",
+                        "-a",
+                        "-s",
+                        f"-screen 0 3000x2000x24 -noreset -dpi {dpi}",
+                        sys.executable,
+                        "-B",
+                        __file__,
+                        args.studio,
+                        args.fixture,
+                        folder,
+                        "--private-dpi",
+                        str(dpi),
+                    ]
+                    + (["--light"] if theme == "light" else []),
+                    check=True,
+                )
+        sys.exit(0)
+    scale = (args.private_dpi or 96) // 96
+    if args.private_dpi:
+        subprocess.run(
+            ["xrdb", "-retain", "-merge"], input=f"Xft.dpi: {args.private_dpi}\n", text=True, check=True
+        )
+        # Some Xvfb versions start with a smaller RandR output inside the framebuffer.
+        subprocess.run(["xdotool", "mousemove", "2999", "1999"], check=True)
+        if "x:2999 y:1999 " not in subprocess.check_output(["xdotool", "getmouselocation"], text=True):
+            subprocess.run(
+                [
+                    "xrandr",
+                    "--newmode",
+                    "studio",
+                    "400",
+                    "3000",
+                    "3064",
+                    "3128",
+                    "3224",
+                    "2000",
+                    "2003",
+                    "2008",
+                    "2080",
+                ],
+                check=True,
+            )
+            subprocess.run(["xrandr", "--addmode", "screen", "studio"], check=True)
+            subprocess.run(["xrandr", "--output", "screen", "--mode", "studio"], check=True)
     for large in (False, True):
         with tempfile.TemporaryDirectory(prefix="studio-navigation-") as directory:
-            exercise(sys.argv[1], sys.argv[2], Path(directory), large)
+            exercise(args.studio, args.fixture, Path(directory), large, args.output, scale, args.light)
