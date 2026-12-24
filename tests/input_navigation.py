@@ -111,6 +111,21 @@ def exercise(args, directory):
             assert re.search(r"浮层 #\d+ 收到点击，当前选中 #3\b", log.read_text()), log.read_text()[-1500:]
             assert "捕获  #" in log.read_text()
             shot(native, "blocked")
+            start()
+            click(app, 140, 88)
+            point = wait_for(target, lambda: re.search(r"inner=(\d+),(\d+)", frames.read_text()), frames)
+            x, y = map(int, point.groups())
+            shot(app, "nested")
+            click(app, x, y)
+            wait_for(target, lambda: "inner-click" in frames.read_text(), frames)
+            stop()
+            trace = log.read_text().rsplit("输入追踪  ·  会话", 1)[1]
+            assert "锚点所属浮层" in trace and "命中点在绘制区域外" in trace and "接收位置" in trace, trace
+            shot(native, "transformed")
+            click(app, x, y)
+            wait_for(target, lambda: frames.read_text().count("inner-click") == 2, frames)
+            key(app, "Escape")
+            time.sleep(0.2)
             key(app, "Escape")
             actual("overlay=false")
             click(app, 140, 88)
@@ -128,6 +143,7 @@ def exercise(args, directory):
             assert "滚轮由 #4 接手，原目标 #5" in trace, trace
             assert re.search(r"Slider #5  ·  未消费\s+\d+  Scroll #4  ·  已消费", trace), trace
             assert "Slider #5  ·  已消费" in trace and trace.count("滚轮位移") == 2, trace
+            assert "裁剪 #5" in trace and "裁剪 #4" in trace, trace
             shot(native, "wheel")
             xdo("windowraise", app, "windowfocus", app)
             shot(app, "clean")

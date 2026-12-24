@@ -684,15 +684,23 @@ namespace
             }
             auto heading = std::format("布局追踪  #{}  ·  帧 {}  ·  {} 步{}", result.node, result.submitted,
                                        result.steps.size(), result.truncated ? "  ·  已截断" : "");
-            auto metrics = result.text
-                               ? std::format("可用 {:g} dp    文字 {:g} dp    字形裁剪 {}", result.text->available,
-                                             result.text->width, result.text->clipped ? "是" : "否")
-                               : str("未获得单一文字布局");
+            str  metrics = "本帧没有文字排版数据";
+            if (result.runs.size() == 1)
+            {
+                const auto &r = result.runs.front();
+                metrics       = std::format("可用 {:g} dp    文字 {:g} dp    字形裁剪 {}", r.available, r.width,
+                                            r.clipped ? "是" : "否");
+            }
+            else if (!result.runs.empty())
+            {
+                metrics =
+                    std::format("采集 {} 段文字{}", result.runs.size(), result.runs_truncated ? " · 后续已截断" : "");
+            }
             const auto geometry = StudioLayout::trace_geometry(result);
             take(trace_title->set_text(heading));
             take(trace_summary->set_text(summary_text));
             take(trace_metrics->set_text(metrics + "\n" + geometry));
-            take(trace_steps->set_text("测量与排列（单位 dp）\n" + StudioLayout::trace_steps(result)));
+            take(trace_steps->set_text("排版与布局（单位 dp）\n" + StudioLayout::trace_steps(result)));
             take(trace_panel->set_visibility(Visibility::Visible));
             details->set_scroll({});
             app.window().focus(details->id());

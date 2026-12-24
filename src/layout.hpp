@@ -17,7 +17,12 @@ namespace StudioLayout
 
     inline str identity(const InspectionNode &node)
     {
-        str text = node.type.empty() ? "Control" : node.type;
+        str                        text   = node.type.empty() ? "Control" : node.type;
+        constexpr std::string_view prefix = "Simple.NativeGui.";
+        if (text.starts_with(prefix))
+        {
+            text.erase(0, prefix.size());
+        }
         if (!node.name.empty())
         {
             text += "  " + node.name;

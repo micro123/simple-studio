@@ -80,6 +80,18 @@ namespace StudioLayout
         s = std::format("帧 #{}  ·  {:.3f} ms  ·  {} / {}{}", f.submitted, ms(f.duration), index + 1, count,
                         f.duration == times.back() ? "   最慢" : "");
         s += v.last ? std::format("\n最近请求  {}  ·  共 {} 次", node(v.last), v.count) : "\n未观察到控件请求";
+        if (!v.sources.empty())
+        {
+            s += std::format("\n{} 个已知来源    同帧合并 {} 次", v.sources.size(), v.count - 1);
+            for (const auto &source : v.sources)
+            {
+                s += std::format("\n#{}    布局 {}    重绘 {}", source.node, source.layout, source.paint);
+            }
+            if (v.untracked)
+            {
+                s += std::format("\n另有 {} 次请求未分组", v.untracked);
+            }
+        }
         s += std::format("\n实际布局  {} 次", f.layouts);
         if (v.layout)
         {

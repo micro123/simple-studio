@@ -53,8 +53,10 @@ try
         .background = Color {.16f, .28f, .40f, 1}
     }));
     root->append(std::move(pulse));
-    root->append(std::make_unique<TextBlock>(
-        "F6   Repeat unchanged redraws\nF7   One slow layout frame\nF8   Fill the frame history"));
+    auto instructions = std::make_unique<TextBlock>(
+        "F6   Repeat unchanged redraws\nF7   One slow layout frame\nF8   Fill the frame history");
+    auto *other = instructions.get();
+    root->append(std::move(instructions));
     window.set_root(std::move(root));
     TimerHandle timer;
     int         batch {}, remaining {};
@@ -86,6 +88,8 @@ try
     auto slow      = take(window.register_shortcut(take(KeyGesture::parse("F7")),
                                                    [&]
                                                    {
+                                                  other->request_redraw();
+                                                  other->request_redraw();
                                                   view->relayout();
                                                    }));
     auto overflow  = take(window.register_shortcut(take(KeyGesture::parse("F8")),

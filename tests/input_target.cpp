@@ -57,8 +57,25 @@ try
     root->append(std::move(scroll));
     root->append(std::make_unique<TextBlock>("Wheel up twice on Gain to reach 100 and scroll."));
     window.set_root(std::move(root));
-    Connection covered;
-    auto       toggle = take(window.register_shortcut(
+    Connection covered, nested_click;
+    NodeId     anchor_id {};
+    auto       nested = [&]
+    {
+        auto child = std::make_unique<Button>("Inner");
+        take(child->set_diagnostic_origin({{}, "Button", "Inner"}));
+        take(child->set_layout({.width = 220, .height = 52}));
+        take(child->set_visual_properties({
+            .translation = {70, 0},
+            .scale       = .8f
+        }));
+        nested_click = take(child->clicked.connect(
+            []
+            {
+                std::cout << "inner-click" << std::endl;
+            }));
+        take(window.open_overlay(anchor_id, std::move(child), {.mode = OverlayMode::Popup, .focus = false}));
+    };
+    auto toggle = take(window.register_shortcut(
         take(KeyGesture::parse("F6")),
         [&]
         {
@@ -68,15 +85,21 @@ try
             take(cover->set_style({
                 .background = Color {.14f, .32f, .54f, 1}
             }));
-            covered = take(cover->clicked.connect(
+            covered     = take(cover->clicked.connect(
                 [&]
                 {
                     std::cout << "cover=" << ++covers << std::endl;
+                    if (covers == 2)
+                    {
+                        nested();
+                    }
                 }));
+            auto *outer = cover.get();
             take(window.open_overlay(heading->id(), std::move(cover), {.mode = OverlayMode::Popup, .focus = false}));
+            anchor_id = outer->id();
         }));
     // Generate actual focus deliveries past the default 512-record budget.
-    auto       overflow =
+    auto overflow =
         take(window.register_shortcut(take(KeyGesture::parse("F7")),
                                       [&]
                                       {
@@ -92,6 +115,16 @@ try
         [&](const FrameStatistics &)
         {
             const auto t = take(window.input_trace());
+            if (window.has_overlay())
+            {
+                for (const auto &n : take(window.inspect()).nodes)
+                {
+                    if (n.origin.name == "Inner" && n.has_layout)
+                    {
+                        std::cout << "inner=" << int(n.bounds.x + 15) << "," << int(n.bounds.y + 25) << std::endl;
+                    }
+                }
+            }
             std::cout << std::format("overlay={} value={} scroll={} running={} records={}", window.has_overlay(),
                                      slider->value(), view->scroll().y, t.running, t.records.size())
                       << std::endl;

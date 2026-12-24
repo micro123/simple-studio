@@ -120,11 +120,12 @@ namespace
             return f;
         }
         f.source = node->origin.source;
-        if (!node->has_layout || trace.state != LayoutTraceState::Accepted || !trace.text)
+        if (!node->has_layout || trace.state != LayoutTraceState::Accepted || trace.runs.size() != 1 ||
+            trace.runs_truncated)
         {
             return f;
         }
-        f.text                    = trace.text;
+        f.text                    = trace.runs.front();
         // Clip intersection subtracts fractional endpoints. Ignore sub-pixel rounding noise.
         constexpr float tolerance = 0.001f;
         if (node->clip.width + tolerance < node->bounds.width || node->clip.height + tolerance < node->bounds.height)

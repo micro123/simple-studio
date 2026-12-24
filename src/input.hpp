@@ -146,6 +146,41 @@ namespace StudioLayout
                 report.routes +=
                     std::format("\n窗口位置  ({:g}, {:g}) dp", first.root_position.x, first.root_position.y);
             }
+            if (first.parent_overlay)
+            {
+                report.routes += std::format("\n上层浮层 #{}    锚点所属浮层 #{}", first.overlay, first.parent_overlay);
+            }
+            if (first.clip_count)
+            {
+                report.routes += std::format("\n接收位置  ({:g}, {:g}) dp", first.position.x, first.position.y);
+                auto layer = [&](str label, Rect r)
+                {
+                    report.routes +=
+                        std::format("\n{}  ({:.1f}, {:.1f})  {:.1f} × {:.1f}", label, r.x, r.y, r.width, r.height);
+                };
+                for (size_t i = 0; i < first.clip_count; ++i)
+                {
+                    const auto &clip = first.clips[i];
+                    layer(std::format("{}裁剪 #{}", clip.overlay ? "浮层" : "", clip.node), clip.clip);
+                }
+                if (first.clips_truncated)
+                {
+                    report.routes += "\n裁剪路径已截断";
+                }
+                if (first.paint_clip)
+                {
+                    layer("绘制裁剪", *first.paint_clip);
+                    if (first.clips[0].clip.contains(first.root_position) &&
+                        !first.paint_clip->contains(first.root_position))
+                    {
+                        report.routes += "\n命中点在绘制区域外";
+                    }
+                }
+                else
+                {
+                    report.routes += "\n本次未采到绘制裁剪";
+                }
+            }
             report.routes += std::format("\n焦点  {}    捕获  {}", node(first.focused), node(first.captured));
             const auto *previous = &first;
             for (const auto *r : *it)

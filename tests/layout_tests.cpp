@@ -52,9 +52,18 @@ int main()
     check(parent_label(tree, node).contains("截断"), "truncated");
     LayoutTrace trace {.node = 3, .state = LayoutTraceState::Accepted};
     check(trace_summary(trace).contains("没有可用"), "unknown metrics");
-    trace.text = LayoutTextMetrics {116, 180, true};
+    trace.runs = {
+        {116, 180, true}
+    };
     check(trace_summary(trace).contains("64 dp"), "text width");
-    trace.text = LayoutTextMetrics {116, 40, true};
+    trace.runs = {
+        {100, 30,  false},
+        {116, 180, true }
+    };
+    check(trace_summary(trace).contains("第 2 段"), "only second run overflows");
+    trace.runs = {
+        {116, 40, true}
+    };
     check(trace_summary(trace).contains("字形被裁剪"), "external clip");
     trace.steps.push_back({3, 1, MeasureStep {{std::numeric_limits<float>::infinity(), 80}}});
     trace.steps.push_back({3, 1, MeasureStep {{144, 80}}});

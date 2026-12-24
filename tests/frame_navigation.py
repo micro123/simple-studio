@@ -130,6 +130,8 @@ def exercise(args, directory):
                 assert "实际布局  1 次" in report and "排列边界" in report, report
                 assert "TextBlock  Pulse  #2 是 31 帧的最后请求者" in report, report
                 assert f"录制  {int(slow[2])/1e6:.3f}" in report, report
+                assert "#3    布局 0    重绘 2" in report and "#2    布局 1" in report, report
+                assert "同帧合并 2 次" in report,report
                 shot("slow")
                 key(native, "alt+Left")
                 expect(f"帧 #{int(slow[1])-1} ")

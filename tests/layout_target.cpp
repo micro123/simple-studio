@@ -4,6 +4,15 @@
 
 namespace
 {
+    struct Heading final: Control
+    {
+        void on_draw(DrawContext &draw) override
+        {
+            draw.text("Layout inspection", Rect {0, 0, 210, 36}, false);
+            draw.text("01 - 04   PRIVATE_CAPTION", Rect {222, 0, 90, 36}, false);
+        }
+    };
+
     // This stream contains only fixed fixture labels and diagnostic metadata.
     void record(const DiagnosticSnapshot &sample, const Container *viewport)
     {
@@ -176,7 +185,7 @@ try
     }
     else
     {
-        auto title = std::make_unique<TextBlock>("Layout inspection     /     01 - 04");
+        auto title = std::make_unique<Heading>();
         take(title->set_style({.font_size = 22}));
         take(title->set_layout({.height = 36}));
         root->append(std::move(title));

@@ -23,18 +23,36 @@ namespace StudioLayout
         {
             return "正在等待布局。";
         }
-        if (!trace.text)
+        if (trace.runs.empty())
         {
             return "本帧没有可用的文字排版数据";
         }
-        const auto &t = *trace.text;
+        auto run = std::ranges::find_if(trace.runs,
+                                        [](const auto &r)
+                                        {
+                                            return r.width > r.available;
+                                        });
+        if (run == trace.runs.end())
+        {
+            run = std::ranges::find(trace.runs, true, &LayoutTextMetrics::clipped);
+        }
+        if (run == trace.runs.end() && trace.runs_truncated)
+        {
+            return "已记录段未见超宽，后续文字未知";
+        }
+        if (run == trace.runs.end())
+        {
+            run = trace.runs.begin();
+        }
+        const auto &t     = *run;
+        const auto prefix = trace.runs.size() > 1 ? std::format("第 {} 段 · ", 1 + (run - trace.runs.begin())) : str {};
         if (t.width > t.available)
         {
-            return std::format("文字宽度超出可用空间 {:g} dp", t.width - t.available);
+            return prefix + std::format("文字宽度超出可用空间 {:g} dp", t.width - t.available);
         }
         if (t.clipped)
         {
-            return "文字宽度未超出，绘制时有字形被裁剪";
+            return prefix + "文字宽度未超出，绘制时有字形被裁剪";
         }
         return "文字宽度未超出，未报告字形裁剪";
     }
@@ -76,7 +94,17 @@ namespace StudioLayout
         {
             return std::format("({:g}, {:g})  {}", r.x, r.y, size({r.width, r.height}));
         };
-        str                                  text;
+        str text;
+        if (trace.runs.size() > 1)
+        {
+            size_t n {};
+            for (const auto &r : trace.runs)
+            {
+                text += std::format("第 {} 段    文字 {:g} / 可用 {:g} dp{}{}\n", ++n, r.width, r.available,
+                                    r.width > r.available ? "  超宽" : "", r.clipped ? "  裁剪" : "");
+            }
+            text += "\n";
+        }
         unsigned                             index {};
         std::unordered_map<NodeId, unsigned> measured;
         for (const auto &step : trace.steps)
