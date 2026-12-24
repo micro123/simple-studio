@@ -171,7 +171,7 @@ namespace StudioProject
                 if (property != type->properties.end() && property->value_type)
                 {
                     auto type_name = str(property->value_type->name());
-                    result.caption = field.key + "   ·   " + type_name.substr(type_name.find_last_of(":") + 1);
+                    result.caption = field.key + "   ·   " + type_name.substr(type_name.find_last_of(".:") + 1);
                 }
             }
             return result;

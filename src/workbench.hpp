@@ -4,6 +4,7 @@
 #include <libsimple/core/execution/task_scope.hpp>
 #include "widgets.hpp"
 #include <libsimple/native_gui/command_palette.hpp>
+#include <libsimple/native_gui/ui_document.hpp>
 #include <libsimple/native_gui/selection.hpp>
 #include <libsimple/native_gui/popup.hpp>
 #include <libsimple/native_gui/docking.hpp>
@@ -166,11 +167,36 @@ namespace StudioProject
         CommandPalette *palette {};
         ComboBox       *boolean {};
         void            suggest();
-        void            publish();
-        void            reload();
-        void            ask(std::optional<size_t> tab);
-        void            dismiss(bool discard_changes);
-        void            remove(size_t id, bool discard_changes = false);
+        enum class StructureEdit
+        {
+            Insert,
+            Remove,
+            Up,
+            Down
+        };
+        Container               *design_surface {}, *property_grid {};
+        Control                 *reference_rule {}, *reference_heading {};
+        std::vector<GridTrack>   property_tracks;
+        UiHost                  *canvas {};
+        TextBlock               *design_status {};
+        Button                  *design_button {}, *insert_node {}, *delete_node {}, *move_up {}, *move_down {};
+        ListBox                 *structure {};
+        ComboBox                *toolbox {};
+        std::optional<size_t>    design_file;
+        u64                      design_revision {};
+        size_t                   design_node {};
+        bool                     designing {}, canvas_ready {};
+        std::map<size_t, NodeId> mounted;
+        void                     toggle_design();
+        void                     sync_design();
+        void                     pick_design(size_t node);
+        void                     change_structure(StructureEdit action);
+
+        void publish();
+        void reload();
+        void ask(std::optional<size_t> tab);
+        void dismiss(bool discard_changes);
+        void remove(size_t id, bool discard_changes = false);
 
     public:
         Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose,

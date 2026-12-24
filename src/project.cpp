@@ -153,6 +153,28 @@ namespace StudioProject
             take(target->set_selection_border_visible(false));
             take(target->set_row_colors({.hover = colors.hover, .selection = colors.info_surface}));
         };
+        named(design_surface, "DesignSurface");
+        named(property_grid, "PropertyGrid");
+        named(reference_rule, "ReferenceRule");
+        named(reference_heading, "ReferenceHeading");
+        property_tracks.assign(property_grid->grid_rows().begin(), property_grid->grid_rows().end());
+        named(design_status, "DesignStatus");
+        named(toolbox, "Toolbox");
+        Container *artboard;
+        named(artboard, "Artboard");
+        canvas = add<UiHost>(*artboard, {.height = 360}, window);
+        canvas->set_focusable(true);
+        take(toolbox->set_options({
+            .entries = {{"Button", str {"Button"}, "按钮   Button"},
+                        {"TextBlock", str {"TextBlock"}, "文本   TextBlock"},
+                        {"Panel", str {"Panel"}, "容器   Panel"},
+                        {"Row", str {"Row"}, "横排   Row"},
+                        {"TextBox", str {"TextBox"}, "输入   TextBox"}}
+        }));
+        take(toolbox->set_selection({
+            {"Button", str {"Button"}}
+        }));
+        list(structure, "Structure");
         list(files, "Files");
         list(outline, "Outline");
         list(properties, "Properties");
@@ -315,6 +337,66 @@ namespace StudioProject
                                          });
                                  });
         command("Problems", problem, view_menu, "下一处问题", "F8");
+        design_button = command(
+            "Design",
+            [this]
+            {
+                pending.push_back(
+                    [this]
+                    {
+                        toggle_design();
+                    });
+            },
+            view_menu, "设计画布", "Shift+F9");
+        auto structure_command = [&](const char *name, StructureEdit edit)
+        {
+            return command(name,
+                           [this, edit]
+                           {
+                               pending.push_back(
+                                   [this, edit]
+                                   {
+                                       change_structure(edit);
+                                   });
+                           });
+        };
+        insert_node = structure_command("InsertNode", StructureEdit::Insert);
+        delete_node = structure_command("DeleteNode", StructureEdit::Remove);
+        move_up     = structure_command("MoveUp", StructureEdit::Up);
+        move_down   = structure_command("MoveDown", StructureEdit::Down);
+        take(links.add(structure->changed.connect(
+            [this](const str &)
+            {
+                if (auto row = structure->selected_index())
+                {
+                    pick_design(*row + 1);
+                }
+            })));
+        take(links.add(window.design_input.connect(
+            [this](const PreviewInput &event)
+            {
+                if (event.event.kind != InputEvent::Kind::Down || !event.hit || !event.stamp.frame)
+                {
+                    return;
+                }
+                pending.push_back(
+                    [this, hit = event.hit, stamp = event.stamp]
+                    {
+                        if (stamp != window.preview_stamp() || !canvas_ready)
+                        {
+                            return;
+                        }
+                        for (auto [id, control] : mounted)
+                        {
+                            if (control == hit)
+                            {
+                                pick_design(id);
+                                window.focus(canvas->id());
+                                break;
+                            }
+                        }
+                    });
+            })));
         take(links.add(properties->changed.connect(
             [this](const str &)
             {
@@ -548,6 +630,11 @@ namespace StudioProject
                  {
                      if (inspecting && properties->visible())
                      {
+                         if (designing && (input->focused() || boolean->focused()) && active)
+                         {
+                             window.focus(tabs.at(*active).editor->id());
+                             return;
+                         }
                          window.focus(properties->focused() ? (boolean->visible() ? boolean->id() : input->id())
                                       : (input->focused() || boolean->focused()) ? references->id()
                                       : references->focused() && active          ? tabs.at(*active).editor->id()
@@ -603,6 +690,10 @@ namespace StudioProject
                     if (inspecting)
                     {
                         std::cout << " panel=" << detail->text() << " " << count->text();
+                    }
+                    if (designing)
+                    {
+                        std::cout << " design=" << design_node << " " << design_status->text();
                     }
                     if (run_session)
                     {
@@ -968,6 +1059,10 @@ namespace StudioProject
                                                             });
                     take(position->set_text(std::format("行 {}    列 {}", line, column)));
                 }
+            }
+            if (designing)
+            {
+                sync_design();
             }
             if (inspecting)
             {
@@ -1383,6 +1478,7 @@ namespace StudioProject
         {
             stop_run();
         }
+        design_file.reset();
         index = std::move(*next);
         history.clear();
         refresh_files();

@@ -2,9 +2,9 @@
 
 2026-12-24 起草，最初按 libsimple `35c775f4` 核对能力。D 系列收尾使用 Studio `3ba9ef9` 和 libsimple `fee547bb`。R0 和 D1 已完成 Linux X11 源码联编验收。D2 至 D7 的首版与 4.4 所列六项深化工作均已完成本平台验收，见[复跑记录](d-series-validation.md)。
 
-**产品定位**　Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。目标是让开发者在同一个项目中完成界面设计、源码编辑、预览、调试、测试和发布。当前已能从页面入口编辑和预览，启动实际应用并将控件或回归失败定位到源码。可视化设计和发布管理属于后续计划。
+**产品定位**　Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。目标是让开发者在同一个项目中完成界面设计、源码编辑、预览、调试、测试和发布。当前已能从页面入口编辑和预览，启动实际应用并将控件或回归失败定位到源码。独立单组件页面可进行静态可视化编辑。
 
-**当前进度**　[S1 项目与文档](s1-project.md)、[S2 预览宿主](s2-project-preview.md)、[S3 属性和资源](s3-properties.md)、[S4 构建回归](s4-run.md) 已通过 Windows 首版验收。[S5](s5-integration.md) 已在 Windows 用播放器完成两页预览、布局与滚轮复核、故障定位和设置持久化回归。[S6 统一工作台](workbench.md) 已验证菜单、文档与布局恢复。[S7 编辑与属性](s7-editing.md) 已验证补全、字面量诊断与类型化编辑。使用方式见 [快速入门](getting-started.md) 和 [项目接入](project-integration.md)，仓库职责及状态流转见 [架构说明](architecture.md)。
+**当前进度**　[S1 项目与文档](s1-project.md)、[S2 预览宿主](s2-project-preview.md)、[S3 属性和资源](s3-properties.md)、[S4 构建回归](s4-run.md) 已通过 Windows 首版验收。[S5](s5-integration.md) 已在 Windows 用播放器完成两页预览、布局与滚轮复核、故障定位和设置持久化回归。[S6 统一工作台](workbench.md) 已验证菜单、文档与布局恢复。[S7 编辑与属性](s7-editing.md) 已验证补全、字面量诊断与类型化编辑。[S8 设计画布](s8-design.md) 已验证静态增删、同级移动和重新打开。使用方式见 [快速入门](getting-started.md) 和 [项目接入](project-integration.md)，仓库职责及状态流转见 [架构说明](architecture.md)。
 
 **历史阶段**　[R0](r0-validation.md)、[L0](l0-baseline.md)、[L1](l1-validation.md)、[L2](l2-validation.md) 和 [L3](l3-validation.md) 记录布局检查器起点。第 1 至 4 节保留当时的取舍、验收条件与 D 系列交付记录。[布局检查器计划](native-gui-layout-inspector-plan.md) 记录首版字段与用例。
 
