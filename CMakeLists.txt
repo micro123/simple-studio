@@ -1,0 +1,48 @@
+cmake_minimum_required(VERSION 3.24)
+project(simple_studio VERSION 0.1.0 LANGUAGES C CXX)
+include(GNUInstallDirs)
+include(CTest)
+
+set(STUDIO_LIBSIMPLE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libsimple"
+    CACHE PATH "Path to the libsimple source checkout")
+if(NOT EXISTS "${STUDIO_LIBSIMPLE_SOURCE_DIR}/CMakeLists.txt")
+  message(FATAL_ERROR "Set STUDIO_LIBSIMPLE_SOURCE_DIR to a libsimple checkout")
+endif()
+set(LIBSIMPLE_BUILD_NATIVE_GUI ON)
+set(LIBSIMPLE_BUILD_TESTS OFF)
+set(LIBSIMPLE_BUILD_EXAMPLES OFF)
+add_subdirectory("${STUDIO_LIBSIMPLE_SOURCE_DIR}" _deps/libsimple EXCLUDE_FROM_ALL)
+include("${STUDIO_LIBSIMPLE_SOURCE_DIR}/cmake/LibsimpleRuntimeDeployment.cmake")
+
+function(studio_executable name)
+  add_executable(${name} ${ARGN})
+  target_compile_features(${name} PRIVATE cxx_std_23)
+  target_link_libraries(${name} PRIVATE libsimple::native_gui)
+  libsimple_deploy_runtime(TARGET ${name})
+endfunction()
+
+studio_executable(simple-studio src/main.cpp)
+set_target_properties(simple-studio PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+install(TARGETS simple-studio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+# Install just the source-built runtime closure, without SDK headers or host tools.
+foreach(part native_gui runtime platform ipc image visualization reflection
+             core config plugin script_backend canvas_support node_graph_support dep_avoid)
+  if(TARGET libsimple_${part})
+    install(TARGETS libsimple_${part}
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  endif()
+endforeach()
+
+if(BUILD_TESTING)
+  studio_executable(studio-target tests/target.cpp)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LIBSIMPLE_PLATFORM_X11)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME studio_session
+      COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
+              "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/session.py"
+              "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-target>")
+    set_tests_properties(studio_session PROPERTIES TIMEOUT 50)
+  endif()
+endif()
