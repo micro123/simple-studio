@@ -1,17 +1,61 @@
 #pragma once
 #include "project_properties.hpp"
+#include "regression.hpp"
+#include <libsimple/core/execution/task_scope.hpp>
 #include "widgets.hpp"
 #include <libsimple/native_gui/docking.hpp>
 #include <libsimple/native_gui/items.hpp>
 #include <libsimple/native_gui/inspection_client.hpp>
 #include <libsimple/core/event/connection_group.hpp>
 #include <libsimple/core/os/process.hpp>
+#include <atomic>
 #include <deque>
 
 namespace StudioProject
 {
     class Workbench
     {
+        struct Launch
+        {
+            std::unique_ptr<SubProcess>       process;
+            std::shared_ptr<InspectionClient> client;
+            str                               application, endpoint, versions;
+            StudioRegression::Outcome         outcome;
+        };
+
+        enum class RunPhase
+        {
+            Build,
+            Start,
+            Replay,
+            Inspect
+        };
+
+        struct Run
+        {
+            std::filesystem::path                  profile;
+            std::shared_ptr<TaskScope>             scope;
+            std::optional<TaskHandle<Launch>>      task;
+            TaskCompletionConnection               completion;
+            TimerHandle                            timer;
+            std::unique_ptr<SubProcess>            process;
+            std::shared_ptr<std::atomic<RunPhase>> phase;
+            RunPhase                               displayed {};
+            bool                                   cancelling {};
+            TextBlock                             *status {}, *versions {};
+            Button                                *build {}, *test {}, *stop {};
+            ~Run();
+        };
+
+        std::unique_ptr<Run>  run_session;
+        static Result<Launch> launch(std::filesystem::path profile, std::filesystem::path directory,
+                                     std::filesystem::path page, bool regression, std::atomic<RunPhase> &phase,
+                                     StopToken stop);
+        void                  start_run(bool regression);
+        void                  stop_run();
+        void                  run_note(str text);
+        void                  poll_run();
+
         struct Tab
         {
             TextArea  *editor {};
@@ -106,7 +150,9 @@ namespace StudioProject
 
     public:
         Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose,
-                  const str &host_path);
+                  const str &host_path, const str &candidate);
+        std::function<void(str, str, std::shared_ptr<InspectionClient>, std::optional<AutomationNode>)> inspect_run;
+        std::function<void()>                                                                           close_inspector;
         str locate(const InspectionTree &live, const InspectionTree &original, const InspectionNode &node);
     };
 } // namespace StudioProject

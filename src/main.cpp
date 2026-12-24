@@ -161,6 +161,8 @@ namespace
         Application                         &app;
         Window                              &host_window;
         StudioProject::Workbench            *workbench;
+        bool                                 pinned {};
+        std::optional<AutomationNode>        failure_target;
         FluentPalette                        colors;
         Subtree                              subtree;
         std::shared_ptr<TaskScope>           scope;
@@ -407,7 +409,7 @@ namespace
                                    : current.client ? "已连接"
                                                     : "未连接";
             take(state->set_text(phase));
-            const bool editable = !task && !current.client;
+            const bool editable = !pinned && !task && !current.client;
             take(application->set_enabled(editable));
             take(endpoint->set_enabled(editable));
             take(connect->set_enabled(editable));
@@ -425,8 +427,8 @@ namespace
             take(back->set_enabled(!locked && !history.empty()));
             take(pick->set_enabled(!task && !recording && current.tree.has_value()));
             take(refresh->set_enabled(!task && !recording && current.client));
-            take(disconnect->set_enabled(!cancelling && (task || current.client)));
-            take(disconnect->set_text(task ? "取消" : "断开"));
+            take(disconnect->set_enabled(!cancelling && (task || current.client || pinned)));
+            take(disconnect->set_text(task ? "取消" : pinned ? "关闭" : "断开"));
             take(windows->set_enabled(!task && !recording && !current.windows.empty()));
             if (verbose)
             {
@@ -842,6 +844,12 @@ namespace
                 {
                     std::cerr << result.error().describe() << '\n';
                 }
+                if (pinned)
+                {
+                    feedback(cancelled ? "请求已取消，请在工作台结束并重新启动候选。"
+                                       : "检查连接已断开，请在工作台结束并重新启动候选。");
+                    return;
+                }
                 if (!cancelled && result.error().kind == ErrorKind::Stale)
                 {
                     feedback("目标窗口或子树已变化，已断开连接。");
@@ -862,7 +870,7 @@ namespace
                                      : "连接失败。请检查应用 ID、端点名称和目标应用的调试设置。");
                 return;
             }
-            const bool initial     = !current.client;
+            const bool initial     = !current.client || (pinned && !current.tree);
             const bool same_window = current.client == result->client && current.tree && result->tree &&
                                      current.tree->window == result->tree->window;
             const bool same_scene  = same_window && current.tree->scene == result->tree->scene;
@@ -895,8 +903,16 @@ namespace
             take(tree->set_source(sample.source));
             take(empty->set_visibility(sample.nodes.empty() ? Visibility::Visible : Visibility::Collapsed));
             take(empty->set_text(sample.truncated ? "样本已截断，未返回控件。" : "当前窗口没有控件。"));
-            const InspectionNode *node = nullptr;
-            if (wanted && wanted->high == sample.scene && (!was_picking || same_window))
+            const InspectionNode *node    = nullptr;
+            auto                  failure = std::exchange(failure_target, std::nullopt);
+            if (failure)
+            {
+                if (failure->window == sample.window && failure->scene == sample.scene && !sample.truncated)
+                {
+                    node = StudioLayout::find(sample, failure->node);
+                }
+            }
+            else if (wanted && wanted->high == sample.scene && (!was_picking || same_window))
             {
                 node = StudioLayout::find(sample, wanted->low);
             }
@@ -926,6 +942,19 @@ namespace
                 }
             }
             str notice;
+            if (failure)
+            {
+                if (node)
+                {
+                    feedback("已选择失败节点    " + node->name);
+                    load(sample.window, Action::Locate);
+                }
+                else
+                {
+                    feedback("失败节点已失效，保留回归记录");
+                }
+                return;
+            }
             if (was_picking && !node)
             {
                 notice = "拾取目标不在当前样本中，请从树中选择。";
@@ -953,6 +982,10 @@ namespace
 
         void load(WindowId window = {}, Action action = Action::Read)
         {
+            if (pinned && !current.client)
+            {
+                return;
+            }
             if (task || (current.input_session && action != Action::Input) ||
                 (current.frame_session && action != Action::Frame))
             {
@@ -1100,7 +1133,8 @@ namespace
 
     public:
         Studio(Application &host, Window &view, StudioProject::Workbench *documents, str id, str name, bool log,
-               bool light, Subtree root_sample, std::filesystem::path directory)
+               bool light, Subtree root_sample, std::filesystem::path directory,
+               std::shared_ptr<InspectionClient> bound = {}, std::optional<AutomationNode> failure = {})
             : app(host), host_window(view), workbench(documents), colors(fluent_palette(!light)), subtree(root_sample),
               scope(take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}))),
               project(std::move(directory)), verbose(log)
@@ -1190,6 +1224,10 @@ namespace
                                             task->request_cancel();
                                         }
                                         feedback("正在取消请求…");
+                                    }
+                                    else if (pinned)
+                                    {
+                                        host_window.request_close();
                                     }
                                     else
                                     {
@@ -1345,8 +1383,11 @@ namespace
                      {
                          navigate(false);
                      });
+            pinned         = bool(bound);
+            current.client = std::move(bound);
+            failure_target = failure;
             describe(nullptr);
-            feedback("输入已启用调试端点的应用 ID，然后连接。");
+            feedback(pinned ? "已连接构建候选" : "输入已启用调试端点的应用 ID，然后连接。");
             if (!application->buffer().text().empty())
             {
                 load(subtree.window);
@@ -1371,6 +1412,7 @@ try
 {
     std::setlocale(LC_CTYPE, "");
     str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
+    str     candidate;
     bool    help {}, verbose {}, light {};
     Subtree subtree;
     CommandLineParser parser;
@@ -1380,6 +1422,7 @@ try
     take(parser.add_option("project", project, 'd', "DIR", "启用指定项目目录内的源码定位与单值修改"));
     take(parser.add_option("entry", entry, 'i', "PAGE.gui", "打开多文档项目工作台，路径相对于 --project"));
     take(parser.add_option("preview-host", preview_host, 0, "EXE", "为 F7 指定受信任的项目预览程序，需配合 --entry"));
+    take(parser.add_option("candidate", candidate, 0, "PROFILE", "受信任的 CMake 候选文件，F11 调试，F2 回归"));
     take(parser.add_option("snapshot", output, 'o', "DIR", "将预览结果、截图和差异图保存到新目录"));
     take(parser.add_option("baseline", baseline, 'b', "DIR", "将预览与已有快照比较，需配合 --snapshot"));
     take(parser.add_option("preview", preview, 'p', "PLAN.json", "批量预览本地页面并比较尺寸、语言和主题"));
@@ -1397,8 +1440,8 @@ try
     {
         return 2;
     }
-    if ((!preview_host.empty() && entry.empty()) || (!output.empty() && preview.empty()) ||
-        (!baseline.empty() && output.empty()))
+    if ((!candidate.empty() && (entry.empty() || !application.empty())) || (!preview_host.empty() && entry.empty()) ||
+        (!output.empty() && preview.empty()) || (!baseline.empty() && output.empty()))
     {
         return 2;
     }
@@ -1423,10 +1466,19 @@ try
                                                                                     .face_index = font.face_index};
         auto app                                = take(Application::create(std::move(options)));
         {
-            StudioProject::Workbench workbench(*app, directory, entry, light, verbose, preview_host);
+            StudioProject::Workbench workbench(*app, directory, entry, light, verbose, preview_host, candidate);
             std::unique_ptr<Studio>  inspector;
             Connection               retired;
-            if (!application.empty())
+            WindowId                 inspector_id {};
+            workbench.close_inspector = [&]
+            {
+                if (auto *window = app->find_window(inspector_id))
+                {
+                    window->request_close();
+                }
+            };
+            workbench.inspect_run = [&](str app_id, str endpoint_name, std::shared_ptr<InspectionClient> client,
+                                        std::optional<AutomationNode> failure)
             {
                 WindowOptions view;
                 view.window.title                    = "Simple Studio - Inspector";
@@ -1434,16 +1486,22 @@ try
                 view.window.height                   = 810;
                 view.window.size_constraints.minimum = {850, 550};
                 auto *window                         = take(app->create_window(std::move(view)));
-                inspector = std::make_unique<Studio>(*app, *window, &workbench, application, endpoint, verbose, light,
-                                                     subtree, directory);
+                inspector_id                         = window->id();
+                inspector = std::make_unique<Studio>(*app, *window, &workbench, app_id, endpoint_name, verbose, light,
+                                                     subtree, directory, std::move(client), failure);
                 retired   = take(app->close_finished.connect(
                     [&, id = window->id()](const WindowCloseResult &result)
                     {
                         if (result.result && std::ranges::find(result.windows, id) != result.windows.end())
                         {
                             inspector.reset();
+                            inspector_id = {};
                         }
                     }));
+            };
+            if (!application.empty())
+            {
+                workbench.inspect_run(application, endpoint, {}, {});
             }
             take(app->run());
         }

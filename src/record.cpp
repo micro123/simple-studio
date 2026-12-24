@@ -1,4 +1,7 @@
 #include "record.hpp"
+#include "regression.hpp"
+#include <fstream>
+#include <thread>
 #include "replay.hpp"
 #include "widgets.hpp"
 #include <libsimple/core/event/connection_group.hpp>
@@ -10,6 +13,7 @@
 #include <iostream>
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 
 namespace
 {
@@ -19,8 +23,16 @@ namespace
 
     struct Step
     {
-        str kind, id, expected;
+        str    kind, id, expected;
+        double number {};
     };
+
+    std::array<str, 5> script_header(const str &application, const str &endpoint)
+    {
+        return {"#!/usr/bin/env python3", "# Simple Studio semantic regression",
+                "APPLICATION = " + nlohmann::json(application).dump(), "ENDPOINT = " + nlohmann::json(endpoint).dump(),
+                "STEPS = ["};
+    }
 
     str caption(const Step &s)
     {
@@ -385,8 +397,11 @@ namespace
             {
                 return nlohmann::json(s).dump();
             };
-            str script = "#!/usr/bin/env python3\n# Simple Studio semantic regression\nAPPLICATION = " +
-                         quote(session->application) + "\nENDPOINT = " + quote(session->endpoint) + "\nSTEPS = [\n";
+            str script;
+            for (const auto &line : script_header(session->application, session->endpoint))
+            {
+                script += line + '\n';
+            }
             for (const auto &step : steps)
             {
                 script += "    (" + quote(step.kind) + ", " + quote(step.id) + ", " + quote(step.expected) + "),\n";
@@ -677,3 +692,174 @@ int run_recorder(const std::string &application, const std::string &endpoint, co
     take(app->shutdown());
     return 0;
 }
+
+namespace StudioRegression
+{
+    Result<Outcome> replay(std::unique_ptr<SemanticClient> client, const str &application, const str &endpoint,
+                           const std::filesystem::path &script, StopToken stop)
+    {
+        auto fail = [](str message)
+        {
+            return std::unexpected(Error {ErrorKind::InvalidArgument, "studio.replay", 0, std::move(message)});
+        };
+        // Read only the exact D7 data block. Never execute a script from the project.
+        std::error_code ec;
+        if (std::filesystem::file_size(script, ec) > 1024 * 1024)
+        {
+            return fail("回归文件不存在或超过 1 MiB");
+        }
+        std::ifstream file(script);
+        str           line;
+        using Json = nlohmann::json;
+        for (const auto &expected : script_header(application, endpoint))
+        {
+            if (!std::getline(file, line) || line != expected)
+            {
+                return fail("需要匹配应用和端点的 D7 导出文件");
+            }
+        }
+        std::vector<Step> steps;
+        while (std::getline(file, line) && line != "]")
+        {
+            if (!line.starts_with("    (") || !line.ends_with("),"))
+            {
+                return fail("回归步骤格式错误");
+            }
+            auto row = Json::parse("[" + line.substr(5, line.size() - 7) + "]", nullptr, false);
+            if (!row.is_array() || row.size() != 3 ||
+                !std::ranges::all_of(row,
+                                     [](const auto &field)
+                                     {
+                                         return field.is_string();
+                                     }))
+            {
+                return fail("回归步骤需要三个字符串");
+            }
+            Step step {row[0].get<str>(), row[1].get<str>(), row[2].get<str>()};
+            if (step.id.empty())
+            {
+                return fail("控件标识不能为空");
+            }
+            if (step.kind == "assert_range" || step.kind == "set_range_value")
+            {
+                double number {};
+                auto   last   = step.expected.data() + step.expected.size();
+                auto   parsed = std::from_chars(step.expected.data(), last, number);
+                if (parsed.ec != std::errc {} || parsed.ptr != last || !std::isfinite(number))
+                {
+                    return fail("回归数值无效");
+                }
+                step.number = number;
+            }
+            else if (step.kind == "assert_toggle")
+            {
+                if (step.expected != "checked" && step.expected != "unchecked" && step.expected != "mixed")
+                {
+                    return fail("开关预期无效");
+                }
+            }
+            else if ((step.kind != "invoke" && step.kind != "toggle" && step.kind != "wait_visible") ||
+                     !step.expected.empty())
+            {
+                return fail("未知回归动作或参数");
+            }
+            steps.push_back(std::move(step));
+        }
+        if (line != "]" || steps.empty())
+        {
+            return fail("回归步骤不完整");
+        }
+        Session connection {application, endpoint, std::move(client)};
+        u64     scene {};
+        for (size_t i = 0; i < steps.size(); ++i)
+        {
+            const auto &step     = steps[i];
+            auto        prefix   = std::format("第 {} 步失败    {}  {}    ", i + 1, step.id, step.kind);
+            auto        deadline = SteadyClock::now() + 3s;
+            for (;;)
+            {
+                if (stop.stop_requested())
+                {
+                    return fail("已取消");
+                }
+                auto sample = connection.sample(stop);
+                if (!sample)
+                {
+                    return fail(prefix + sample.error().message);
+                }
+                if (!sample->empty())
+                {
+                    if (scene && scene != sample->front().target.scene)
+                    {
+                        return fail(prefix + "窗口场景已变");
+                    }
+                    scene = sample->front().target.scene;
+                }
+                auto found = std::ranges::find(*sample, step.id, &SemanticControl::id);
+                if (std::ranges::count(*sample, step.id, &SemanticControl::id) > 1)
+                {
+                    return Outcome {prefix + "标识重复"};
+                }
+                str reason = "未找到可见控件";
+                if (found != sample->end() && found->visible)
+                {
+                    if (step.kind == "wait_visible")
+                    {
+                        break;
+                    }
+                    if (step.kind == "assert_toggle")
+                    {
+                        if (found->state == step.expected)
+                        {
+                            break;
+                        }
+                        reason = "预期 " + step.expected + "    实际 " + found->state.value_or("不可读");
+                    }
+                    else if (step.kind == "assert_range")
+                    {
+                        if (found->range && found->range->value == step.number)
+                        {
+                            break;
+                        }
+                        reason = "预期 " + step.expected + "    实际 " +
+                                 (found->range ? std::format("{}", found->range->value) : "不可读");
+                    }
+                    else if (found->enabled)
+                    {
+                        if ((step.kind == "invoke" && !found->invoke) || (step.kind == "toggle" && !found->toggle) ||
+                            (step.kind == "set_range_value" && (!found->range || found->read_only)))
+                        {
+                            return Outcome {prefix + "动作不可用", found->target};
+                        }
+                        // Reuse the recorder's final identity check and single dispatch. Never retry a write.
+                        auto sent = execute(connection, *found, step.kind, step.number, stop);
+                        if (!sent)
+                        {
+                            return fail(prefix + sent.error().message + "，动作未重试");
+                        }
+                        if (!sent->step)
+                        {
+                            return Outcome {prefix + sent->message, found->target};
+                        }
+                        break;
+                    }
+                    else
+                    {
+                        reason = "控件已禁用";
+                    }
+                }
+                if (SteadyClock::now() >= deadline)
+                {
+                    Outcome result {prefix + reason};
+                    if (found != sample->end())
+                    {
+                        result.failed = found->target;
+                    }
+                    return result;
+                }
+                std::this_thread::sleep_for(60ms);
+            }
+        }
+        return Outcome {std::format("回归通过    {} 步", steps.size())};
+    }
+} // namespace StudioRegression

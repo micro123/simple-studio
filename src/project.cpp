@@ -11,7 +11,7 @@ namespace StudioProject
     namespace fs = std::filesystem;
 
     Workbench::Workbench(Application &host, std::filesystem::path project, std::filesystem::path page_path, bool light,
-                         bool verbose, const str &host_path)
+                         bool verbose, const str &host_path, const str &candidate)
         : app(host), window(app.window()), root(std::move(project)), entry(std::move(page_path)),
           index(take(read(root, entry))), colors(fluent_palette(!light))
     {
@@ -254,6 +254,42 @@ namespace StudioProject
         button(*footer, "预览 B  F10", 116, false, alternate);
         stop_preview_button = button(*footer, "停止", 68, false, stop);
         take(stop_preview_button->set_enabled(false));
+        if (!candidate.empty())
+        {
+            run_session     = std::make_unique<Run>();
+            auto &session   = *run_session;
+            session.profile = fs::absolute(candidate);
+            session.scope   = take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}));
+            auto *line      = add<Container>(*messages, {.height = 38, .gap = 8}, Flow::Row);
+            session.status =
+                label(*line, "", colors.text, 14, 600, {.flex = 1, .vertical_alignment = Alignment::Center});
+            session.status->set_scroll_on_overflow(true);
+            session.build    = button(*line, "调试  F11", 106, true,
+                                      [this]
+                                      {
+                                       start_run(false);
+                                      });
+            session.test     = button(*line, "回归  F2", 102, false,
+                                      [this]
+                                      {
+                                      start_run(true);
+                                      });
+            session.stop     = button(*line, "结束", 68, false,
+                                      [this]
+                                      {
+                                      stop_run();
+                                      });
+            session.versions = label(*messages, "", colors.secondary_text, 14);
+            session.versions->set_scroll_on_overflow(true);
+            take(session.versions->set_visibility(Visibility::Collapsed));
+            run_note("构建并启动    " + Path {session.profile.native()}.filename());
+            session.timer = take(app.runtime().scheduler()->schedule_every(
+                std::chrono::milliseconds(150), PeriodicPolicy::FixedRateSkip, app.runtime().main_executor(),
+                [this]
+                {
+                    poll_run();
+                }));
+        }
         window.set_root(std::move(page));
         workspace = take(DockWorkspace::create(app, window, *dock));
         take(links.add(files->changed.connect(
@@ -333,6 +369,24 @@ namespace StudioProject
         shortcut("Ctrl+W", close_active);
         shortcut("F5", refresh_action);
         shortcut("F7", run);
+        if (run_session)
+        {
+            shortcut("F11",
+                     [this]
+                     {
+                         start_run(false);
+                     });
+            shortcut("F2",
+                     [this]
+                     {
+                         start_run(true);
+                     });
+            shortcut("Shift+F11",
+                     [this]
+                     {
+                         stop_run();
+                     });
+        }
         shortcut("F9", toggle);
         shortcut("F10", alternate);
         shortcut("Shift+F7", stop);
@@ -391,6 +445,10 @@ namespace StudioProject
                     if (inspecting)
                     {
                         std::cout << " panel=" << detail->text() << " " << count->text();
+                    }
+                    if (run_session)
+                    {
+                        std::cout << " run=" << run_session->status->text() << " " << run_session->versions->text();
                     }
                     if (preview)
                     {
@@ -988,6 +1046,10 @@ namespace StudioProject
         if (preview)
         {
             stop_preview("项目已重读，按 F7 重新预览");
+        }
+        if (run_session)
+        {
+            stop_run();
         }
         index = std::move(*next);
         history.clear();

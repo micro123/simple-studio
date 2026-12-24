@@ -1,0 +1,10 @@
+import "Mixer.gui";
+
+component Main {
+    Panel Dashboard {
+        Padding: 22;
+        Gap: 12;
+        TextBlock { Text: "Studio monitor"; FontSize: 22; }
+        Mixer {}
+    }
+}

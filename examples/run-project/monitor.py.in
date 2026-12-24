@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+# Simple Studio semantic regression
+APPLICATION = "studio.source.fixture"
+ENDPOINT = "native-gui"
+STEPS = [
+    ("wait_visible", "Monitor", ""),
+    ("toggle", "Monitor", ""),
+    ("assert_toggle", "Monitor", "checked"),
+    ("set_range_value", "Gain", "43"),
+    ("assert_range", "Gain", "45"),
+]
+
+@STUDIO_REPLAY@

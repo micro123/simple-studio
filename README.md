@@ -65,6 +65,16 @@ cmake --build build-s1 --target simple-studio studio-level-preview
 - **保存配置** 直接写入入口旁的 `Main.preview.json`。例如选择资源 `paper`，输入带引号的 `"#e4efff"`。若要保留仓库样例，请在副本练习。
 - **F7** 运行 A 组，**F10** 运行 B 组。两个窗口依次启动，共用资源和样例。未提供编译目录时翻译回退到原文。带中文译文的示例准备命令见 [S3 操作与验收](docs/s3-properties.md)。
 
+## 从工作台构建、调试和回归
+
+在有编译环境的 PowerShell 中启动工作台。以下示例使用上文的 Release 构建和 `BUILD_TESTING=ON`。只加载自己信任的候选配置，它指定了本机要运行的 CMake 和应用程序。
+
+```powershell
+./build/simple-studio.exe --project examples/run-project --entry Main.gui --candidate ./build/studio-source-target-Release.studio.json
+```
+
+按 **F11** 构建并连接控件检查器，按 **F2** 构建并执行一条 D7 测试。两种操作都使用磁盘文件，未保存的草稿继续保留。按 **Shift+F11** 或点“结束”停止当前候选，再切换任务。示例通过时显示“回归通过 5 步”。接入自己的应用、复现失败和核对版本见 [S4 使用与验收](docs/s4-run.md)。
+
 ## 连接第一个应用
 
 在同一用户的桌面会话中打开两个终端，分别执行以下两条命令。等目标输出 `ready` 后启动 Studio。

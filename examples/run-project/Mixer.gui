@@ -1,0 +1,7 @@
+component Mixer {
+    Panel Channel {
+        Gap: 12;
+        ToggleButton Monitor { Text: "Monitor input"; Height: 42; }
+        Slider Gain { Height: 68; Range: "0,100,5"; Value: 25; }
+    }
+}
