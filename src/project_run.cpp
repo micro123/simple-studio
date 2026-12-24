@@ -24,50 +24,12 @@ namespace StudioProject
         }
     }
 
-    Result<Workbench::Launch> Workbench::launch(fs::path profile, fs::path directory, fs::path page, bool regression,
-                                                std::atomic<RunPhase> &phase, StopToken stop)
-    try
+    Result<str> run_tool(SubProcessOptions options, const str &target, StopToken stop)
     {
         auto fail = [](str error)
         {
-            return std::unexpected(Error {ErrorKind::InvalidState, "studio.run", 0, std::move(error)});
+            return std::unexpected(Error {ErrorKind::InvalidState, "studio.tool", 0, std::move(error)});
         };
-        using Json = nlohmann::json;
-        if (fs::file_size(profile) > 64 * 1024)
-        {
-            return fail("候选配置过大");
-        }
-        auto       config        = Json::parse(std::ifstream(profile));
-        auto       target        = config.at("target").get<str>();
-        auto       build         = config.at("build").get<fs::path>();
-        auto       cmake         = config.at("cmake").get<fs::path>();
-        auto       binary        = config.at("executable").get<fs::path>();
-        auto       sdk           = config.at("sdk").get<fs::path>();
-        auto       configuration = config.at("config").get<str>();
-        auto       args          = config.at("args").get<std::vector<str>>();
-        auto       test          = regression ? config.at("test").get<fs::path>() : fs::path {};
-        const auto environment   = config.value("environment", std::map<str, str> {});
-        Launch     result;
-        result.application = config.at("application").get<str>();
-        result.endpoint    = config.at("endpoint").get<str>();
-        if (target.empty() || target.front() == '-' || !build.is_absolute() || !cmake.is_absolute() ||
-            (regression && !test.is_absolute()) || !binary.is_absolute() || !sdk.is_absolute() ||
-            !fs::is_regular_file(build / "CMakeCache.txt") || result.application.empty() || result.endpoint.empty())
-        {
-            return fail("请指定已配置的 CMake 候选");
-        }
-        auto runtime = ProcessRuntimeDirectory::open({result.application, false});
-        if (runtime && discover_ipc_endpoint(*runtime, result.endpoint))
-        {
-            return fail("端点属于其他进程，请先关闭已运行的实例");
-        }
-        SubProcessOptions options;
-        options.executable = Path {cmake.native()};
-        options.arguments  = {"--build", Path {build.native()}.path(), "--target", target};
-        if (!configuration.empty())
-        {
-            options.arguments.insert(options.arguments.end(), {"--config", configuration});
-        }
         options.stdin_mode  = SubProcessStreamMode::Null;
         options.stdout_mode = options.stderr_mode = SubProcessStreamMode::Pipe;
         SubProcess builder;
@@ -140,9 +102,59 @@ namespace StudioProject
                     }
                     return fail(std::format("构建失败    {}    退出码 {}    {}", target, (*exit)->exit_code, why));
                 }
-                break;
+                return output;
             }
             std::this_thread::sleep_for(15ms);
+        }
+    }
+
+    Result<Workbench::Launch> Workbench::launch(fs::path profile, fs::path directory, fs::path page, bool regression,
+                                                std::atomic<RunPhase> &phase, StopToken stop)
+    try
+    {
+        auto fail = [](str error)
+        {
+            return std::unexpected(Error {ErrorKind::InvalidState, "studio.run", 0, std::move(error)});
+        };
+        using Json = nlohmann::json;
+        if (fs::file_size(profile) > 64 * 1024)
+        {
+            return fail("候选配置过大");
+        }
+        auto       config        = Json::parse(std::ifstream(profile));
+        auto       target        = config.at("target").get<str>();
+        auto       build         = config.at("build").get<fs::path>();
+        auto       cmake         = config.at("cmake").get<fs::path>();
+        auto       binary        = config.at("executable").get<fs::path>();
+        auto       sdk           = config.at("sdk").get<fs::path>();
+        auto       configuration = config.at("config").get<str>();
+        auto       args          = config.at("args").get<std::vector<str>>();
+        auto       test          = regression ? config.at("test").get<fs::path>() : fs::path {};
+        const auto environment   = config.value("environment", std::map<str, str> {});
+        Launch     result;
+        result.application = config.at("application").get<str>();
+        result.endpoint    = config.at("endpoint").get<str>();
+        if (target.empty() || target.front() == '-' || !build.is_absolute() || !cmake.is_absolute() ||
+            (regression && !test.is_absolute()) || !binary.is_absolute() || !sdk.is_absolute() ||
+            !fs::is_regular_file(build / "CMakeCache.txt") || result.application.empty() || result.endpoint.empty())
+        {
+            return fail("请指定已配置的 CMake 候选");
+        }
+        auto runtime = ProcessRuntimeDirectory::open({result.application, false});
+        if (runtime && discover_ipc_endpoint(*runtime, result.endpoint))
+        {
+            return fail("端点属于其他进程，请先关闭已运行的实例");
+        }
+        SubProcessOptions options;
+        options.executable = Path {cmake.native()};
+        options.arguments  = {"--build", Path {build.native()}.path(), "--target", target};
+        if (!configuration.empty())
+        {
+            options.arguments.insert(options.arguments.end(), {"--config", configuration});
+        }
+        if (auto built = run_tool(std::move(options), target, stop); !built)
+        {
+            return std::unexpected(built.error());
         }
         if (config != Json::parse(std::ifstream(profile)))
         {

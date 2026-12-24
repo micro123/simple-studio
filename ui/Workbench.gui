@@ -277,7 +277,7 @@ component Main {
         }
         Popup Suggestions {
             Width: 420; MaxHeight: 350; Padding: 8; Style: "Side"; BodyVerticalScrollBarVisibility: "Disabled";
-            TextBlock { Text: "源码补全    ·    输入筛选，Enter 插入"; Style: "Accent"; Height: 25; }
+            TextBlock PaletteTitle { Text: "源码补全    ·    输入筛选，Enter 插入"; Style: "Accent"; Height: 25; }
             CommandPalette Palette { Height: 280; Style: "Paper"; UnavailableText: "文档已变化，请重新补全"; }
         }
         Panel Output {

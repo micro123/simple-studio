@@ -63,7 +63,7 @@ namespace StudioProfile
                 return invalid(str(key) + " 需要 JSON 对象");
             }
         }
-        for (auto key : {"definitions", "catalog", "context"})
+        for (auto key : {"definitions", "catalog", "context", "translation_project"})
         {
             if (config.contains(key) && (!config[key].is_string() || config[key].get_ref<const str &>().contains('\0')))
             {
@@ -77,8 +77,22 @@ namespace StudioProfile
         return config;
     }
 
+    inline fs::path compiled_path(fs::path entry)
+    {
+        return fs::path("build-studio-i18n") / entry.replace_extension(".catalog.json");
+    }
+
+    inline void use_compiled(Json &config, const fs::path &root, const fs::path &entry)
+    {
+        if (config.contains("translation_project") && !config.contains("catalog") && local(root, compiled_path(entry)))
+        {
+            config["catalog"] = Path {compiled_path(entry).native()}.path();
+        }
+    }
+
     inline Result<Json> read(const fs::path &root, fs::path entry)
     {
+        auto page = entry;
         entry.replace_extension(".preview.json");
         std::error_code ec;
         if (!fs::exists(root / entry, ec) && !ec)
@@ -95,7 +109,12 @@ namespace StudioProfile
         {
             return std::unexpected(read.error());
         }
-        return parse(read->text);
+        auto config = parse(read->text);
+        if (config)
+        {
+            use_compiled(*config, root, page);
+        }
+        return config;
     }
 
     inline Result<std::shared_ptr<const I18n::DefinitionSet>> definitions(const fs::path &root, const Json &config)

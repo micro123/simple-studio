@@ -118,6 +118,29 @@ namespace StudioProject
         named(dock, "Documents");
         named(suggestions, "Suggestions");
         named(palette, "Palette");
+        named(palette_title, "PaletteTitle");
+        auto browse_items = std::make_unique<MenuItem>();
+        take(browse_items->set_text("资源与译文"));
+        take(browse_items->set_shortcut("Ctrl+R"));
+        take(links.add(browse_items->clicked.connect(
+            [this]
+            {
+                pending.push_back(
+                    [this]
+                    {
+                        browse_resources();
+                    });
+            })));
+
+        auto compile = std::make_unique<MenuItem>();
+        take(compile->set_text("编译翻译"));
+        take(compile->set_shortcut("Ctrl+F10"));
+        take(links.add(compile->clicked.connect(
+            [this]
+            {
+                compile_translations();
+            })));
+
         named(boolean, "Boolean");
         take(boolean->set_options({
             .entries = {{"true", true, "true    ·    是"}, {"false", false, "false    ·    否"}}
@@ -483,6 +506,7 @@ namespace StudioProject
                     poll_run();
                 }));
         }
+        take(run_menu->append_item(std::move(compile)));
         take(dock->append_item(std::move(project_pane)));
         take(dock->append_item(std::move(outline_pane)));
         take(dock->append_item(std::move(property_pane)));
@@ -600,6 +624,7 @@ namespace StudioProject
                 },
                 ShortcutPhase::BeforeControls)));
         };
+        take(view_menu->append_item(std::move(browse_items)));
         auto reset = std::make_unique<MenuItem>();
         take(reset->set_text("还原默认布局"));
         take(links.add(reset->clicked.connect(
@@ -1174,6 +1199,7 @@ namespace StudioProject
                 window.invalidate_close_approval();
                 return tabs.at(id).editor->synchronize_document();
             }));
+        take(palette_title->set_text("源码补全    ·    输入筛选，Enter 插入"));
         take(palette->set_query(""));
         take(suggestions->open_from(*filename));
         window.focus(palette->query_box().id());

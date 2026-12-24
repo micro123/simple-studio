@@ -233,6 +233,9 @@ namespace StudioProject
             Value result {std::format("{}:{}    {}", config->at("definitions").get<str>(), line, message.domain),
                           message.id};
             result.caption = "原文    " + field.message->text;
+            use_compiled(*config,
+                         root,
+                         fs::path(std::u8string(index.files[0].name.begin(), index.files[0].name.end())));
             if (config->contains("catalog"))
             {
                 auto catalog_path = local(root, config->at("catalog").get<fs::path>());
@@ -250,7 +253,8 @@ namespace StudioProject
                 {
                     return std::unexpected(catalog.error());
                 }
-                auto data = Json::parse(translated->text, nullptr, false);
+                result.caption = "缺少译文    " + field.message->text;
+                auto data      = Json::parse(translated->text, nullptr, false);
                 for (const auto &item : data.at("messages"))
                 {
                     if (item.at("id") != message.id)

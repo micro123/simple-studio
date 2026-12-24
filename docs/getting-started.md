@@ -1,5 +1,7 @@
 # 第一次使用 Simple Studio
 
+[资源与译文](s9-resources.md)支持 Ctrl+R 反查和 Ctrl+F10 编译。
+
 点击「设计」或按 Shift+F9 打开[设计画布](s8-design.md)，用工具箱向静态容器添加子控件。
 
 [源码补全与类型化属性](s7-editing.md)使用 `examples/editing`。在属性名处按 Ctrl+J，按 F8 定位错误，按 F9 查看具体类型。

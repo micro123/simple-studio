@@ -17,6 +17,8 @@
 
 namespace StudioProject
 {
+    Result<str> run_tool(SubProcessOptions options, const str &target, StopToken stop);
+
     struct Workspace
     {
         std::filesystem::path             file;
@@ -159,10 +161,23 @@ namespace StudioProject
         void                                        outline_for(size_t id);
         void                                        update_buttons();
         void                                        update();
-        void            open(size_t id, std::optional<UiSourceRange> range = {}, bool focus = false);
-        void            follow();
-        void            previous();
-        void            next_problem();
+        void open(size_t id, std::optional<UiSourceRange> range = {}, bool focus = false);
+        void follow();
+        void previous();
+        void next_problem();
+
+        struct ToolJob
+        {
+            std::shared_ptr<TaskScope>     scope;
+            std::optional<TaskHandle<str>> task;
+            TaskCompletionConnection       completion;
+            ~ToolJob();
+        } tool_job;
+
+        TextBlock      *palette_title {};
+        void            browse_resources();
+        void            compile_translations();
+        void            start_tool(str title, std::function<Result<str>(StopToken)> job);
         Popup          *suggestions {};
         CommandPalette *palette {};
         ComboBox       *boolean {};

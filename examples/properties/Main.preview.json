@@ -11,6 +11,7 @@
     "name": "Studio A",
     "value": 67
   },
+  "translation_project": "translations/i18n.project.json",
   "definitions": "translations/sources/studio.monitor.json",
   "alternate": {
     "width": 360,
