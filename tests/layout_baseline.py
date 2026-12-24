@@ -70,7 +70,27 @@ def compare(local, wire):
         for key in ("bounds", "clip"):
             assert len(node[key]) == 4
             assert all(math.isclose(x, y, abs_tol=1e-4) for x, y in zip(row[key], node[key])), (row, key)
-        assert "layout" not in node and "overlay" not in node, "Review the L0 field baseline"
+        assert node["overlay"] is row["overlay"]
+        layout = node["layout"]
+        for key in (
+            "width",
+            "height",
+            "min_width",
+            "min_height",
+            "max_width",
+            "max_height",
+            "margin",
+            "padding",
+            "gap",
+            "flex",
+            "row",
+            "column",
+            "row_span",
+            "column_span",
+        ):
+            assert layout[key] == row[key], (row["node"], key, row[key], layout[key])
+        for key in ("horizontal_alignment", "vertical_alignment"):
+            assert layout[key] == ("Stretch", "Start", "Center", "End")[row[key]]
 
 
 def cases(local, wire, width, scroll):

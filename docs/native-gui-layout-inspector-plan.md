@@ -2,7 +2,7 @@
 
 [Simple Studio 路线图](simple-studio-roadmap.md) · D1 · 2026-12-24 起草 · 代码基线 `35c775f4`
 
-**R0 和 L0 已完成，下一步为 L1.1。** 本页跟踪 R0 的 4 项独立工程任务和 D1 的 16 项功能任务。[L0 联调记录](l0-baseline.md)包含四个可复现样例、字段对照和载荷基线。L1 通过后再开发独立工具的布局视图。L3 结束时决定是否需要追踪下一次布局。
+**R0、L0 和 L1 已完成，下一步为 L2.1。** 本页跟踪 R0 的 4 项独立工程任务和 D1 的 16 项功能任务。[L0 联调记录](l0-baseline.md)包含四个可复现样例、字段对照和载荷基线。[L1 联调记录](l1-validation.md)确认使用一次 inspect，下一批接入布局视图。L3 结束时决定是否需要追踪下一次布局。
 
 ## 1. 首版要完成的操作
 
@@ -51,12 +51,12 @@
 
 ## 3. L1 补齐只读数据
 
-核对 Layout（`libsimple/include/libsimple/native_gui/control_types.hpp`）、DiagnosticNode（`libsimple/include/libsimple/native_gui/diagnostics.hpp`）、快照采集（`libsimple/src/native_gui/diagnostics.cpp`）和端点编码（`libsimple/src/native_gui/automation_endpoint.cpp`）。当前快照已有 `layout` 和 `overlay`，端点的节点 JSON 尚未输出这两项。
+核对 Layout（`libsimple/include/libsimple/native_gui/control_types.hpp`）、DiagnosticNode（`libsimple/include/libsimple/native_gui/diagnostics.hpp`）、快照采集（`libsimple/src/native_gui/diagnostics.cpp`）和端点编码（`libsimple/src/native_gui/automation_endpoint.cpp`）。端点已将快照中的 `layout` 声明和 `overlay` 标记随节点输出。公开客户端从同一节点保留声明、已接纳几何和来源。
 
-- [ ] **L1.1 确定字段表达。** 按下表记录字段类型、单位、空值、有效条件和非默认测试值。通过 A1、A2、B1 验证自动、显式零和无上限可区分。保持数值精度到显示环节。
-- [ ] **L1.2 扩展现有 inspect。** 优先在同一节点传输布局字段和浮层根标记，同步更新仓库内消费者与自动化指南（`libsimple/docs/guides/native-gui-automation.md`）。复用已有节点、来源与几何，保持现有授权范围。检查工具使用真实响应，避免从仅供构树的对象读出默认布局。
-- [ ] **L1.3 验证预算并选定读取方式。** 用 L0 的相同输入比较修改前后载荷和截断位置，另测节点、深度和编码帧上限。常用样例若从可读变为截断或超限，先评估按选中节点返回详情，再确定最终方案。只保留一种实现。
-- [ ] **L1.4 固定协议回归。** 在跨进程测试对端（`libsimple/tests/native_gui/automation_endpoint_peer.cpp`）和客户端测试（`libsimple/tests/native_gui/automation_client_tests.py`）相关路径核对字段、错误和权限。对照 A1 至 A4、B1 至 B4，确认断连重连后可重新取样，原有属性、样式与拾取流程仍可用。
+- [x] **L1.1 确定字段表达。** 按下表记录字段类型、单位、空值、有效条件和非默认测试值。通过 A1、A2、B1 验证自动、显式零和无上限可区分。保持数值精度到显示环节。
+- [x] **L1.2 扩展现有 inspect。** 优先在同一节点传输布局字段和浮层根标记，同步更新仓库内消费者与自动化指南（`libsimple/docs/guides/native-gui-automation.md`）。复用已有节点、来源与几何，保持现有授权范围。检查工具使用真实响应，避免从仅供构树的对象读出默认布局。
+- [x] **L1.3 验证预算并选定读取方式。** 用 L0 的相同输入比较修改前后载荷和截断位置，另测节点、深度和编码帧上限。常用样例若从可读变为截断或超限，先评估按选中节点返回详情，再确定最终方案。只保留一种实现。
+- [x] **L1.4 固定协议回归。** 在跨进程测试对端（`libsimple/tests/native_gui/automation_endpoint_peer.cpp`）和客户端测试（`libsimple/tests/native_gui/automation_client_tests.py`）相关路径核对字段、错误和权限。对照 A1 至 A4、B1 至 B4，确认断连重连后可重新取样，原有属性、样式与拾取流程仍可用。
 
 | 数据 | 首版含义和判据 |
 | --- | --- |
@@ -106,7 +106,7 @@ Canvas 偏移、Dock 边、精确轨道分配、文字期望尺寸和完整裁�
 
 ### 6.1 Studio 源码联编
 
-按 [README](../README.md) 构建。当前 `studio_session` 运行双窗口目标进程，检查父子关系、换窗、取消和重连。`studio_layout_baseline` 对照进程内快照和 IPC 响应，复查实际 Studio 的节点选择和截断提示。L1 启动时同步更新布局字段缺失断言，保留现有几何和预算对照。
+按 [README](../README.md) 构建。当前 `studio_session` 运行双窗口目标进程，检查父子关系、换窗、取消和重连。`studio_layout_baseline` 对照进程内快照和 IPC 响应，复查实际 Studio 的节点选择和截断提示。L1 已改为逐字段对照布局值，并保留几何、样本身份和预算检查。
 
 ### 6.2 SDK 既有回归入口
 
@@ -131,8 +131,8 @@ done
 | --- | --- | --- |
 | R0 | 已完成 | [Linux X11 源码联编与联调记录](r0-validation.md) |
 | L0 | 已完成 | [四个样例、字段对照和两档载荷](l0-baseline.md) |
-| L1 | 待启动 | 先定布局声明和浮层根标记的只读表达，再复测相同页面 |
-| L2 | 等待 L1 | 请求结果、部分结果与错误样例 |
+| L1 | 已完成 | [只读布局数据与载荷对照](l1-validation.md) |
+| L2 | 待启动 | 用同一次响应接入布局视图，区分未知声明、无有效几何和部分树 |
 | L3 | 等待 L2 | 软件、安装态、真实操作、画面与开销分开记录 |
 
 完成一项后勾选任务，更新本表中的实现版本、复跑入口和遗留项。运行日志、原始响应、截图和性能数据放入已忽略的 `build-*/` 目录。文档只保留脱敏后的复跑方式、结论和限制。

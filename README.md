@@ -1,6 +1,6 @@
 # Simple Studio
 
-用于检查 NativeGui 应用的独立桌面工具。R0 可以连接本机已发布的自动化端点，选择窗口、展开控件树，查看节点名称、类型、编号、父节点及采样信息。布局声明与几何对照将在 D1 实现。
+用于检查 NativeGui 应用的独立桌面工具。R0 可以连接本机已发布的自动化端点，选择窗口、展开控件树，查看节点名称、类型、编号、父节点及采样信息。框架已提供只读布局数据，Studio 的布局详情界面将在 L2 实现。
 
 ## 从源码构建
 
@@ -40,10 +40,12 @@ Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分�
 ./build/simple-studio -a studio.layout
 ```
 
-把目标窗口缩到 480 dp 宽，观察 A3 按钮右侧，再在目标窗口按 **F6** 横向滚动。对比 A4 的长文字。Studio 目前只显示树与节点身份，几何和声明的逐项对照见 [L0 布局基线](docs/l0-baseline.md)。
+把目标窗口缩到 480 dp 宽，观察 A3 按钮右侧，再在目标窗口按 **F6** 横向滚动。对比 A4 的长文字。Studio 目前只显示树与节点身份，几何和声明的逐项对照见 [L1 数据联调](docs/l1-validation.md)。
 
 ## 开发记录
 
 - [R0 联调记录与复现步骤](docs/r0-validation.md)
+- [L0 布局样例与载荷基线](docs/l0-baseline.md)
+- [L1 只读布局数据联调](docs/l1-validation.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)

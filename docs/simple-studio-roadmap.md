@@ -1,10 +1,10 @@
 # Simple Studio 开发计划
 
-2026-12-24 起草，现状核对基线为 `35c775f4`。R0 和 L0 已通过 Linux X11 源码联调。
+2026-12-24 起草，现状核对基线为 `35c775f4`。R0、L0 和 L1 已通过 Linux X11 源码联调。
 
 **Simple Studio 从第一天起在独立仓库开发，仓库名为 `simple-studio`。** 首版以独立桌面应用交付，只做一条排查流程。开发者连接已授权的应用，选中控件，检查尺寸声明、已接纳边界、裁剪情况和已知声明位置，并沿父节点继续排查。
 
-**当前进度**　[R0 联调记录](r0-validation.md)和 [L0 布局基线](l0-baseline.md)已归档，下一项为 [L1.1 布局字段表达](native-gui-layout-inspector-plan.md#l1)。D1 交付只读布局检查器。详细任务、字段和验收用例见[首版执行计划](native-gui-layout-inspector-plan.md)。
+**当前进度**　[R0 联调记录](r0-validation.md)、[L0 布局基线](l0-baseline.md)和 [L1 数据联调](l1-validation.md)已归档，下一项为 [L2.1 布局视图](native-gui-layout-inspector-plan.md#l2)。D1 交付只读布局检查器。详细任务、字段和验收用例见[首版执行计划](native-gui-layout-inspector-plan.md)。
 
 ### 仓库分工
 
@@ -36,13 +36,13 @@ Studio 通过 `add_subdirectory` 联编本地 `libsimple` 源码，运行时通�
 | --- | --- |
 | 诊断快照（`libsimple/docs/guides/native-gui-diagnostics.md`）中的 DiagnosticNode（`libsimple/include/libsimple/native_gui/diagnostics.hpp`） 已持有当前 Layout、父节点、声明来源、已接纳的 bounds 和 clip | 明确区分当前声明和最近接纳的几何，展示有效性和单位 |
 | 应用内 Inspector（`libsimple/src/native_gui/inspector.cpp`） 已显示部分宽高、flex、gap、padding 和 margin | Studio 沿用相同的字段含义和缺省值表示 |
-| 自动化端点（`libsimple/src/native_gui/automation_endpoint.cpp`） 的 inspect 已传输几何和来源，独立 DevTools（`libsimple/tools/simple-native-devtools/main.cpp`） 已有选择、拾取、属性和样式检查 | SDK 补齐跨进程布局声明，Studio 提供选中节点与父级之间的导航 |
+| 自动化端点（`libsimple/src/native_gui/automation_endpoint.cpp`） 的 inspect 已传输几何和来源，独立 DevTools（`libsimple/tools/simple-native-devtools/main.cpp`） 已有选择、拾取、属性和样式检查 | SDK 已补齐跨进程布局声明，Studio 待接入选中节点与父级之间的导航 |
 | Designer（`libsimple/docs/guides/native-gui-authoring.md`） 已有源码事务、撤销、真实预览、组件、绑定和预览预设 | 先核对公开文档接口，再接通项目文件。Designer 的内部文档库未作为 SDK 链接目标交付 |
 | 自动化与 Trace（`libsimple/docs/guides/native-gui-automation.md`） 已有授权、输入跟踪、截图和控件操作 | 后续补充事件路由解释、测试录制和可编辑断言 |
 
 ## 3. 第一版执行清单
 
-R0 与 D1 第一批 L0 已完成。每批可独立验证，L3 通过后即可交付第一版。点击编号查看具体任务。
+R0 与 D1 的 L0、L1 已完成。每批可独立验证，L3 通过后即可交付第一版。点击编号查看具体任务。
 
 | 编号 | 工作与产出 | 完成条件 |
 | --- | --- | --- |
@@ -138,6 +138,6 @@ R0 与 D1 第一批 L0 已完成。每批可独立验证，L3 通过后即可交
 
 ## 6. 下次从哪里开始
 
-**下一项为 [L1.1](native-gui-layout-inspector-plan.md#l1)。** 复用已有边界、裁剪框和节点来源，明确布局声明中自动值、显式零和无上限的编码。用 [L0 的相同输入](l0-baseline.md)核对协议体积、截断和读取消耗。
+**下一项为 [L2.1](native-gui-layout-inspector-plan.md#l2)。** 使用 [L1 已验证的只读数据](l1-validation.md)展示当前声明、已接纳几何、父级和来源，刷新后仅保留仍然有效的选中项。
 
 每次推进后记录涉及的 Studio 版本、框架构建标识、目标应用版本及验收范围。各仓库独立提交和发布。运行产物放在忽略的构建目录中。
