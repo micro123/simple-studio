@@ -1,5 +1,7 @@
 # Simple Studio
 
+Windows 可直接运行 [S12 安装包](docs/s12-install.md) 中的 `bin/simple-studio.exe`，也可以使用独立 SDK 构建。
+
 使用[工作区与菜单](docs/workbench.md)可保存和恢复项目、工具配置、文档与停靠布局。
 
 Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编辑多文件 `.gui` 项目、检查属性和引用、预览未保存的修改，也可以从运行中的控件回到源码，构建指定目标并执行回归测试。
@@ -17,7 +19,7 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 
 ## 从源码构建
 
-开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient` 的拾取、子树检查、布局追踪、输入追踪、帧采集和描边实现，以及共享预览头 `libsimple/native_gui/preview_settings.hpp`、源码保存头 `libsimple/native_gui/source_file.hpp` 和语义客户端 `libsimple/native_gui/semantic_client.hpp`。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
+源码联编方式使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient` 的拾取、子树检查、布局追踪、输入追踪、帧采集和描边实现，以及共享预览头 `libsimple/native_gui/preview_settings.hpp`、源码保存头 `libsimple/native_gui/source_file.hpp` 和语义客户端 `libsimple/native_gui/semantic_client.hpp`。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
 
 以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang、nlohmann_json 3.12 以上的 CMake 配置包和框架的 NativeGui 构建依赖。预览快照使用框架的 image 与 crypto 模块，需具备对应的 PNG 和 OpenSSL 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
 

@@ -31,7 +31,7 @@
 
 ## 构建和测试
 
-在定义可执行目标后引入 [StudioCandidate.cmake](../cmake/StudioCandidate.cmake)。以下例子假定 `monitor_app` 已经支持这些启动约定，且已经为相同应用录制 D7 文件。
+在定义可执行目标后引入 [StudioCandidate.cmake](../cmake/StudioCandidate.cmake)。使用安装包时，将下例的 `STUDIO_SOURCE_DIR` 指向安装目录内的 `share/simple-studio`，该目录也提供回放模板和 Windows 依赖检查脚本。以下例子假定 `monitor_app` 已经支持这些启动约定，且已经为相同应用录制 D7 文件。
 
 ```cmake
 if(BUILD_TESTING AND STUDIO_SOURCE_DIR)

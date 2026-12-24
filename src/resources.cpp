@@ -66,8 +66,10 @@ namespace StudioProject
 
     void Workbench::compile_translations()
     {
-        auto compiler = std::getenv("STUDIO_I18N");
-        auto tool     = compiler ? Path {fs::absolute(compiler).native()} : Path::app_binary_dir() / "simple-i18n.exe";
+        auto       compiler   = std::getenv("STUDIO_I18N");
+        const auto executable = take(current_module_path());
+        auto       tool       = compiler ? Path {fs::absolute(compiler).native()}
+                                         : executable.parent() / ("simple-i18n" + executable.extension());
         start_tool(
             "编译翻译",
             [directory = root, page = entry, tool](StopToken stop) -> Result<str>

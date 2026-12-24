@@ -18,7 +18,10 @@ from project_preview_win32 import preview_window
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 studio = Path(sys.argv[1]).resolve()
-os.environ["STUDIO_I18N"] = str(Path(sys.argv[2]).resolve())
+if sys.argv[2] == "-":
+    os.environ.pop("STUDIO_I18N", None)
+else:
+    os.environ["STUDIO_I18N"] = str(Path(sys.argv[2]).resolve())
 with tempfile.TemporaryDirectory(dir=studio.parent) as temp:
     root = Path(temp)
     shutil.copytree(
