@@ -12,7 +12,7 @@ import time
 from layout_baseline import launch, snapshots, wait_for
 
 
-def exercise(studio, fixture, runtime, large, output, scale, light):
+def exercise(studio, fixture, runtime, large, output, scale, light, measure):
     env = dict(
         os.environ,
         XDG_RUNTIME_DIR=runtime,
@@ -69,6 +69,47 @@ def exercise(studio, fixture, runtime, large, output, scale, light):
         wait_for(ui, started, log)
         expect("请在目标窗口点击控件")
 
+    def trace(node, height, caption, name):
+        key(native, "F8")
+        expect("等待下一次布局")
+        time.sleep(0.25)
+        if height:
+            xdo("windowsize", app, 480 * scale, height * scale)
+        else:
+            key(app, "F6")
+        observed = expect(rf"trace=\d+ node={node} frame=(\d+) 可用 116 dp .*{caption}")
+        frame = int(observed.group(1))
+        assert any(row["frame"] == frame for row in snapshots(frames))
+        expect("按 F5 返回最新快照")
+        shot(name)
+
+    def trace_cost():
+        # Each resize naturally produces layout. The fixture inspects once per submitted frame.
+        def resize_series(phase):
+            start = accepted(lambda s: True)
+            for step in range(20):
+                height = 580 if step % 2 == 0 else 570
+                xdo("windowsize", app, 480 * scale, height * scale)
+                accepted(lambda s: s["nodes"][0]["bounds"][3] == height)
+                time.sleep(0.05)
+            end = accepted(lambda s: True)
+            delta = end["frame"] - start["frame"]
+            extra = end["sequence"] - start["sequence"] - delta
+            print(phase, "frames", delta, "extra inspections", extra, flush=True)
+            assert delta >= 20 and extra == 0
+            return start["frame"], end["frame"]
+
+        resize_series("off")
+        key(native, "F8")
+        expect("等待下一次布局")
+        time.sleep(0.25)
+        first, last = resize_series("capture")
+        result = expect(r"trace=\d+ node=14 frame=(\d+)")
+        assert first < int(result.group(1)) <= last
+        expect("按 F5 返回最新快照")
+        resize_series("stopped")
+        assert "trace=" not in log.read_text()[offset:]
+
     def accepted(predicate):
         def check():
             values = snapshots(frames)
@@ -111,6 +152,13 @@ def exercise(studio, fixture, runtime, large, output, scale, light):
                 key(native, "End")
                 shot("source")
                 pick()
+                click(app, 185, 235)
+                expect("node=8 parent=7")
+                expect("已读取")
+                trace(8, 570, "文字宽度未超出", "trace-short")
+                key(native, "F5")
+                expect("已读取")
+                pick()
                 click(app, 185, 335)
                 seq = expect(r"node=11 parent=10 sample=(\d+) back=0 右侧超出 32 dp").group(1)
                 expect("已读取")
@@ -128,7 +176,8 @@ def exercise(studio, fixture, runtime, large, output, scale, light):
                 assert int(restored.group(1)) > int(seq)
                 expect("已读取")
                 shot("refreshed")
-                key(app, "F6")
+                trace(11, 560, "文字宽度未超出.*右侧超出 32 dp", "trace-viewport")
+                trace(11, None, "文字宽度未超出.*裁剪宽 144 dp", "trace-scrolled")
                 accepted(lambda s: s["scroll"] == 32)
                 key(native, "F5")
                 expect("node=11 parent=10 .*无法判断文字是否完整")
@@ -141,8 +190,12 @@ def exercise(studio, fixture, runtime, large, output, scale, light):
                 expect("已取消拾取")
                 key(native, "alt+p", "alt+b")
                 expect("node=11 parent=10")
+                key(native, "F8")
+                expect("等待下一次布局")
+                time.sleep(0.25)
                 key(app, "F7")
                 accepted(lambda s: any(n["name"] == "A3" and n["node"] != 11 for n in s["nodes"]))
+                expect("控件已失效，请刷新后重新选择")
                 key(native, "F5")
                 expect("原选择已失效")
                 shot("replaced")
@@ -151,6 +204,31 @@ def exercise(studio, fixture, runtime, large, output, scale, light):
                 expect("node=14 parent=13 .*无法判断文字是否完整")
                 expect("已读取")
                 shot("long-text")
+                if measure:
+                    # A focus change after picking repaints the target independently of layout.
+                    xdo("windowraise", native, "windowfocus", native)
+                    time.sleep(0.6)
+                    frame = accepted(lambda s: True)["frame"]
+                    key(native, "F8")
+                    expect("等待下一次布局")
+                    time.sleep(3)
+                    expect("等待结束，目标没有发生新布局")
+                    end = accepted(lambda s: True)["frame"]
+                    print("waiting frames", end - frame, flush=True)
+                    assert frame == end
+                    trace_cost()
+                    xdo("windowsize", app, 480 * scale, 560 * scale)
+                    accepted(lambda s: s["nodes"][0]["bounds"][3] == 560)
+                click(native, 803, 35)
+                expect("等待下一次布局")
+                shot("waiting")
+                key(native, "F8")
+                expect("已取消追踪")
+                trace(14, 570, "文字宽度超出可用空间", "trace-long")
+                key(native, "Page_Down")
+                shot("trace-scroll")
+                key(native, "F5")
+                expect("已读取")
                 xdo("windowsize", native, 850 * scale, 550 * scale)
                 key(native, "F6")
                 if expect("focus=(tree|layout)").group(1) == "tree":
@@ -255,4 +333,13 @@ if __name__ == "__main__":
             subprocess.run(["xrandr", "--output", "screen", "--mode", "studio"], check=True)
     for large in (False, True):
         with tempfile.TemporaryDirectory(prefix="studio-navigation-") as directory:
-            exercise(args.studio, args.fixture, Path(directory), large, args.output, scale, args.light)
+            exercise(
+                args.studio,
+                args.fixture,
+                Path(directory),
+                large,
+                args.output,
+                scale,
+                args.light,
+                args.private_dpi == 96 and not args.light,
+            )

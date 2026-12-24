@@ -1,4 +1,4 @@
-#include "../src/layout.hpp"
+#include "../src/trace.hpp"
 #include <iostream>
 using namespace StudioLayout;
 
@@ -48,5 +48,27 @@ int main()
     check(parent_label(tree, node).contains("子树外"), "subtree");
     tree.truncated = true;
     check(parent_label(tree, node).contains("截断"), "truncated");
+    LayoutTrace trace {.node = 3, .state = LayoutTraceState::Accepted};
+    check(trace_summary(trace).contains("没有可用"), "unknown metrics");
+    trace.text = LayoutTextMetrics {116, 180, true};
+    check(trace_summary(trace).contains("64 dp"), "text width");
+    trace.text = LayoutTextMetrics {116, 40, true};
+    check(trace_summary(trace).contains("字形被裁剪"), "external clip");
+    trace.steps.push_back({3, 1, MeasureStep {{std::numeric_limits<float>::infinity(), 80}}});
+    trace.steps.push_back({3, 1, MeasureStep {{144, 80}}});
+    auto text = trace_steps(trace);
+    check(text.contains("不限") && text.contains("02  #3") && text.contains("144.0"), "ordered measures");
+    check(trace_geometry(trace).contains("没有选中节点"), "missing arrangement");
+    trace.steps.push_back({
+        3, 1, ArrangeStep {.bounds = {0, 0, 144, 40}, .clip = {0, 0, 112, 40}}
+    });
+    check(trace_steps(trace).contains("最近测量 02"), "last measure before arrangement");
+    check(trace_geometry(trace).contains("右侧超出 32 dp"), "viewport clipping");
+    trace.steps.push_back({
+        3, 1, ArrangeStep {.bounds = {0, 0, 144, 40}, .clip = {0, 0, 144, 40}}
+    });
+    check(!trace_geometry(trace).contains("超出"), "last arrangement");
+    trace.state = LayoutTraceState::Discarded;
+    check(trace_summary(trace).contains("未提交"), "discarded");
     return failures ? 1 : 0;
 }

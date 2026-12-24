@@ -4,7 +4,7 @@
 
 ## 从源码构建
 
-开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient::pick` 和 `inspect_subtree` 实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
+开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient::pick`、`inspect_subtree` 和 `trace_layout` 实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
 
 以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang 和框架的 NativeGui 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
 
@@ -57,6 +57,16 @@ Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分�
 
 `--pick` 仅为样例显式开启 `allow_inspection_control`。在目标按 Esc 或在 Studio 点击取消，可退出拾取并保留原快照。未授权时可以从树选择。每次刷新会清空父级返回路径，换窗、断连或节点失效后清空原选择。在目标窗口按 **F7** 可重建同名 A3 以复查失效提示。
 
+## 追踪下一次布局
+
+在样例中选中 A4，点击 **追踪布局** 或按 **F8**。在 10 秒内稍微调整目标窗口高度。右侧的追踪结果显示新提交帧、文字可用宽度、实际排版宽度、字形裁剪，以及选中路径上每次测量和排列。滚动详情可查看槽位与传入裁剪。下面的快照仍来自追踪前，按 **F5** 重新读取。
+
+- 对 A2 做同样操作。两个按钮的边界都完整，只有 A4 的文字宽度超出可用空间。
+- 在 480 dp 宽、A3 尚未滚动时追踪一次。再按 **F8**，到目标按 **F6** 滚动。两次文字宽度相同，第二次的裁剪范围恢复完整。
+- 再按 **F8** 或点击 **取消** 结束等待。不改变目标布局时等待自然结束。普通浏览无需打开追踪。跨进程追踪和拾取共用目标的 `allow_inspection_control` 权限。
+
+详见 [D2 操作、证据与限制](docs/d2-layout-tracing.md)。
+
 ## 开发记录
 
 - [R0 联调记录与复现步骤](docs/r0-validation.md)
@@ -64,6 +74,6 @@ Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分�
 - [L1 只读布局数据联调](docs/l1-validation.md)
 - [L2 布局视图与交互联调](docs/l2-validation.md)
 - [L3 源码联编验收、播放器联调与成本](docs/l3-validation.md)
-- [D2 文字与布局原因设计草案](docs/d2-layout-tracing.md)
+- [D2 单次布局追踪联调](docs/d2-layout-tracing.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)
