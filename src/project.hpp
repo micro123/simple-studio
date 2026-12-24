@@ -44,5 +44,14 @@ namespace StudioProject
         std::vector<Position> problems;
     };
 
+    struct Completion
+    {
+        u64                revision;
+        UiSourceRange      range;
+        str                prefix;
+        std::map<str, str> candidates;
+    };
+
+    Completion    complete(const Index &, size_t file, TextSelection selection);
     Result<Index> read(const std::filesystem::path &root, const std::filesystem::path &entry);
 } // namespace StudioProject

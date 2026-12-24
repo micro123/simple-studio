@@ -2,6 +2,7 @@
 #include "source.hpp"
 #include <libsimple/native_gui/ui_catalog.hpp>
 #include <map>
+#include <ranges>
 #include <set>
 
 namespace StudioProject
@@ -87,6 +88,86 @@ namespace StudioProject
 
         index.rebuild();
         return index;
+    }
+
+    Completion complete(const Index &index, size_t file, TextSelection selection)
+    {
+        const auto &doc   = *index.files[file].session.document();
+        auto [start, end] = std::minmax(selection.anchor, selection.caret);
+        const auto at     = *doc.raw_offset(end);
+        Completion result {
+            doc.revision(),
+            {start, end}
+        };
+        for (const auto &token : doc.tokens())
+        {
+            if (token.range.begin >= at)
+            {
+                break;
+            }
+            if (token.range.end < at)
+            {
+                continue;
+            }
+            if (token.kind == UiSourceTokenKind::Comment || token.kind == UiSourceTokenKind::String ||
+                token.kind == UiSourceTokenKind::Incomplete)
+            {
+                return result;
+            }
+            if (token.kind == UiSourceTokenKind::Name && start == end)
+            {
+                result.range = {*doc.view_offset(token.range.begin), *doc.view_offset(token.range.end)};
+            }
+        }
+        result.prefix = doc.view().substr(result.range.begin, end - result.range.begin);
+        auto add      = [&](str name, str category)
+        {
+            if (name.starts_with(result.prefix) && name.size() <= 256)
+            {
+                result.candidates.emplace(std::move(name), std::move(category));
+            }
+        };
+        auto types = TypeDB::instance().snapshot();
+        if (auto source = doc.snapshot())
+        {
+            for (auto &node : source->nodes | std::views::reverse)
+            {
+                if (node.body.begin > at || node.body.end < at)
+                {
+                    continue;
+                }
+                if (auto info = describe_ui_control(types, node.type))
+                {
+                    for (auto &property : info->properties)
+                    {
+                        if (property.writable)
+                        {
+                            add(property.name, node.type + " 属性");
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        for (const auto &part : index.files)
+        {
+            if (auto source = part.session.document()->snapshot())
+            {
+                for (const auto &component : source->components)
+                {
+                    add(component.name, "项目组件");
+                }
+            }
+        }
+        for (auto &name : index.project_controls)
+        {
+            add(name, "项目控件");
+        }
+        for (auto &name : ui_control_names(types))
+        {
+            add(name.substr(name.find_last_of(".:") + 1), "控件");
+        }
+        return result;
     }
 
     void Index::rebuild()
@@ -178,6 +259,26 @@ namespace StudioProject
                     }
                     if (control->second)
                     {
+                        if (!node.dynamic)
+                        {
+                            const auto &doc = *files[id].session.document();
+                            for (const auto &property : node.properties)
+                            {
+                                if (!property.literal)
+                                {
+                                    continue;
+                                }
+                                auto value = doc.read_literal(types, doc.revision(), node.id, property.name);
+                                if (!value && value.error().kind != ErrorKind::NotFound &&
+                                    value.error().kind != ErrorKind::ReadOnly)
+                                {
+                                    symbols.push_back({"属性  " + node.type + "." + property.name,
+                                                       property.value,
+                                                       {},
+                                                       "属性值无效    " + value.error().message});
+                                }
+                            }
+                        }
                         continue;
                     }
                     if (project_controls.contains(node.type))

@@ -164,7 +164,17 @@ namespace StudioProject
                 writable   = false;
                 expression = "多行表达式，请在源码中编辑";
             }
-            return Value {field.key, std::move(expression), writable};
+            Value result {field.key, std::move(expression), writable};
+            if (type)
+            {
+                auto property = std::ranges::find(type->properties, name, &UiPropertyInfo::name);
+                if (property != type->properties.end() && property->value_type)
+                {
+                    auto type_name = str(property->value_type->name());
+                    result.caption = field.key + "   ·   " + type_name.substr(type_name.find_last_of(":") + 1);
+                }
+            }
+            return result;
         }
         fs::path entry = fs::path(std::u8string(index.files[0].name.begin(), index.files[0].name.end()));
         entry.replace_extension(".preview.json");

@@ -234,6 +234,11 @@ component Main {
                 DockLayout Documents { Style: "Paper"; }
             }
         }
+        Popup Suggestions {
+            Width: 420; MaxHeight: 350; Padding: 8; Style: "Side"; BodyVerticalScrollBarVisibility: "Disabled";
+            TextBlock { Text: "源码补全    ·    输入筛选，Enter 插入"; Style: "Accent"; Height: 25; }
+            CommandPalette Palette { Height: 280; Style: "Paper"; UnavailableText: "文档已变化，请重新补全"; }
+        }
         Panel Output {
             Gap: 0; Style: "Chrome";
             TextBlock RunStatus { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Muted"; Visibility: "Collapsed"; }
@@ -312,7 +317,11 @@ component PropertyPane {
             }
             Border { Style: "Rule"; }
             TextBlock Detail { Wrap: false; ScrollOnOverflow: true; Style: "Accent"; VerticalAlignment: "Center"; }
-            TextBox Input { SemanticName: "属性值"; Padding: 6; Style: "Paper"; BorderWidth: 1; BorderColor: resource("dark") ? "#46526a" : "#a5b3ca"; CornerRadius: 5; }
+            Grid {
+                ColumnSpec: "*"; RowSpec: "*";
+                TextBox Input { Grid.Row: 0; Grid.Column: 0; SemanticName: "属性值"; Padding: 6; Style: "Paper"; BorderWidth: 1; BorderColor: resource("dark") ? "#46526a" : "#a5b3ca"; CornerRadius: 5; }
+                ComboBox Boolean { Grid.Row: 0; Grid.Column: 0; SemanticName: "布尔值"; Visibility: "Collapsed"; Padding: 6; Style: "Paper"; BorderWidth: 1; CornerRadius: 5; }
+            }
             Grid {
                 ColumnSpec: "*"; RowSpec: "*";
                 Button Apply {

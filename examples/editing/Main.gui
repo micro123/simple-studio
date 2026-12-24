@@ -1,0 +1,15 @@
+component Main {
+    Panel Dashboard {
+        Padding: 18;
+        Gap: 12;
+        TextBlock Heading {
+            Text: "Overview";
+            FontSize: 20;
+            Wrap: true;
+        }
+        Button Action {
+            Text: "Continue";
+            Width: 132;
+        }
+    }
+}

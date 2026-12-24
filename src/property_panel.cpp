@@ -128,6 +128,8 @@ namespace StudioProject
                                   : node      ? "当前控件无直接属性"
                                               : "当前文件无直接属性"));
             take(count->set_text("项目引用"));
+            take(boolean->set_visibility(Visibility::Collapsed));
+            take(input->set_visibility(Visibility::Visible));
             take(input->set_text(""));
             take(input->set_read_only(true));
             take(write->set_visibility(Visibility::Collapsed));
@@ -221,6 +223,23 @@ namespace StudioProject
         }
         const bool editable = value && value->writable;
         const bool config   = field.kind == Kind::Resource || field.kind == Kind::Model;
+        bool       use_bool = false;
+        if (field.kind == Kind::Property && editable)
+        {
+            auto scalar = doc.read_literal(TypeDB::instance().snapshot(), doc.revision(), field.node, field.title);
+            if (scalar)
+            {
+                if (auto b = scalar->try_get<bool>())
+                {
+                    use_bool = true;
+                    take(boolean->set_selection({
+                        {*b ? "true" : "false", *b}
+                    }));
+                }
+            }
+        }
+        take(input->set_visibility(use_bool ? Visibility::Collapsed : Visibility::Visible));
+        take(boolean->set_visibility(use_bool ? Visibility::Visible : Visibility::Collapsed));
         take(input->set_text(value ? value->text : ""));
         take(input->set_read_only(!editable));
         take(apply->set_visibility(config ? Visibility::Collapsed : Visibility::Visible));
@@ -273,7 +292,7 @@ namespace StudioProject
             note("源码已变化，请重新选择");
             return;
         }
-        str text(input->buffer().text());
+        str text = boolean->visible() ? boolean->selection().front().key : str(input->buffer().text());
         if (text == value->text)
         {
             note("值没有变化");

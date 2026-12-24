@@ -1,5 +1,7 @@
 # 第一次使用 Simple Studio
 
+[源码补全与类型化属性](s7-editing.md)使用 `examples/editing`。在属性名处按 Ctrl+J，按 F8 定位错误，按 F9 查看具体类型。
+
 先在示例里完成一次修改，再试运行时定位。以下命令从 Studio 仓库根目录运行，使用 Windows、Ninja、Release 和启用测试的构建目录。先按 [README](../README.md#从源码构建) 准备框架源码和构建环境。所有命令都在同一个开发终端中运行。
 
 ## 1. 构建工作台和两个示例

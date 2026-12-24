@@ -175,6 +175,48 @@ int main(int argc, char **argv)
     check(edit_property(buffer, buffer.revision(), *gap, "model.value").has_value(), "change binding");
     check(std::ranges::count(inspect(*project).rows, "model.value", &StudioProject::Field::key) == 3 && buffer.undo(),
           "draft references");
+    const str typed = R"gui(component Edit { TextBlock Heading {
+        // keep this note
+        FontSize: "large";
+        Text: model.name;
+        Wrap: true;
+    } })gui";
+    check(buffer.replace_view(buffer.revision(), {0, buffer.view().size()}, buffer.view(), typed).has_value(),
+          "type diagnostic fixture");
+    project->rebuild();
+    const auto bad = typed.find("\"large\"");
+    check(std::ranges::find(project->problems,
+                            Position {
+                                0,
+                                {bad, bad + 7}
+    }) != project->problems.end(),
+          "invalid literal diagnostic selects the actual bytes");
+    auto at     = typed.find("FontSize") + 4;
+    auto choice = complete(*project, 0, {at, at});
+    check(choice.prefix == "Font" && choice.candidates.contains("FontSize") &&
+              choice.range == UiSourceRange {at - 4, at + 4},
+          "prefix matches current property and replaces the entire token");
+    auto comment = typed.find("this note");
+    check(complete(*project, 0, {comment, comment}).candidates.empty(), "no completion inside comments");
+    auto fields_for_edit = inspect(*project);
+    auto size_field      = std::ranges::find(fields_for_edit.rows, "TextBlock.FontSize", &StudioProject::Field::key);
+    if (size_field == fields_for_edit.rows.end())
+    {
+        return 1;
+    }
+    auto fixed = typed;
+    fixed.replace(bad, 7, "22");
+    check(edit_property(buffer, buffer.revision(), *size_field, "22").has_value() && buffer.text() == fixed,
+          "correction preserves comments and neighboring binding");
+    project->rebuild();
+    check(std::ranges::none_of(project->problems,
+                               [](Position p)
+                               {
+                                   return p.file == 0;
+                               }) &&
+              !buffer.replace_view(choice.revision, choice.range, "FontSize", "FontWeight") && buffer.undo() &&
+              buffer.text() == typed,
+          "stale suggestion rejected, undo exact bytes");
     const str grammar = R"gui(component Test { TextBlock {
         Text: trn("{0} item", "{0} items", model.count);
         Foreground: resource(/* key */ "a\u0063cent");

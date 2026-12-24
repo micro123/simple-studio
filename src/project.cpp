@@ -116,6 +116,27 @@ namespace StudioProject
         named(confirm, "Confirm");
         named(question, "Question");
         named(dock, "Documents");
+        named(suggestions, "Suggestions");
+        named(palette, "Palette");
+        named(boolean, "Boolean");
+        take(boolean->set_options({
+            .entries = {{"true", true, "true    ·    是"}, {"false", false, "false    ·    否"}}
+        }));
+        take(links.add(palette->executed.connect(
+            [this](const str &)
+            {
+                suggestions->close();
+                window.focus(tabs.at(*active).editor->id());
+            })));
+        auto completion = std::make_unique<MenuItem>();
+        take(completion->set_text("源码补全"));
+        take(completion->set_shortcut("Ctrl+J"));
+        take(links.add(completion->clicked.connect(
+            [this]
+            {
+                suggest();
+            })));
+        take(file_menu->append_item(std::move(completion)));
         named(detail, "Detail");
         named(input, "Input");
         named(count, "Count");
@@ -126,7 +147,6 @@ namespace StudioProject
         named(filename, "Filename");
         named(caption, "DocumentTitle");
         named(position, "Position");
-        take(filename->set_text(Path {root.native()}.filename()));
         auto list = [&](auto *&target, const char *name)
         {
             named(target, name);
@@ -306,6 +326,12 @@ namespace StudioProject
         take(links.add(properties->activated.connect(
             [this](const str &)
             {
+                if (boolean->visible())
+                {
+                    window.focus(boolean->id());
+                    take(boolean->open_choices());
+                    return;
+                }
                 window.focus(input->id());
                 take(input->select({0, input->buffer().text().size()}));
             })));
@@ -522,10 +548,10 @@ namespace StudioProject
                  {
                      if (inspecting && properties->visible())
                      {
-                         window.focus(properties->focused()             ? input->id()
-                                      : input->focused()                ? references->id()
-                                      : references->focused() && active ? tabs.at(*active).editor->id()
-                                                                        : properties->id());
+                         window.focus(properties->focused() ? (boolean->visible() ? boolean->id() : input->id())
+                                      : (input->focused() || boolean->focused()) ? references->id()
+                                      : references->focused() && active          ? tabs.at(*active).editor->id()
+                                                                                 : properties->id());
                          return;
                      }
                      if (files->focused() && outlining && outline->visible())
@@ -1004,6 +1030,59 @@ namespace StudioProject
         auto *editor = tabs.at(position.file).editor;
         take(editor->select(selection));
         editor->set_text_scroll(scroll);
+    }
+
+    void Workbench::suggest()
+    {
+        if (!active || window.has_text_composition())
+        {
+            return;
+        }
+        auto id      = *active;
+        auto options = complete(index, id, tabs.at(id).editor->buffer().selection());
+        if (options.candidates.empty())
+        {
+            note("当前位置没有补全候选");
+            return;
+        }
+        std::vector<PaletteCommand> commands;
+        for (auto &[name, kind] : options.candidates)
+        {
+            commands.push_back({name, name, kind});
+        }
+        std::ranges::stable_partition(commands,
+                                      [](const PaletteCommand &option)
+                                      {
+                                          return option.description.ends_with(" 属性");
+                                      });
+        const auto &view = index.files[id].session.document()->view();
+        take(palette->set_source(
+            [commands = std::move(commands)]
+            {
+                return commands;
+            },
+            [this, id, revision = options.revision, range = options.range,
+             expected =
+                 view.substr(options.range.begin, options.range.end - options.range.begin)](const str &name) -> Status
+            {
+                if (active != id)
+                {
+                    return std::unexpected(Error {ErrorKind::Conflict, "studio.complete", 0, "请重新选择文档"});
+                }
+                auto &doc    = *index.files[id].session.document();
+                auto  result = doc.replace_view(revision, range, expected, name);
+                if (!result)
+                {
+                    return result;
+                }
+                edited = true;
+                window.invalidate_close_approval();
+                return tabs.at(id).editor->synchronize_document();
+            }));
+        take(palette->set_query(""));
+        take(suggestions->open_from(*filename));
+        window.focus(palette->query_box().id());
+        note("源码补全    " + palette->current_key());
     }
 
     void Workbench::next_problem()

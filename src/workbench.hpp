@@ -3,6 +3,9 @@
 #include "regression.hpp"
 #include <libsimple/core/execution/task_scope.hpp>
 #include "widgets.hpp"
+#include <libsimple/native_gui/command_palette.hpp>
+#include <libsimple/native_gui/selection.hpp>
+#include <libsimple/native_gui/popup.hpp>
 #include <libsimple/native_gui/docking.hpp>
 #include <libsimple/native_gui/items.hpp>
 #include <libsimple/native_gui/inspection_client.hpp>
@@ -155,15 +158,19 @@ namespace StudioProject
         void                                        outline_for(size_t id);
         void                                        update_buttons();
         void                                        update();
-        void open(size_t id, std::optional<UiSourceRange> range = {}, bool focus = false);
-        void follow();
-        void previous();
-        void next_problem();
-        void publish();
-        void reload();
-        void ask(std::optional<size_t> tab);
-        void dismiss(bool discard_changes);
-        void remove(size_t id, bool discard_changes = false);
+        void            open(size_t id, std::optional<UiSourceRange> range = {}, bool focus = false);
+        void            follow();
+        void            previous();
+        void            next_problem();
+        Popup          *suggestions {};
+        CommandPalette *palette {};
+        ComboBox       *boolean {};
+        void            suggest();
+        void            publish();
+        void            reload();
+        void            ask(std::optional<size_t> tab);
+        void            dismiss(bool discard_changes);
+        void            remove(size_t id, bool discard_changes = false);
 
     public:
         Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose,
