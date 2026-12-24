@@ -31,6 +31,17 @@ ctest --test-dir build --output-on-failure
 
 Studio 按需采样。目标退出后，下次读取时会清空旧树并报告断开。目标重启后可重新连接。若采样达到端点预算，节点数只代表收到的部分，不能据此判断目标缺少某个控件。
 
+## 复现布局样例
+
+Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分别运行以下命令，目标进程会把诊断样本写到标准输出。
+
+```sh
+./build/studio-layout-target > build/layout.jsonl
+./build/simple-studio -a studio.layout
+```
+
+把目标窗口缩到 480 dp 宽，观察 A3 按钮右侧，再在目标窗口按 **F6** 横向滚动。对比 A4 的长文字。Studio 目前只显示树与节点身份，几何和声明的逐项对照见 [L0 布局基线](docs/l0-baseline.md)。
+
 ## 开发记录
 
 - [R0 联调记录与复现步骤](docs/r0-validation.md)
