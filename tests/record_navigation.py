@@ -88,10 +88,25 @@ def exercise(args, directory):
         expect("steps=6 已记录  断言已开  ·  Repeat")
         assert not output.exists()
         shot("steps")
+        key("alt+Down")
+        key("alt+Down")
+        expect("选中  Gain")
+        key("alt+v")
+        key("ctrl+a")
+        xdo("type", "--delay", 60, "108")
+        key("F6")
+        expect("请输入范围内")
+        key("ctrl+a")
+        xdo("type", "--delay", 60, "43")
+        key("F6")
+        ready(7)
+        key("F8")
+        expect("steps=8 已记录  断言数值  ·  Gain")
+        shot("range")
         xdo("windowsize", window, 960 * args.scale, 660 * args.scale)
         shot("minimum")
         key("ctrl+s")
-        expect("steps=6 已导出")
+        expect("steps=8 已导出")
         assert events.read_text().splitlines()[-4:] == [
             "open repeat=0",
             "toggle=1",
@@ -103,6 +118,10 @@ def exercise(args, directory):
         assert ui.wait(timeout=5) == 0
 
     original = output.read_text()
+    assert (
+        '("set_range_value", "Gain", "43")' in original
+        and '("assert_range", "Gain", "45")' in original
+    )
     assert '("assert_toggle", "Repeat", "checked")' in original
     assert (
         subprocess.run(
@@ -135,7 +154,7 @@ def exercise(args, directory):
                     events.read_text(),
                 )
             else:
-                assert run.returncode == 0 and "passed 6 steps" in run.stdout, (
+                assert run.returncode == 0 and "passed 8 steps" in run.stdout, (
                     run,
                     events.read_text(),
                 )
@@ -150,11 +169,36 @@ def exercise(args, directory):
                 ), actions
 
     replay(output)
+    replay(output, "--no-edit", "step 7 failed: set_range_value Gain")
+    replay(output, "--locked", "read-only range")
+    bad_range = directory / "bad-range.py"
+    bad_range.write_text(original.replace('"Gain", "45"', '"Gain", "43"'))
+    replay(bad_range, failure="step 8 failed: assert_range Gain 43")
     wrong = directory / "incorrect.py"
     wrong.write_text(original.replace('"Repeat", "checked"', '"Repeat", "unchecked"'))
     replay(wrong, failure="step 6 failed: assert_toggle Repeat unchecked")
     replay(output, "--ambiguous", "step 1 failed: invoke Settings")
     replay(output, "--lost-reply", "step 1 failed: invoke Settings")
+
+    denied = directory / "denied.py"
+    with fixture("--no-edit") as (target, events), launch(
+        record(denied), log, env
+    ) as ui:
+        ready(0)
+        window = xdo(
+            "search", "--onlyvisible", "--name", "^Simple Studio$"
+        ).splitlines()[0]
+        xdo("windowraise", window, "windowfocus", window)
+        key("F6")
+        ready(1)
+        key("alt+Down")
+        key("alt+Down")
+        expect("选中  Gain")
+        key("F6")
+        expect("steps=1 已停止 · 目标未授权")
+        key("ctrl+s")
+        key("ctrl+q")
+        assert ui.wait(timeout=5) == 0 and not denied.exists()
 
     for mode, error in [
         ("--ambiguous", "控件标识重复"),

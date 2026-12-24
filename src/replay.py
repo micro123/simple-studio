@@ -24,6 +24,14 @@ def run(client, steps, timeout):
                 return True
             if kind == "assert_toggle":
                 return item.get("toggle_state") == expected
+            if kind in ("assert_range", "set_range_value"):
+                if "RangeValue" not in item["patterns"] or "range" not in item:
+                    raise RuntimeError("range value not available")
+                if kind == "assert_range":
+                    return item["range"]["value"] == float(expected)
+                if item["read_only"]:
+                    raise RuntimeError("read-only range")
+                return Element(window, sample, item) if item["enabled"] else None
             if kind not in ("invoke", "toggle") or kind.title() not in item["patterns"]:
                 raise RuntimeError("unsupported action")
             return Element(window, sample, item) if item["enabled"] else None
@@ -32,9 +40,13 @@ def run(client, steps, timeout):
             if [w.id for w in client.windows()] != [window.id]:
                 raise RuntimeError("window changed or ambiguous")
             target = window.until(observe, timeout=timeout)
-            if kind in ("invoke", "toggle"):
+            if kind in ("invoke", "toggle", "set_range_value"):
                 # Waits are read-only. Never repeat a write, even if its reply is lost.
-                receipt = target.perform(kind)
+                receipt = (
+                    target.set_value(float(expected))
+                    if kind == "set_range_value"
+                    else target.perform(kind)
+                )
                 if (
                     not isinstance(receipt, dict)
                     or not receipt.get("sequence")

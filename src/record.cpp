@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <iostream>
 #include <algorithm>
+#include <charconv>
 
 namespace
 {
@@ -23,6 +24,14 @@ namespace
 
     str caption(const Step &s)
     {
+        if (s.kind == "set_range_value")
+        {
+            return "设置数值";
+        }
+        if (s.kind == "assert_range")
+        {
+            return "断言数值";
+        }
         if (s.kind == "invoke")
         {
             return "激活";
@@ -77,7 +86,8 @@ namespace
         str                 message;
     };
 
-    Result<Update> execute(Session &session, std::optional<SemanticControl> selection, str kind, StopToken stop)
+    Result<Update> execute(Session &session, std::optional<SemanticControl> selection, str kind, double value,
+                           StopToken stop)
     {
         auto current = session.sample(stop);
         if (!current)
@@ -96,12 +106,19 @@ namespace
         }
         if (found == current->end() || found->target.scene != old.target.scene ||
             found->target.node != old.target.node || !found->visible || found->toggle != old.toggle ||
-            found->invoke != old.invoke || found->state != old.state)
+            found->invoke != old.invoke || found->state != old.state || found->read_only != old.read_only ||
+            found->range.has_value() != old.range.has_value() ||
+            (old.range && (found->range->value != old.range->value || found->range->minimum != old.range->minimum ||
+                           found->range->maximum != old.range->maximum || found->range->step != old.range->step)))
         {
             return Update {std::move(*current), {}, "目标已变化，未记录。请重新选择。"};
         }
         Step step {kind, old.id, {}};
-        if (kind == "assert_toggle")
+        if (kind == "assert_range")
+        {
+            step.expected = std::format("{}", found->range->value);
+        }
+        else if (kind == "assert_toggle")
         {
             step.expected = found->state.value();
         }
@@ -111,9 +128,16 @@ namespace
             {
                 return Update {std::move(*current), {}, "目标已禁用，未分派动作。"};
             }
-            auto receipt = session.client->perform(
-                found->target, kind == "toggle" ? AutomationActionKind::Toggle : AutomationActionKind::Invoke,
-                SteadyClock::now() + 3s, stop);
+            if (kind == "set_range_value")
+            {
+                step.expected = std::format("{}", value);
+            }
+            auto receipt = kind == "set_range_value"
+                               ? session.client->set_range_value(found->target, value, SteadyClock::now() + 3s, stop)
+                               : session.client->perform(found->target,
+                                                         kind == "toggle" ? AutomationActionKind::Toggle
+                                                                          : AutomationActionKind::Invoke,
+                                                         SteadyClock::now() + 3s, stop);
             if (!receipt)
             {
                 return std::unexpected(receipt.error());
@@ -152,6 +176,7 @@ namespace
         std::array<Row, 6>  rows {};
         std::array<Line, 8> lines {};
         TextBlock          *status {}, *count {}, *position {}, *title {};
+        TextBox            *number {};
         Button *perform {}, *wait {}, *check {}, *save {}, *refresh {}, *prev {}, *next {}, *older {}, *newer {};
 
         void report(str text)
@@ -187,6 +212,7 @@ namespace
                                          : control.state  ? (*control.state == "checked"     ? "已开"
                                                              : *control.state == "unchecked" ? "已关"
                                                                                              : "混合")
+                                         : control.range  ? std::format("{:.5g}", control.range->value)
                                          : control.invoke ? "按钮"
                                                           : "可见"));
                 take(row.button->set_named_styles({
@@ -198,14 +224,26 @@ namespace
                                                      {.background = active ? colors.info_surface : colors.hover}));
                 row.button->set_semantics(control.id, Role::Button);
             }
-            auto item = controls.empty() ? nullptr : &controls[selected];
-            take(title->set_text(item ? item->id : "暂无可见的命名控件"));
-            const str text = item && item->toggle ? "切换  F6" : "激活  F6";
-            take(static_cast<TextBlock *>(perform->content())->set_text(text));
-            perform->set_semantics(text, Role::Button);
-            take(perform->set_enabled(ready && item && item->enabled && (item->invoke || item->toggle)));
+            auto       item    = controls.empty() ? nullptr : &controls[selected];
+            const bool numeric = item && item->range;
+            take(number->set_visibility(numeric ? Visibility::Visible : Visibility::Collapsed));
+            take(number->set_enabled(ready && numeric && !item->read_only && item->enabled));
+            take(title->set_text(numeric ? std::format("{}   当前 {}   [{} … {}]{}", item->id, item->range->value,
+                                                       item->range->minimum, item->range->maximum,
+                                                       item->read_only ? "  只读" : "")
+                                 : item  ? item->id
+                                         : "暂无可见的命名控件"));
+            auto rename = [](Button *b, str text)
+            {
+                take(static_cast<TextBlock *>(b->content())->set_text(text));
+                b->set_semantics(text, Role::Button);
+            };
+            rename(perform, numeric ? "设置  F6" : item && item->toggle ? "切换  F6" : "激活  F6");
+            rename(check, numeric ? "断言数值  F8" : "断言开关  F8");
+            take(perform->set_enabled(ready && item && item->enabled &&
+                                      (numeric ? !item->read_only : (item->invoke || item->toggle))));
             take(wait->set_enabled(ready && item));
-            take(check->set_enabled(ready && item && item->state));
+            take(check->set_enabled(ready && item && (item->state || numeric)));
             take(refresh->set_enabled(ready));
             take(prev->set_enabled(ready && selected > 0));
             take(next->set_enabled(ready && selected + 1 < controls.size()));
@@ -220,7 +258,12 @@ namespace
                 bool  present = index < steps.size();
                 take(line.number->set_text(present ? std::format("{:02}", index + 1) : ""));
                 take(line.kind->set_text(present ? caption(steps[index]) : ""));
-                take(line.name->set_text(present ? steps[index].id : index == 0 ? "尚未记录操作" : ""));
+                take(line.name->set_text(present      ? steps[index].id + ((steps[index].kind == "set_range_value" ||
+                                                                            steps[index].kind == "assert_range")
+                                                                               ? "   " + steps[index].expected
+                                                                               : str {})
+                                         : index == 0 ? "尚未记录操作"
+                                                      : ""));
             }
         }
 
@@ -265,7 +308,16 @@ namespace
                           });
             auto found = std::ranges::find(controls, old, &SemanticControl::id);
             selected   = found == controls.end() ? 0 : size_t(found - controls.begin());
+            reset_number();
             render();
+        }
+
+        void reset_number()
+        {
+            if (!controls.empty() && controls[selected].range)
+            {
+                take(number->set_text(std::format("{}", controls[selected].range->value)));
+            }
         }
 
         void submit(str kind)
@@ -274,16 +326,37 @@ namespace
             {
                 return;
             }
-            const bool                     action = kind == "invoke" || kind == "toggle";
+            double value {};
+            if (!kind.empty() && controls[selected].range)
+            {
+                if (kind == "assert_toggle")
+                {
+                    kind = "assert_range";
+                }
+                if (kind == "invoke" || kind == "toggle")
+                {
+                    kind              = "set_range_value";
+                    auto input        = number->buffer().text();
+                    auto [end, ec]    = std::from_chars(input.data(), input.data() + input.size(), value);
+                    const auto &range = *controls[selected].range;
+                    if (ec != std::errc {} || end != input.data() + input.size() || !std::isfinite(value) ||
+                        value < range.minimum || value > range.maximum)
+                    {
+                        report("请输入范围内的有限数值，未发送。");
+                        return;
+                    }
+                }
+            }
+            const bool                     action = kind == "invoke" || kind == "toggle" || kind == "set_range_value";
             std::optional<SemanticControl> current;
             if (!kind.empty())
             {
                 current = controls.at(selected);
             }
             auto job = scope->submit(
-                [connection = session, current, kind](TaskContext &ctx)
+                [connection = session, current, kind, value](TaskContext &ctx)
                 {
-                    return execute(*connection, current, kind, ctx.stop.stop_token());
+                    return execute(*connection, current, kind, value, ctx.stop.stop_token());
                 });
             if (!job)
             {
@@ -361,6 +434,7 @@ namespace
                 return;
             }
             selected = index;
+            reset_number();
             render();
             report("选中  " + controls[selected].id);
         }
@@ -449,7 +523,11 @@ namespace
                     })));
             }
             add<Container>(*left, {.flex = 1});
-            title = label(*left, "", colors.info_text, 16, 600);
+            auto *value_bar = add<Container>(*left, {.height = 36, .gap = 8}, Flow::Row);
+            title           = label(*value_bar, "", colors.info_text, 16, 600, stretch);
+            number          = add<TextBox>(*value_bar, {.width = 112, .height = 36, .padding = 7});
+            number->set_semantics("目标值", Role::TextBox);
+            take(number->set_style({.background = colors.surface, .border = colors.border, .border_width = 1}));
             title->set_scroll_on_overflow(true);
             auto *tools = add<Container>(*left, {.height = 38, .gap = 8}, Flow::Row);
             perform     = button(*tools, "激活  F6", 100, true,
@@ -467,7 +545,7 @@ namespace
                                  {
                                submit("assert_toggle");
                                  });
-            label(*left, "动作立即在目标执行。等待和断言只读取状态。", colors.secondary_text, 14);
+            label(*left, "动作立即执行。Alt+V 编辑数值，断言读取实际状态。", colors.secondary_text, 14);
             auto *right   = panel();
             auto *heading = add<Container>(*right, {.height = 38, .gap = 8}, Flow::Row);
             count         = label(*heading, "", colors.text, 18, 600, stretch);
@@ -508,6 +586,14 @@ namespace
             {
                 take(links.add(window.register_shortcut(take(KeyGesture::parse(gesture)), fn)));
             };
+            key("Alt+V",
+                [this]
+                {
+                    if (number->enabled())
+                    {
+                        app.window().focus(number->id());
+                    }
+                });
             key("F5",
                 [this]
                 {
