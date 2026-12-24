@@ -5,6 +5,7 @@
 #include <libsimple/core/encoding/utf8.hpp>
 #include <nlohmann/json.hpp>
 #include <fstream>
+#include <libsimple/core/utils/uuid.hpp>
 #include <map>
 #include <thread>
 
@@ -249,6 +250,7 @@ namespace StudioProject
                             return fail(outcome.error().message);
                         }
                         result.outcome = std::move(*outcome);
+                        result.outcome.message += "    " + Path {test.native()}.filename();
                     }
                     phase         = RunPhase::Inspect;
                     result.client = take(
@@ -281,6 +283,131 @@ namespace StudioProject
                    is_valid_utf8(message) ? "运行失败    " + message : "运行失败，请检查候选文件和构建目录"});
     }
 
+    void Workbench::select_sample(size_t index)
+    {
+        auto &run    = *run_session;
+        run.selected = index;
+        auto &sample = run.samples.at(index);
+        take(run.preset->set_text(std::format("{}/{}    {}", index + 1, run.samples.size(), sample.description)));
+        take(run.thumbnail->set_source(sample.image));
+        report = true;
+    }
+
+    void Workbench::compare_visual()
+    {
+        if (tool_job.task)
+        {
+            note("请等待当前工具完成");
+            return;
+        }
+        auto &run = *run_session;
+        take(run.results->set_visibility(Visibility::Visible));
+        take(run.visual->set_text("视觉    正在比较磁盘页面"));
+        take(run.preset->set_text(""));
+        take(run.thumbnail->set_source(""));
+        run.samples.clear();
+        for (auto *b : {run.previous, run.next, run.compare})
+        {
+            take(b->set_enabled(false));
+        }
+        auto samples = std::make_shared<std::vector<Run::Sample>>();
+        start_tool(
+            "视觉回归",
+            [profile = run.profile, samples](StopToken stop) -> Result<str>
+            {
+                using Json = nlohmann::json;
+                try
+                {
+                    if (fs::file_size(profile) > 64 * 1024)
+                    {
+                        throw std::runtime_error("候选配置过大");
+                    }
+                    auto config = Json::parse(std::ifstream(profile));
+                    if (!config.contains("visual"))
+                    {
+                        throw std::runtime_error("候选未指定 visual.plan 和 visual.baseline");
+                    }
+                    const auto &visual = config.at("visual");
+                    auto        plan   = profile.parent_path() / visual.at("plan").get<fs::path>();
+                    auto        base   = profile.parent_path() / visual.at("baseline").get<fs::path>();
+                    auto        output = config.at("build").get<fs::path>() / ("studio-visual-" + Guid {}.to_string());
+                    SubProcessOptions options;
+                    options.executable = take(current_module_path());
+                    options.arguments  = {"--preview",
+                                          Path {plan.native()}.path(),
+                                          "--snapshot-only",
+                                          "--baseline",
+                                          Path {base.native()}.path(),
+                                          "--snapshot",
+                                          Path {output.native()}.path()};
+                    auto result        = run_tool(std::move(options), "视觉回归", stop);
+                    if (!result)
+                    {
+                        return std::unexpected(result.error());
+                    }
+                    auto   manifest = Json::parse(std::ifstream(output / "report.json"));
+                    size_t same {}, changed {}, review {};
+                    for (const auto &row : manifest.at("samples"))
+                    {
+                        str verdict;
+                        if (row.at("comparison") == "review")
+                        {
+                            ++review;
+                            verdict = row.at("timeout").get<bool>() ? "就绪超时" : "条件不一致或证据不足";
+                        }
+                        else
+                        {
+                            bool equal = row.at("comparison") == "same";
+                            if (equal)
+                            {
+                                ++same;
+                            }
+                            else
+                            {
+                                ++changed;
+                            }
+                            verdict = std::format("{}    {} px", equal ? "一致" : "差异",
+                                                  row.at("changed_pixels").get<size_t>());
+                            if (row.at("structure_changed").get<bool>())
+                            {
+                                verdict += "    结构变化";
+                            }
+                            if (row.at("checks_changed").get<bool>())
+                            {
+                                verdict += "    检查点变化";
+                            }
+                        }
+                        bool diff  = row.contains("diff");
+                        auto image = output / row.at(diff ? "diff" : "image").get<fs::path>();
+                        samples->push_back({row.at("preset").get<str>() + "    " + verdict +
+                                                (diff ? "    ·    差异图" : "    ·    当前帧"),
+                                            Path {image.native()}.path()});
+                    }
+                    return std::format("视觉    {} / {}    一致 {}    差异 {}    待复核 {}    {}",
+                                       Path {plan.native()}.filename(), Path {base.native()}.filename(), same, changed,
+                                       review, Path {output.native()}.filename());
+                }
+                catch (const std::exception &e)
+                {
+                    return std::unexpected(Error {ErrorKind::InvalidArgument, "studio.visual", 0, e.what()});
+                }
+            },
+            [this, samples](Result<str> result)
+            {
+                auto &run = *run_session;
+                take(run.compare->set_enabled(true));
+                if (result)
+                {
+                    run.samples = std::move(*samples);
+                    take(run.next->set_enabled(true));
+                    take(run.previous->set_enabled(true));
+                    select_sample(0);
+                }
+                take(run.visual->set_text(result ? *result : "视觉    " + result.error().message));
+                note(result ? "视觉比较已完成" : "视觉比较失败");
+            });
+    }
+
     void Workbench::run_note(str text)
     {
         auto &run = *run_session;
@@ -288,6 +415,7 @@ namespace StudioProject
         bool active = run.process || run.task;
         take(run.build->set_enabled(!active));
         take(run.test->set_enabled(!active));
+        take(run.rerun->set_enabled(!active));
         take(run.stop->set_enabled(active && !run.cancelling));
         report = true;
         window.request_redraw();
@@ -305,6 +433,11 @@ namespace StudioProject
             note("请先停止当前候选");
             return;
         }
+        if (regression)
+        {
+            take(run.semantic->set_text("语义    正在构建"));
+            take(run.identity->set_text("构建    等待本次结果"));
+        }
         take(run.versions->set_text(""));
         take(run.versions->set_visibility(Visibility::Collapsed));
         take(runtime->set_visibility(Visibility::Collapsed));
@@ -318,6 +451,10 @@ namespace StudioProject
             });
         if (!job)
         {
+            if (regression)
+            {
+                take(run.semantic->set_text("语义    " + job.error().message));
+            }
             run_note(job.error().message);
             return;
         }
@@ -326,12 +463,20 @@ namespace StudioProject
         run.completion = take(run.task->connect_completion(
             app.runtime().main_executor()->post_target(),
             {.run =
-                 [this]
+                 [this, regression]
              {
                  auto &run    = *run_session;
                  auto  result = run.task->take_result();
                  run.task.reset();
                  run.completion.disconnect();
+                 if (regression)
+                 {
+                     take(run.semantic->set_text("语义    " + (run.cancelling ? str("已停止")
+                                                               : result       ? result->outcome.message
+                                                                              : result.error().message)));
+                     take(run.identity->set_text(result && !run.cancelling ? result->versions
+                                                                           : "构建    无已核对的回归结果"));
+                 }
                  if (std::exchange(run.cancelling, false))
                  {
                      run_note("任务已停止");

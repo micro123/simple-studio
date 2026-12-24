@@ -474,6 +474,12 @@ namespace StudioProject
             auto &session   = *run_session;
             session.profile = fs::absolute(candidate);
             session.scope   = take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}));
+            named(session.results, "Results");
+            named(session.semantic, "SemanticResult");
+            named(session.identity, "TestIdentity");
+            named(session.visual, "VisualResult");
+            named(session.preset, "SampleResult");
+            named(session.thumbnail, "TestImage");
             named(session.status, "RunStatus");
             named(session.versions, "Versions");
             take(session.status->set_visibility(Visibility::Visible));
@@ -498,6 +504,41 @@ namespace StudioProject
                     stop_run();
                 },
                 run_menu, "结束运行", "Shift+F11");
+            session.rerun    = command("Rerun",
+                                       [this]
+                                       {
+                                        start_run(true);
+                                       });
+            session.previous = command("PreviousSample",
+                                       [this]
+                                       {
+                                           auto &r = *run_session;
+                                           select_sample((r.selected + r.samples.size() - 1) % r.samples.size());
+                                       });
+            session.next     = command("NextSample",
+                                       [this]
+                                       {
+                                       auto &r = *run_session;
+                                       select_sample((r.selected + 1) % r.samples.size());
+                                       });
+            take(session.previous->set_enabled(false));
+            take(session.next->set_enabled(false));
+            command(
+                "HideResults",
+                [this]
+                {
+                    auto *panel = run_session->results;
+                    take(panel->set_visibility(panel->visible() ? Visibility::Collapsed : Visibility::Visible));
+                    report = true;
+                },
+                run_menu, "测试结果", "Ctrl+F2");
+            session.compare = command(
+                "Compare",
+                [this]
+                {
+                    compare_visual();
+                },
+                run_menu, "比较视觉基线", "Shift+F2");
             run_note("构建并启动    " + Path {session.profile.native()}.filename());
             session.timer = take(app.runtime().scheduler()->schedule_every(
                 std::chrono::milliseconds(150), PeriodicPolicy::FixedRateSkip, app.runtime().main_executor(),
@@ -722,6 +763,12 @@ namespace StudioProject
                     }
                     if (run_session)
                     {
+                        if (run_session->results->visible())
+                        {
+                            std::cout << " results=" << run_session->semantic->text() << " "
+                                      << run_session->identity->text() << " " << run_session->visual->text() << " "
+                                      << run_session->preset->text();
+                        }
                         std::cout << " run=" << run_session->status->text() << " " << run_session->versions->text();
                     }
                     if (preview)

@@ -52,3 +52,7 @@ cmake --build build --target simple-studio studio-level-preview studio-source-ta
 | 检查树只显示一部分 | 在授权的目标中用拾取定位，再从完整子树核对。检查器只读快照会受采样预算限制 |
 
 下一步按 [应用接入指南](project-integration.md) 为自己的项目选择合适入口。
+
+## 对照回归结果
+
+使用带候选的工作台，按 Ctrl+F2 查看测试结果，F2 执行语义测试，Shift+F2 比较已建立的视觉基线。基线生成和判定方法见 [S10 测试管理](s10-results.md)。

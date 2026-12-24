@@ -47,7 +47,7 @@ namespace
         std::ifstream stream(path);
         if (!stream)
         {
-            throw std::runtime_error("无法读取预览计划 " + path.string());
+            throw std::runtime_error("无法读取预览计划 " + Path {path.native()}.path());
         }
         const auto data  = Json::parse(stream);
         auto       page  = data.at("page").get<str>();
@@ -56,7 +56,7 @@ namespace
         {
             throw std::runtime_error("页面或入口无效");
         }
-        auto document = take(UiDocument::load(Path {(path.parent_path() / page).generic_string()}));
+        auto document = take(UiDocument::load(Path {(path.parent_path() / fs::u8path(page)).native()}));
         Plan plan {page, entry, take(document.freeze_imports())};
         plan.ready_node = data.value("ready_node", str {});
         plan.ready_ms   = data.value("ready_ms", 1000);
@@ -406,10 +406,10 @@ namespace
             throw std::runtime_error("快照目录已存在，未覆盖");
         }
         Json report = {
-            {"config",  plan.config                            },
-            {"entry",   plan.entry                             },
-            {"page",    fs::path(plan.page).filename().string()},
-            {"samples", Json::array()                          }
+            {"config",  plan.config                },
+            {"entry",   plan.entry                 },
+            {"page",    Path {plan.page}.filename()},
+            {"samples", Json::array()              }
         };
         auto save = [&](str name, const auto &pixels, u32 w, u32 h)
         {
@@ -428,17 +428,17 @@ namespace
             Json tree = Json::array(), checks = Json::array();
             for (const auto &[parent, component, type, name, path, line, column, visible] : sample.tree)
             {
-                tree.push_back({parent, component, type, name, fs::path(path).filename().string(), line, column,
-                                unsigned(visible)});
+                tree.push_back(
+                    {parent, component, type, name, Path {path}.filename(), line, column, unsigned(visible)});
             }
             for (const auto &f : sample.findings)
             {
                 checks.push_back({
-                    {"node",   f.name                                     },
-                    {"file",   fs::path(f.source.file).filename().string()},
-                    {"line",   f.source.line                              },
-                    {"column", f.source.column                            },
-                    {"kind",   sample.uncertain ? "review" : f.kind       }
+                    {"node",   f.name                              },
+                    {"file",   Path {f.source.file}.filename()     },
+                    {"line",   f.source.line                       },
+                    {"column", f.source.column                     },
+                    {"kind",   sample.uncertain ? "review" : f.kind}
                 });
             }
             Json row = {
@@ -500,6 +500,7 @@ namespace
                     row["comparison"]        = sample.changed ? "changed" : "same";
                     row["changed_pixels"]    = changed;
                     row["structure_changed"] = structure_changed;
+                    row["checks_changed"]    = old.at("checks") != checks;
                     if (changed)
                     {
                         auto name = std::format("diff-{}.png", i);
@@ -668,7 +669,7 @@ namespace
                 take(comparison->set_text(std::format("{}    ·    语言差异 {} px    ·    主题差异 {} px",
                                                       sample.comparison, language_delta[index], theme_delta[index])));
             }
-            const auto file = fs::path(f.source.file).filename().string();
+            const auto file = Path {f.source.file}.filename();
             const auto source =
                 f.source.line ? std::format("{}:{}:{}", file, f.source.line, f.source.column) : "声明未知";
             take(location->set_text(std::format("{}/{}    {}    ·    {}    ·    {}", point + 1, sample.findings.size(),
@@ -766,7 +767,7 @@ namespace
     public:
         str error;
 
-        Review(Application &host, Batch &input, bool light, bool log)
+        Review(Application &host, Batch &input, bool light, bool log, bool snapshot_only)
             : app(host), batch(input), verbose(log), colors(fluent_palette(!light)), light_theme(light)
         {
             auto &window = app.window();
@@ -872,7 +873,7 @@ namespace
                      });
             take(app.set_checkpoint_interval(5ms));
             take(links.add(app.updating.connect(
-                [this]
+                [this, snapshot_only]
                 {
                     if (ready || !error.empty())
                     {
@@ -884,6 +885,10 @@ namespace
                         {
                             take(app.set_checkpoint_interval(std::nullopt));
                             finish();
+                            if (snapshot_only)
+                            {
+                                app.request_close();
+                            }
                         }
                     }
                     catch (const std::exception &e)
@@ -897,14 +902,15 @@ namespace
 } // namespace
 
 int run_preview(const std::string &file, bool light, bool verbose, const std::string &output,
-                const std::string &baseline)
+                const std::string &baseline, bool snapshot_only)
 {
     take(register_ui_controls());
     take(register_preview_models());
-    auto plan     = load_plan(file);
-    plan.output   = output;
-    plan.baseline = baseline;
+    auto plan     = load_plan(fs::u8path(file));
+    plan.output   = fs::u8path(output);
+    plan.baseline = fs::u8path(baseline);
     ApplicationOptions options;
+    options.window.visible                  = !snapshot_only;
     options.window.title                    = "Simple Studio - Preview";
     options.window.width                    = 1080;
     options.window.height                   = 730;
@@ -918,7 +924,7 @@ int run_preview(const std::string &file, bool light, bool verbose, const std::st
     str  error;
     {
         Batch  batch(*app, std::move(plan));
-        Review review(*app, batch, light, verbose);
+        Review review(*app, batch, light, verbose, snapshot_only);
         take(app->run());
         error = review.error;
     }

@@ -18,7 +18,8 @@ namespace StudioProject
         }
     }
 
-    void Workbench::start_tool(str title, std::function<Result<str>(StopToken)> job)
+    void Workbench::
+        start_tool(str title, std::function<Result<str>(StopToken)> job, std::function<void(Result<str>)> complete)
     {
         auto &tool = tool_job;
         if (tool.task)
@@ -44,11 +45,16 @@ namespace StudioProject
         note("正在执行    " + title);
         tool.completion = take(tool.task->connect_completion(app.runtime().main_executor()->post_target(),
                                                              {.run =
-                                                                  [this]
+                                                                  [this, complete = std::move(complete)]
                                                               {
                                                                   auto result = tool_job.task->take_result();
                                                                   tool_job.task.reset();
                                                                   tool_job.completion.disconnect();
+                                                                  if (complete)
+                                                                  {
+                                                                      complete(std::move(result));
+                                                                      return;
+                                                                  }
                                                                   if (result && inspecting)
                                                                   {
                                                                       inspected.reset();

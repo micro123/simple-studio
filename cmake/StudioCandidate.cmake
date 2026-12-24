@@ -1,6 +1,6 @@
 # Generate a local, config-specific launch description from an existing executable target.
 function(studio_candidate target)
-  cmake_parse_arguments(PARSE_ARGV 1 run "" "APPLICATION;ENDPOINT;TEST;SDK;VERSION" "ARGS;ENVIRONMENT")
+  cmake_parse_arguments(PARSE_ARGV 1 run "" "APPLICATION;ENDPOINT;TEST;SDK;VERSION;VISUAL_PLAN;BASELINE" "ARGS;ENVIRONMENT")
   if(NOT run_ENDPOINT)
     set(run_ENDPOINT "native-gui")
   endif()
@@ -33,6 +33,15 @@ function(studio_candidate target)
     string(REPLACE "\"" "\\\"" value "${value}")
     string(JSON environment SET "${environment}" "${key}" "\"${value}\"")
   endforeach()
+  set(visual "")
+  if(run_VISUAL_PLAN OR run_BASELINE)
+    if(NOT run_VISUAL_PLAN OR NOT run_BASELINE)
+      message(FATAL_ERROR "Specify VISUAL_PLAN and BASELINE together")
+    endif()
+    string(REPLACE "\\" "/" run_VISUAL_PLAN "${run_VISUAL_PLAN}")
+    string(REPLACE "\\" "/" run_BASELINE "${run_BASELINE}")
+    set(visual ",\n  \"visual\": {\"plan\": \"${run_VISUAL_PLAN}\", \"baseline\": \"${run_BASELINE}\"}")
+  endif()
   file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${target}-$<CONFIG>.studio.json"
     CONTENT "{
   \"cmake\": \"${CMAKE_COMMAND}\",
@@ -46,7 +55,7 @@ function(studio_candidate target)
   \"endpoint\": \"${run_ENDPOINT}\",
   \"args\": ${args},
   \"environment\": ${environment},
-  \"test\": \"${run_TEST}\"
+  \"test\": \"${run_TEST}\"${visual}
 }
 ")
 endfunction()

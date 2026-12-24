@@ -282,6 +282,24 @@ component Main {
         }
         Panel Output {
             Gap: 0; Style: "Chrome";
+            Row Results {
+                Visibility: "Collapsed"; Padding: "14 6"; Gap: 14; Style: "Side";
+                Panel { Flex: 1; Gap: 3;
+                    Row { Gap: 8;
+                        TextBlock { Text: "测试结果"; FontWeight: 600; Style: "Accent"; VerticalAlignment: "Center"; Flex: 1; }
+                        Button Rerun { Text: "复跑语义  F2"; Width: 110; MinWidth: 0; MinHeight: 0; Padding: 0; Height: 28; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool"; }
+                        Button Compare { Text: "比较基线  Shift+F2"; Width: 148; MinWidth: 0; MinHeight: 0; Padding: 0; Height: 28; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool"; }
+                        Button PreviousSample { Text: "上组"; Width: 52; MinWidth: 0; MinHeight: 0; Padding: 0; Height: 28; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool"; }
+                        Button NextSample { Text: "下组"; Width: 52; MinWidth: 0; MinHeight: 0; Padding: 0; Height: 28; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool"; }
+                        Button HideResults { Text: "收起"; Width: 52; MinWidth: 0; MinHeight: 0; Padding: 0; Height: 28; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool"; }
+                    }
+                    TextBlock SemanticResult { Text: "语义    尚未运行"; Height: 22; Wrap: false; ScrollOnOverflow: true; }
+                    TextBlock TestIdentity { Text: "构建    等待语义回归"; Height: 20; Wrap: false; ScrollOnOverflow: true; Style: "Muted"; }
+                    TextBlock VisualResult { Text: "视觉    尚未比较"; Height: 22; Wrap: false; ScrollOnOverflow: true; }
+                    TextBlock SampleResult { Height: 22; Wrap: false; ScrollOnOverflow: true; Style: "Accent"; }
+                }
+                ImageView TestImage { Width: 208; Height: 126; Stretch: "Uniform"; VerticalAlignment: "Center"; IsHitTestVisible: false; }
+            }
             TextBlock RunStatus { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Muted"; Visibility: "Collapsed"; }
             TextBlock Runtime { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Accent"; Visibility: "Collapsed"; }
             TextBlock Versions { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Muted"; Visibility: "Collapsed"; }

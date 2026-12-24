@@ -9,6 +9,7 @@
 #include <libsimple/native_gui/popup.hpp>
 #include <libsimple/native_gui/docking.hpp>
 #include <libsimple/native_gui/items.hpp>
+#include <libsimple/native_gui/image.hpp>
 #include <libsimple/native_gui/inspection_client.hpp>
 #include <libsimple/core/event/connection_group.hpp>
 #include <libsimple/core/os/process.hpp>
@@ -60,6 +61,18 @@ namespace StudioProject
             bool                                   cancelling {};
             TextBlock                             *status {}, *versions {};
             Button                                *build {}, *test {}, *stop {};
+            Container                             *results {};
+            TextBlock                             *semantic {}, *identity {}, *visual {}, *preset {};
+            ImageView                             *thumbnail {};
+            Button                                *previous {}, *next {}, *compare {}, *rerun {};
+
+            struct Sample
+            {
+                str description, image;
+            };
+
+            std::vector<Sample> samples;
+            size_t              selected {};
             ~Run();
         };
 
@@ -71,6 +84,8 @@ namespace StudioProject
         void                  stop_run();
         void                  run_note(str text);
         void                  poll_run();
+        void                  compare_visual();
+        void                  select_sample(size_t index);
 
         struct Tab
         {
@@ -177,7 +192,8 @@ namespace StudioProject
         TextBlock      *palette_title {};
         void            browse_resources();
         void            compile_translations();
-        void            start_tool(str title, std::function<Result<str>(StopToken)> job);
+        void            start_tool(str title, std::function<Result<str>(StopToken)> job,
+                                   std::function<void(Result<str>)> complete = {});
         Popup          *suggestions {};
         CommandPalette *palette {};
         ComboBox       *boolean {};

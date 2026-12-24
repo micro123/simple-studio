@@ -76,6 +76,8 @@ if(BUILD_TESTING)
   studio_executable(studio-source-target tests/source_target.cpp)
   studio_configure_test(examples/run-project/monitor.py.in monitor.py)
   studio_candidate(studio-source-target APPLICATION studio.source.fixture
+                   VISUAL_PLAN "${CMAKE_CURRENT_SOURCE_DIR}/examples/quality.json"
+                   BASELINE "${CMAKE_CURRENT_BINARY_DIR}/quality-baseline"
                    TEST "${CMAKE_CURRENT_BINARY_DIR}/monitor.py" ARGS "{entry}" --studio-run)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LIBSIMPLE_PLATFORM_X11 AND NOT CMAKE_CROSSCOMPILING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)

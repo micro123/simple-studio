@@ -1440,7 +1440,7 @@ try
     std::setlocale(LC_CTYPE, "");
     str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
     str     candidate, workspace_path;
-    bool    help {}, verbose {}, light {};
+    bool    help {}, verbose {}, light {}, snapshot_only {};
     Subtree subtree;
     CommandLineParser parser;
     take(parser.add_flag("help", help, 'h', "显示帮助"));
@@ -1451,6 +1451,7 @@ try
     take(parser.add_option("entry", entry, 'i', "PAGE.gui", "打开多文档项目工作台，路径相对于 --project"));
     take(parser.add_option("preview-host", preview_host, 0, "EXE", "为 F7 指定受信任的项目预览程序，需配合 --entry"));
     take(parser.add_option("candidate", candidate, 0, "PROFILE", "受信任的 CMake 候选文件，F11 调试，F2 回归"));
+    take(parser.add_flag("snapshot-only", snapshot_only, 0, "写完快照后自动退出，需配合 --snapshot"));
     take(parser.add_option("snapshot", output, 'o', "DIR", "将预览结果、截图和差异图保存到新目录"));
     take(parser.add_option("baseline", baseline, 'b', "DIR", "将预览与已有快照比较，需配合 --snapshot"));
     take(parser.add_option("preview", preview, 'p', "PLAN.json", "批量预览本地页面并比较尺寸、语言和主题"));
@@ -1493,7 +1494,8 @@ try
         }
     }
     if ((!candidate.empty() && (entry.empty() || !application.empty())) || (!preview_host.empty() && entry.empty()) ||
-        (!output.empty() && preview.empty()) || (!baseline.empty() && output.empty()))
+        (snapshot_only && output.empty()) || (!output.empty() && preview.empty()) ||
+        (!baseline.empty() && output.empty()))
     {
         return 2;
     }
@@ -1580,7 +1582,7 @@ try
         {
             return 2;
         }
-        return run_preview(preview, light, verbose, output, baseline);
+        return run_preview(preview, light, verbose, output, baseline, snapshot_only);
     }
     if (!project.empty())
     {
