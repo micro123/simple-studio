@@ -6,7 +6,7 @@
 
 开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient` 的拾取、子树检查、布局追踪、输入追踪、帧采集和描边实现，以及共享预览头 `libsimple/native_gui/preview_settings.hpp`、源码保存头 `libsimple/native_gui/source_file.hpp` 和语义客户端 `libsimple/native_gui/semantic_client.hpp`。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
 
-以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang、nlohmann_json 的 CMake 配置包和框架的 NativeGui 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
+以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang、nlohmann_json 的 CMake 配置包和框架的 NativeGui 构建依赖。预览快照使用框架的 image 与 crypto 模块，需具备对应的 PNG 和 OpenSSL 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -105,13 +105,22 @@ F10 采集整个目标窗口。最后一次控件请求可帮助排查重绘来�
 
 无需连接目标进程。左侧按窄屏和宽屏分组，选择一行查看对应的截图与声明位置。用 **Alt+上下** 切换配置，用 **Alt+左右** 切换检查点。示例故意让窄屏英文标题超宽，另有预期省略与单行滚动作为对照。加 `--light` 只改变工作台配色，加 `--verbose` 可读取每组 JSON 结果。详见 [D5 预览计划和判断依据](docs/d5-preview.md)。
 
+使用两个新目录保存基线并跨进程比较。打开工作台后等八组完成再退出。
+
+```sh
+./build/simple-studio --preview examples/quality.json --snapshot build/before
+./build/simple-studio --preview examples/quality.json --baseline build/before --snapshot build/after
+```
+
+`report.json` 保留每组配置、声明、结果和差异像素数。发生变化时另有 `diff-编号.png`。预览计划可选 `ready_node` 和 `ready_ms` 指定就绪条件。
+
 ## 从运行时定位源码
 
 ```sh
 ./build/simple-studio --project /path/to/project --application your.app.id
 ```
 
-选中控件后按 **F4** 核对本地页面与运行时实例。首版只支持单文件页面中的唯一静态 `Width`。输入新值后按 **Ctrl+Enter** 预览差异，按 **Ctrl+S** 确认保存。**Alt+Z** 可撤销草稿，保存后的反向修改仍需确认。写入不会热更新目标。详见 [D6 独立样例与写入条件](docs/d6-source.md)。
+选中控件后按 **F4** 核对本地页面与运行时实例。导入页面显示实例和组件定义，任一依赖过期时停止定位。写入只支持单文件页面中的唯一静态 `Width`。输入新值后按 **Ctrl+Enter** 预览差异，按 **Ctrl+S** 确认保存。**Alt+Z** 可撤销草稿，保存后的反向修改仍需确认。写入不会热更新目标。详见 [D6 独立样例与写入条件](docs/d6-source.md)。
 
 ## 录制语义回归测试
 
@@ -120,7 +129,7 @@ F10 采集整个目标窗口。最后一次控件请求可帮助排查重绘来�
 ./build/simple-studio -a studio.record.fixture --record build/settings.py
 ```
 
-在 Studio 选中控件，按 **F6** 在目标中激活或切换。用 **F7** 添加可见性等待，**F8** 记录开关预期，**Ctrl+S** 导出 Python 脚本。首版针对单窗口和唯一标识，目标必须主动授权动作。脚本可在新目标进程独立复跑。见 [D7 六步录制与失败对照](docs/d7-recording.md)。
+在 Studio 选中控件，按 **F6** 在目标中激活或切换。用 **F7** 添加可见性等待，**F8** 记录开关或数值预期。对单值范围控件可用 **Alt+V** 编辑，**F6** 提交，读回实际值后再按 **F8**。**Ctrl+S** 导出 Python 脚本。首版针对单窗口和唯一标识，目标必须主动授权动作。脚本可在新目标进程独立复跑。见 [D7 八步录制与失败对照](docs/d7-recording.md)。
 
 ## 开发记录
 
@@ -129,6 +138,7 @@ F10 采集整个目标窗口。最后一次控件请求可帮助排查重绘来�
 - [L1 只读布局数据联调](docs/l1-validation.md)
 - [L2 布局视图与交互联调](docs/l2-validation.md)
 - [L3 源码联编验收、播放器联调与成本](docs/l3-validation.md)
+- [D 系列深化与验收边界](docs/d-series-validation.md)
 - [D2 单次布局追踪联调](docs/d2-layout-tracing.md)
 - [D3 输入与绘制联调](docs/d3-input-tracing.md)
 - [D4 帧分析联调](docs/d4-frame-tracing.md)
