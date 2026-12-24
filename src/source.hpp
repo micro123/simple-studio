@@ -18,9 +18,8 @@ namespace StudioSource
     }
 
     // An endpoint supplies hints, never the authority to choose the project or an overwrite path.
-    inline Result<fs::path> resolve(const fs::path &project, const InspectionNode &node)
+    inline Result<fs::path> resolve(const fs::path &project, const Path &file)
     {
-        Path     file {node.source.file};
         fs::path absolute {file.path()};
         if (project.empty() || file.schema() != "file" || !absolute.is_absolute() || absolute.extension() != ".gui")
         {
@@ -56,7 +55,15 @@ namespace StudioSource
         }
         if (!decl.identity || !decl.instance || !decl.generation || decl.digest.size() != 64 || decl.end <= decl.begin)
         {
-            return refused("需要由本地文件载入并固定依赖的单文件页面");
+            return refused("需要由本地文件载入并固定依赖的页面");
+        }
+        if (!decl.dependency_digest.empty())
+        {
+            if (decl.dependency_digest.size() != 64)
+            {
+                return refused("导入图版本不完整");
+            }
+            return {};
         }
         const auto count = std::ranges::count_if(live.nodes,
                                                  [&](const InspectionNode &n)
@@ -70,6 +77,106 @@ namespace StudioSource
             return refused("同一声明对应多个实例");
         }
         return {};
+    }
+
+    struct Location
+    {
+        str instance, definition;
+    };
+
+    inline Result<Location> locate_import(const fs::path &project, const InspectionTree &tree,
+                                          const InspectionNode &node)
+    {
+        const auto           &d     = node.declaration;
+        const InspectionNode *entry = &node, *instance = nullptr;
+        for (auto *p = &node; p && p->declaration.dependency_digest == d.dependency_digest;
+             p       = StudioLayout::find(tree, p->parent))
+        {
+            entry = p;
+            if (!instance && p->declaration.instance == d.instance && p->type.ends_with("UiComponent"))
+            {
+                instance = p;
+            }
+        }
+        auto path = resolve(project, Path {entry->source.file});
+        if (!path)
+        {
+            return std::unexpected(path.error());
+        }
+        auto source = UiDocument::load(Path {path->generic_string()});
+        if (!source)
+        {
+            return refused("入口已过期或无法解析");
+        }
+        auto graph = source->freeze_imports(
+            [&](const Path &file)
+            {
+                return resolve(project, file).has_value();
+            });
+        if (!graph || graph->dependency_digest() != d.dependency_digest)
+        {
+            return refused("入口或依赖已过期，未写入");
+        }
+        auto snapshots   = graph->source_snapshots();
+        auto declaration = [&](const InspectionNode &item) -> const UiSourceNode *
+        {
+            const auto &ref = item.declaration;
+            for (const auto &snapshot : snapshots)
+            {
+                if (snapshot->file != item.source.file || snapshot->digest != ref.digest)
+                {
+                    continue;
+                }
+                for (const auto &n : snapshot->nodes)
+                {
+                    if (n.declaration == UiSourceRange {size_t(ref.begin), size_t(ref.end)} && n.name == item.name &&
+                        (item.type.ends_with("UiComponent")
+                             ? n.type == ref.component
+                             : (n.component == ref.component &&
+                                (item.type == n.type || item.type == "Simple.NativeGui." + n.type))))
+                    {
+                        return &n;
+                    }
+                }
+            }
+            return nullptr;
+        };
+        if (!declaration(node) || (instance && !declaration(*instance)))
+        {
+            return refused("导入声明与实例不匹配");
+        }
+        const auto &site     = instance ? *instance : node;
+        auto        relative = [&](const str &file)
+        {
+            return fs::path(Path {file}.path()).lexically_relative(project).generic_string();
+        };
+        Location result;
+        result.instance = std::format("实例  {} #{}    {}:{}:{}", d.component, d.instance, relative(site.source.file),
+                                      site.source.line, site.source.column);
+        for (const auto &snapshot : snapshots)
+        {
+            for (const auto &component : snapshot->components)
+            {
+                if (component.name != d.component)
+                {
+                    continue;
+                }
+                if (!result.definition.empty())
+                {
+                    return refused("存在多个同名组件定义");
+                }
+                const auto at     = component.name_range.begin;
+                const auto line   = 1 + std::count(snapshot->text.begin(), snapshot->text.begin() + at, '\n');
+                const auto last   = snapshot->text.rfind('\n', at);
+                result.definition = std::format("定义  {}:{}:{}", relative(snapshot->file), line,
+                                                at - (last == str::npos ? 0 : last + 1) + 1);
+            }
+        }
+        if (result.definition.empty())
+        {
+            return refused("无法核对组件定义");
+        }
+        return result;
     }
 
     inline std::optional<float> width_value(std::string_view value)
@@ -95,7 +202,11 @@ namespace StudioSource
 
         static Result<Edit> open(const fs::path &project, const InspectionNode &node)
         {
-            auto path = resolve(project, node);
+            if (!node.declaration.dependency_digest.empty())
+            {
+                return refused("导入图只读");
+            }
+            auto path = resolve(project, Path {node.source.file});
             if (!path)
             {
                 return std::unexpected(path.error());
@@ -191,7 +302,7 @@ namespace StudioSource
 
         Status publish(const fs::path &project, const InspectionNode &node)
         {
-            auto resolved = resolve(project, node);
+            auto resolved = resolve(project, Path {node.source.file});
             if (!resolved || *resolved != path || !file.document()->dirty())
             {
                 return refused("路径已变化或没有待确认的差异");

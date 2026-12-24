@@ -181,6 +181,19 @@ namespace StudioSource
                 note("只读 · " + verified.error().message);
                 return;
             }
+            if (!node.declaration.dependency_digest.empty())
+            {
+                reset(&node);
+                auto result = locate_import(project, live, node);
+                if (!result)
+                {
+                    note("只读 · " + result.error().message);
+                    return;
+                }
+                take(origin->set_text(result->instance));
+                note("只读 · " + result->definition);
+                return;
+            }
             if (publish)
             {
                 if (!pending())

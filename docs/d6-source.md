@@ -22,6 +22,10 @@ GUI
 
 草稿和本次撤销历史只属于当前选中项。切换节点、刷新、断开或关闭时会丢弃，均不会触发保存。已经保存的文件不受影响。没有指定 `--project` 时只保留原有检查功能。`--preview` 使用单独的预览窗口，不能和项目模式同时使用。
 
+## D6.1 从实例核对定义
+
+在同一项目中创建 `Main.gui`，内容为 `import "Part.gui"; component Main { Part Card {} }`。再创建 `Part.gui`，内容为 `component Part { Button Action { Width: 144; Text: "Apply"; } }`。用上面的目标命令打开入口。选择 Card 或其子节点 Action 后按 F4，实例在 Main.gui，定义在 Part.gui。Studio 先核对项目边界，再按导入图摘要、声明范围、类型和实例定位。修改任一文件后重新按 F4，显示已过期且保持只读。刷新目标挂载和 Studio 快照后才能核对新版本。
+
 ## 写入条件
 
 - 目标通过 `UiDocument::load` 从本地绝对路径加载单文件页面，用 `freeze_imports()` 固定依赖。页面必须位于显式指定的项目目录内。路径经过符号链接、文件缺失、内存源码、导入图或旧端点缺少摘要时，编辑入口拒绝写入。

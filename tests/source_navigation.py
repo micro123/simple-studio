@@ -189,6 +189,31 @@ def exercise(args, project):
         key("F4", "使用绑定")
     assert source.read_bytes() == page("model.value")
 
+    part = project / "Part.gui"
+    main = b'import "Part.gui"; component Main { Part Card {} }'
+    body = b'component Part { Button Action { Width: 144; Text: "Apply"; } }'
+    source.write_bytes(main)
+    part.write_bytes(body)
+    with run():
+        key("F4", "定义  Part.gui:1:11")
+        shot("import")
+        move(68, 268)
+        xdo("click", 1)
+        time.sleep(0.2)
+        move(168, 304)
+        xdo("click", 1)
+        expect("parent=2 ")
+        key("F4", "定义  Part.gui:1:11")
+        shot("import-child")
+        for file, original in ((part, body), (source, main)):
+            file.write_bytes(original + b" // changed")
+            key("F4", "依赖已过期")
+            xdo("key", "ctrl+s")
+            assert file.read_bytes() == original + b" // changed"
+            file.write_bytes(original)
+            key("F4", "定义  Part.gui")
+        assert source.read_bytes() == main and part.read_bytes() == body
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
