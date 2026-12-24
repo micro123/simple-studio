@@ -126,8 +126,70 @@ def exercise(args, directory):
         shot("minimum")
         xdo("key", "ctrl+q")
         assert ui.wait(timeout=5) == 0
+    local = directory / "quality.gui"
+    original = (fixture.parent / plan["page"]).read_text()
+    local.write_text(original)
+    spec = directory / "plan.json"
+    spec.write_text(json.dumps(plan | {"ready_node": "Title"}))
+    reference = directory / "reference"
+
+    def snapshot(name, compare=True):
+        nonlocal ui, window
+        folder = directory / name
+        command = base + [spec, "--snapshot", folder]
+        if compare:
+            command += ["--baseline", reference]
+        with launch(command, log, env) as ui:
+            expect(0, 0)
+            window = xdo(
+                "search", "--onlyvisible", "--name", "^Simple Studio - Preview$"
+            )
+            xdo("windowfocus", window)
+            shot(name)
+            xdo("key", "ctrl+q")
+            assert ui.wait(timeout=5) == 0
+        report = json.loads((folder / "report.json").read_text())
+        assert len(report["samples"]) == 8
+        for i, row in enumerate(report["samples"]):
+            assert (
+                row["index"] == i
+                and row["checks"][0]["line"] == 4
+                and (folder / row["image"]).is_file()
+            )
+        return report["samples"]
+
+    assert all(r["ready"] for r in snapshot("reference", False))
+    assert all(
+        r["comparison"] == "same" and not r["changed_pixels"]
+        for r in snapshot("unchanged")
+    )
+    local.write_text(original.replace("FontSize: 22", "FontSize: 18"))
+    for row in snapshot("changed"):
+        assert (
+            row["comparison"] == "changed"
+            and row["changed_pixels"] > 0
+            and not row["structure_changed"]
+        ), row
+        assert (directory / "changed" / row["diff"]).read_bytes().startswith(b"\x89PNG")
     if args.private_dpi:
         return
+    local.write_text(original)
+    spec.write_text(json.dumps(plan | {"ready_node": "Missing", "ready_ms": 40}))
+    assert all(
+        r["timeout"] and r["comparison"] == "review" and "diff" not in r
+        for r in snapshot("timeout")
+    )
+    spec.write_text(json.dumps(plan | {"ready_node": "Title", "font_size": 18}))
+    assert all(r["comparison"] == "review" for r in snapshot("mismatch"))
+    assert (
+        subprocess.run(
+            base + [spec, "--snapshot", reference],
+            capture_output=True,
+            env=env,
+            timeout=10,
+        ).returncode
+        == 1
+    )
     custom = directory / "checks.json"
     plan["page"] = str(fixture.parent / plan["page"])
     plan["checks"] = [{"node": "Unknown"}, {"node": "Root"}, {"node": "Summary"}]

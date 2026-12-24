@@ -9,6 +9,7 @@ if(NOT EXISTS "${STUDIO_LIBSIMPLE_SOURCE_DIR}/CMakeLists.txt")
   message(FATAL_ERROR "Set STUDIO_LIBSIMPLE_SOURCE_DIR to a libsimple checkout")
 endif()
 set(LIBSIMPLE_BUILD_NATIVE_GUI ON)
+set(LIBSIMPLE_BUILD_CRYPTO ON)
 set(LIBSIMPLE_BUILD_TESTS OFF)
 set(LIBSIMPLE_BUILD_EXAMPLES OFF)
 add_subdirectory("${STUDIO_LIBSIMPLE_SOURCE_DIR}" _deps/libsimple EXCLUDE_FROM_ALL)
@@ -27,12 +28,12 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/replay.py)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/replay.py" STUDIO_REPLAY)
 configure_file(src/replay.hpp.in generated/replay.hpp @ONLY)
 target_include_directories(simple-studio PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(simple-studio PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(simple-studio PRIVATE nlohmann_json::nlohmann_json libsimple::image libsimple::crypto)
 set_target_properties(simple-studio PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
 install(TARGETS simple-studio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # Install just the source-built runtime closure, without SDK headers or host tools.
-foreach(part native_gui runtime platform ipc image visualization reflection
+foreach(part native_gui runtime platform ipc image crypto visualization reflection
              core config plugin script_backend canvas_support node_graph_support dep_avoid)
   if(TARGET libsimple_${part})
     install(TARGETS libsimple_${part}
@@ -95,6 +96,10 @@ if(BUILD_TESTING)
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/layout_baseline.py"
               "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-layout-target>"
               "$<TARGET_FILE:libsimple_native_devtools>" "${CMAKE_CURRENT_BINARY_DIR}/layout-baseline")
+    # Concurrent xvfb-run -a launches can select the same display before either server acquires it.
+    set_tests_properties(studio_session studio_layout_baseline studio_layout_navigation
+      studio_input_navigation studio_frame_navigation studio_preview_navigation
+      studio_source_navigation studio_record_navigation PROPERTIES RESOURCE_LOCK studio_x11)
     set_tests_properties(studio_session studio_layout_baseline studio_layout_navigation studio_input_navigation studio_frame_navigation PROPERTIES TIMEOUT 50)
   endif()
 endif()

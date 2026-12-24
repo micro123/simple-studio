@@ -1,5 +1,8 @@
 #include "preview.hpp"
 #include "widgets.hpp"
+#include <libsimple/image/image_asset.hpp>
+#include <libsimple/image/png.hpp>
+#include <libsimple/extras/crypto/crypto.hpp>
 #include <libsimple/core/event/connection_group.hpp>
 #include <libsimple/native_gui/image.hpp>
 #include <libsimple/native_gui/layout_trace.hpp>
@@ -33,6 +36,10 @@ namespace
         std::vector<Check>           checks;
         std::vector<PreviewPreset>   presets;
         std::vector<PreviewSettings> settings;
+        str                          ready_node;
+        int                          ready_ms {};
+        Json                         config;
+        fs::path                     output, baseline;
     };
 
     Plan load_plan(const fs::path &path)
@@ -49,8 +56,19 @@ namespace
         {
             throw std::runtime_error("页面或入口无效");
         }
-        auto        document = take(UiDocument::load(Path {(path.parent_path() / page).generic_string()}));
-        Plan        plan {page, entry, take(document.freeze_imports())};
+        auto document = take(UiDocument::load(Path {(path.parent_path() / page).generic_string()}));
+        Plan plan {page, entry, take(document.freeze_imports())};
+        plan.ready_node = data.value("ready_node", str {});
+        plan.ready_ms   = data.value("ready_ms", 1000);
+        if (plan.ready_ms < 1 || plan.ready_ms > 5000)
+        {
+            throw std::runtime_error("ready_ms 范围为 1 至 5000");
+        }
+        const auto json = data.dump();
+        plan.config     = {
+            {"plan",
+             Crypto::hex_encode(take(Crypto::sha256({reinterpret_cast<const u8 *>(json.data()), json.size()})))}
+        };
         const auto &checks = data.at("checks");
         if (!checks.is_array() || checks.empty() || checks.size() > 32)
         {
@@ -182,7 +200,9 @@ namespace
     {
         std::shared_ptr<Platform::Image> image;
         Structure                        tree;
-        bool                             uncertain {};
+        bool                             uncertain {}, timed_out {};
+        str                              comparison;
+        bool                             changed {};
         std::vector<Finding>             findings;
     };
 
@@ -210,7 +230,8 @@ namespace
         u64                     trace_id {};
         NodeId                  node {};
         bool                    scrolling {};
-        SteadyTimePoint         deadline;
+        SteadyTimePoint         deadline, ready_deadline;
+        bool                    waiting {};
 
         void render()
         {
@@ -225,8 +246,10 @@ namespace
             auto  root    = take(plan.document.instantiate(*window, plan.entry, std::move(context.ui)));
             auto *target  = root->named(plan.checks[checkpoint].name);
             window->set_root(std::move(root));
-            node     = target ? target->id() : 0;
-            deadline = SteadyClock::now() + 5s;
+            node           = target ? target->id() : 0;
+            deadline       = SteadyClock::now() + 5s;
+            waiting        = !plan.ready_node.empty() && !samples[index].timed_out;
+            ready_deadline = SteadyClock::now() + std::chrono::milliseconds(plan.ready_ms);
             if (target)
             {
                 const auto *text = dynamic_cast<TextBlock *>(target);
@@ -245,7 +268,12 @@ namespace
         {
             const auto &family = plan.settings.front().font_family;
             auto        font   = take(resolve_system_font(family, U"中文"));
-            auto        face   = take(app.text_service().load_font_file(
+            if (!plan.output.empty())
+            {
+                plan.config["font"] = Crypto::hex_encode(take(Crypto::sha256_file(font.path)));
+                plan.config["face"] = font.face_index;
+            }
+            auto face = take(app.text_service().load_font_file(
                 font.path.to_string(), family, Platform::Text::FontStyle::Normal, 400, false, font.face_index));
             for (size_t i = 0; i < windows.size(); ++i)
             {
@@ -277,7 +305,26 @@ namespace
             {
                 throw std::runtime_error("实际客户区尺寸与预设不符");
             }
-            auto  tree     = take(window->inspect());
+            auto tree = take(window->inspect());
+            if (waiting)
+            {
+                const bool ready = std::ranges::count_if(tree.nodes,
+                                                         [&](const auto &n)
+                                                         {
+                                                             return n.origin.name == plan.ready_node && n.has_layout &&
+                                                                    n.clip.width > 0 && n.clip.height > 0;
+                                                         }) == 1 &&
+                                   !tree.truncated && tree.frame.submitted == shot->frame.submitted;
+                if (!ready && SteadyClock::now() < ready_deadline)
+                {
+                    request = take(window->request_screenshot());
+                    return false;
+                }
+                if (!ready)
+                {
+                    samples[index].timed_out = samples[index].uncertain = true;
+                }
+            }
             auto  trace    = node ? take(read_layout_trace(*window, trace_id)) : LayoutTrace {};
             auto &sample   = samples[index];
             auto  topology = structure(tree);
@@ -299,6 +346,10 @@ namespace
             auto found = std::ranges::find(tree.nodes, node, &DiagnosticNode::id);
             auto finding =
                 classify(plan.checks[checkpoint], found == tree.nodes.end() ? nullptr : &*found, trace, scrolling);
+            if (sample.timed_out)
+            {
+                finding.reason = "等待就绪超时，不能判定回归";
+            }
             sample.findings.push_back(std::move(finding));
             if (++checkpoint == plan.checks.size())
             {
@@ -332,6 +383,137 @@ namespace
             return "宽度足够";
         }
         return "人工复核";
+    }
+
+    void save_snapshot(Batch &batch)
+    {
+        const auto &plan = batch.plan;
+        if (plan.output.empty())
+        {
+            return;
+        }
+        Json previous;
+        if (!plan.baseline.empty())
+        {
+            std::ifstream file(plan.baseline / "report.json");
+            if (!file || !(file >> previous) || previous.at("samples").size() != 8)
+            {
+                throw std::runtime_error("基线报告不完整");
+            }
+        }
+        if (!fs::create_directory(plan.output))
+        {
+            throw std::runtime_error("快照目录已存在，未覆盖");
+        }
+        Json report = {
+            {"config",  plan.config                            },
+            {"entry",   plan.entry                             },
+            {"page",    fs::path(plan.page).filename().string()},
+            {"samples", Json::array()                          }
+        };
+        auto save = [&](str name, const auto &pixels, u32 w, u32 h)
+        {
+            auto          bytes = take(Simple::Image::encode_png(pixels, w, h));
+            std::ofstream file(plan.output / name, std::ios::binary);
+            file.exceptions(std::ios::failbit | std::ios::badbit);
+            file.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+            file.close();
+        };
+        for (size_t i = 0; i < batch.samples.size(); ++i)
+        {
+            auto      &sample = batch.samples[i];
+            auto      &img    = *sample.image;
+            const auto file   = std::format("{}.png", i);
+            save(file, img.pixels, img.width, img.height);
+            Json tree = Json::array(), checks = Json::array();
+            for (const auto &[parent, component, type, name, path, line, column, visible] : sample.tree)
+            {
+                tree.push_back({parent, component, type, name, fs::path(path).filename().string(), line, column,
+                                unsigned(visible)});
+            }
+            for (const auto &f : sample.findings)
+            {
+                checks.push_back({
+                    {"node",   f.name                                     },
+                    {"file",   fs::path(f.source.file).filename().string()},
+                    {"line",   f.source.line                              },
+                    {"column", f.source.column                            },
+                    {"kind",   sample.uncertain ? "review" : f.kind       }
+                });
+            }
+            Json row = {
+                {"index",   i                   },
+                {"preset",  plan.presets[i].name},
+                {"tree",    tree                },
+                {"checks",  checks              },
+                {"ready",   !sample.uncertain   },
+                {"timeout", sample.timed_out    },
+                {"image",   file                },
+                {"width",   img.width           },
+                {"height",  img.height          }
+            };
+            if (!previous.is_null())
+            {
+                const auto &old = previous.at("samples").at(i);
+                if (sample.uncertain || !old.at("ready").get<bool>() || previous.at("config") != plan.config ||
+                    old.at("index") != i || old.at("preset") != plan.presets[i].name || old.at("width") != img.width ||
+                    old.at("height") != img.height)
+                {
+                    sample.uncertain  = true;
+                    sample.comparison = sample.timed_out ? "就绪超时" : "基线条件不一致";
+                    row["comparison"] = "review";
+                }
+                else
+                {
+                    auto path = plan.baseline / file;
+                    auto size = fs::file_size(path);
+                    if (size > 64u * 1024 * 1024)
+                    {
+                        throw std::runtime_error("基线图片过大");
+                    }
+                    std::vector<std::byte> bytes(size);
+                    std::ifstream          input(path, std::ios::binary);
+                    if (!input.read(reinterpret_cast<char *>(bytes.data()), size))
+                    {
+                        throw std::runtime_error("无法读取基线图片");
+                    }
+                    auto frame = take(Simple::Image::decode_poster(take(Simple::Image::inspect(bytes))));
+                    if (frame.width != img.width || frame.height != img.height)
+                    {
+                        throw std::runtime_error("基线图片与报告尺寸不符");
+                    }
+                    auto   diff = img.pixels;
+                    size_t changed {};
+                    for (size_t j = 0; j < diff.size(); j += 4)
+                    {
+                        bool equal = std::equal(diff.begin() + j, diff.begin() + j + 4, frame.pixels.begin() + j);
+                        changed += !equal;
+                        diff[j]     = equal ? std::byte {24} : std::byte {255};
+                        diff[j + 1] = equal ? std::byte {30} : std::byte {142};
+                        diff[j + 2] = equal ? std::byte {40} : std::byte {62};
+                        diff[j + 3] = std::byte {255};
+                    }
+                    bool structure_changed = old.at("tree") != tree;
+                    sample.changed         = changed || structure_changed || old.at("checks") != checks;
+                    sample.comparison =
+                        std::format("基线差异 {} px{}", changed, structure_changed ? " · 结构变化" : "");
+                    row["comparison"]        = sample.changed ? "changed" : "same";
+                    row["changed_pixels"]    = changed;
+                    row["structure_changed"] = structure_changed;
+                    if (changed)
+                    {
+                        auto name = std::format("diff-{}.png", i);
+                        save(name, diff, img.width, img.height);
+                        row["diff"] = name;
+                    }
+                }
+            }
+            report["samples"].push_back(std::move(row));
+        }
+        std::ofstream manifest(plan.output / "report.json");
+        manifest.exceptions(std::ios::failbit | std::ios::badbit);
+        manifest << report.dump(2) << '\n';
+        manifest.close();
     }
 
     class Review
@@ -481,6 +663,11 @@ namespace
             take(comparison->set_text(std::format("控件树 {}    ·    切换语言差异 {} px    ·    切换主题差异 {} px",
                                                   same_tree(index) ? "一致" : "有变化，请复核", language_delta[index],
                                                   theme_delta[index])));
+            if (!sample.comparison.empty())
+            {
+                take(comparison->set_text(std::format("{}    ·    语言差异 {} px    ·    主题差异 {} px",
+                                                      sample.comparison, language_delta[index], theme_delta[index])));
+            }
             const auto file = fs::path(f.source.file).filename().string();
             const auto source =
                 f.source.line ? std::format("{}:{}:{}", file, f.source.line, f.source.column) : "声明未知";
@@ -506,6 +693,7 @@ namespace
 
         void finish()
         {
+            save_snapshot(batch);
             size_t overflows {}, reviews {};
             for (size_t i = 0; i < 8; ++i)
             {
@@ -514,7 +702,7 @@ namespace
                 const bool  same   = same_tree(i);
                 language_delta[i]  = difference(*s.image, *batch.samples[i ^ 2].image);
                 theme_delta[i]     = difference(*s.image, *batch.samples[i ^ 1].image);
-                bool review        = s.uncertain || !same;
+                bool review        = s.uncertain || !same || s.changed;
                 bool overflow      = false;
                 Json checks        = Json::array();
                 for (const auto &f : s.findings)
@@ -543,7 +731,7 @@ namespace
                 }
                 overflows += overflow;
                 reviews += review;
-                const str  outcome = review ? "待复核" : overflow ? "超宽" : "正常";
+                const str  outcome = s.changed ? "有变化" : review ? "待复核" : overflow ? "超宽" : "正常";
                 const auto warn    = light_theme ? Color {.65f, .25f, .04f, 1} : Color {1, .73f, .46f, 1};
                 auto      &row     = choices[i];
                 take(row.button->set_text(preset.name + " " + outcome));
@@ -708,11 +896,14 @@ namespace
     };
 } // namespace
 
-int run_preview(const std::string &file, bool light, bool verbose)
+int run_preview(const std::string &file, bool light, bool verbose, const std::string &output,
+                const std::string &baseline)
 {
     take(register_ui_controls());
     take(register_preview_models());
-    auto               plan = load_plan(file);
+    auto plan     = load_plan(file);
+    plan.output   = output;
+    plan.baseline = baseline;
     ApplicationOptions options;
     options.window.title                    = "Simple Studio - Preview";
     options.window.width                    = 1080;

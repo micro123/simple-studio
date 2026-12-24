@@ -1358,7 +1358,7 @@ int main(int argc, char **argv)
 try
 {
     std::setlocale(LC_CTYPE, "");
-    str               application, root, preview, project, record, endpoint = "native-gui";
+    str               application, root, preview, project, record, output, baseline, endpoint = "native-gui";
     bool              help {}, verbose {}, light {};
     Subtree           subtree;
     CommandLineParser parser;
@@ -1366,6 +1366,8 @@ try
     take(parser.add_flag("light", light, 'l', "使用浅色主题"));
     take(parser.add_option("record", record, 'r', "TEST.py", "连接单窗口应用，录制语义操作并导出 Python 测试"));
     take(parser.add_option("project", project, 'd', "DIR", "启用指定项目目录内的源码定位与单值修改"));
+    take(parser.add_option("snapshot", output, 'o', "DIR", "将预览结果、截图和差异图保存到新目录"));
+    take(parser.add_option("baseline", baseline, 'b', "DIR", "将预览与已有快照比较，需配合 --snapshot"));
     take(parser.add_option("preview", preview, 'p', "PLAN.json", "批量预览本地页面并比较尺寸、语言和主题"));
     take(parser.add_option("subtree", root, 's', "WINDOW:SCENE:NODE", "首次连接时只读取指定子树，需指定应用"));
     take(parser.add_flag("verbose", verbose, 'v', "输出检查状态或预览对比结果"));
@@ -1378,6 +1380,10 @@ try
         return 0;
     }
     if (!parser.positionals().empty() || (!root.empty() && (application.empty() || !subtree.parse(root))))
+    {
+        return 2;
+    }
+    if ((!output.empty() && preview.empty()) || (!baseline.empty() && output.empty()))
     {
         return 2;
     }
@@ -1397,7 +1403,7 @@ try
         {
             return 2;
         }
-        return run_preview(preview, light, verbose);
+        return run_preview(preview, light, verbose, output, baseline);
     }
     if (!project.empty())
     {
