@@ -4,7 +4,7 @@
 
 ## 从源码构建
 
-开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient::pick`、`inspect_subtree` 和 `trace_layout` 实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
+开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient` 的拾取、子树检查、布局追踪、输入追踪和描边实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
 
 以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang 和框架的 NativeGui 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
 
@@ -63,9 +63,24 @@ Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分�
 
 - 对 A2 做同样操作。两个按钮的边界都完整，只有 A4 的文字宽度超出可用空间。
 - 在 480 dp 宽、A3 尚未滚动时追踪一次。再按 **F8**，到目标按 **F6** 滚动。两次文字宽度相同，第二次的裁剪范围恢复完整。
-- 再按 **F8** 或点击 **取消** 结束等待。不改变目标布局时等待自然结束。普通浏览无需打开追踪。跨进程追踪和拾取共用目标的 `allow_inspection_control` 权限。
+- 再按 **F8** 或点击 **取消** 结束等待。不改变目标布局时等待自然结束。普通浏览无需打开追踪。跨进程布局追踪和拾取共用目标的 `allow_inspection_control` 权限。
 
 详见 [D2 操作、证据与限制](docs/d2-layout-tracing.md)。
+
+## 检查点击和滚轮
+
+在两个终端分别启动目标与 Studio。样例与工具须使用同一版框架重建。
+
+```sh
+./build/studio-input-target
+./build/simple-studio -a studio.input
+```
+
+1. 在树中选中 **Save**，按 **F9** 开始采集。在目标窗口按 **F6** 打开浮层，点击盖住 Save 的按钮。回到 Studio 按 **F9**，查看实际收到点击的浮层、焦点与指针捕获。
+2. 在目标按 **Esc** 关闭浮层。展开 **Levels**，在 Studio 中选中 **Gain**，再次开始采集。在滑块上向上滚两格，停止后比较两条滚轮路由。第一格使值到达 100，第二格由外层滚动容器接手。
+3. 按 **F5** 刷新控件树。采集覆盖目标窗口，已有选择用于对照。描边需要目标授予 `allow_inspection_control`，未授权时仍可从树选择并追踪输入。
+
+详见 [D3 输入路由、裁剪与记录缺口](docs/d3-input-tracing.md)。
 
 ## 开发记录
 
@@ -75,5 +90,6 @@ Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分�
 - [L2 布局视图与交互联调](docs/l2-validation.md)
 - [L3 源码联编验收、播放器联调与成本](docs/l3-validation.md)
 - [D2 单次布局追踪联调](docs/d2-layout-tracing.md)
+- [D3 输入与绘制联调](docs/d3-input-tracing.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)

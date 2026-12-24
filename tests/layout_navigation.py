@@ -1,14 +1,13 @@
 """Drive authorized picking and snapshot-local navigation on isolated X11 windows."""
 
-import argparse
 import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tempfile
 import time
 
+from x11_matrix import parse_args
 from layout_baseline import launch, snapshots, wait_for
 
 
@@ -270,67 +269,7 @@ def exercise(studio, fixture, runtime, large, output, scale, light, measure):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("studio")
-    parser.add_argument("fixture")
-    parser.add_argument("output", nargs="?", type=Path)
-    parser.add_argument("--matrix", action="store_true")
-    parser.add_argument("--light", action="store_true")
-    parser.add_argument("--private-dpi", type=int, choices=(96, 192))
-    args = parser.parse_args()
-    if args.matrix:
-        if not args.output:
-            parser.error("--matrix requires an output directory")
-        for dpi in (96, 192):
-            for theme in ("dark", "light"):
-                folder = args.output / f"{theme}-{dpi}"
-                print(folder, flush=True)
-                subprocess.run(
-                    [
-                        "xvfb-run",
-                        "-a",
-                        "-s",
-                        f"-screen 0 3000x2000x24 -noreset -dpi {dpi}",
-                        sys.executable,
-                        "-B",
-                        __file__,
-                        args.studio,
-                        args.fixture,
-                        folder,
-                        "--private-dpi",
-                        str(dpi),
-                    ]
-                    + (["--light"] if theme == "light" else []),
-                    check=True,
-                )
-        sys.exit(0)
-    scale = (args.private_dpi or 96) // 96
-    if args.private_dpi:
-        subprocess.run(
-            ["xrdb", "-retain", "-merge"], input=f"Xft.dpi: {args.private_dpi}\n", text=True, check=True
-        )
-        # Some Xvfb versions start with a smaller RandR output inside the framebuffer.
-        subprocess.run(["xdotool", "mousemove", "2999", "1999"], check=True)
-        if "x:2999 y:1999 " not in subprocess.check_output(["xdotool", "getmouselocation"], text=True):
-            subprocess.run(
-                [
-                    "xrandr",
-                    "--newmode",
-                    "studio",
-                    "400",
-                    "3000",
-                    "3064",
-                    "3128",
-                    "3224",
-                    "2000",
-                    "2003",
-                    "2008",
-                    "2080",
-                ],
-                check=True,
-            )
-            subprocess.run(["xrandr", "--addmode", "screen", "studio"], check=True)
-            subprocess.run(["xrandr", "--output", "screen", "--mode", "studio"], check=True)
+    args = parse_args()
     for large in (False, True):
         with tempfile.TemporaryDirectory(prefix="studio-navigation-") as directory:
             exercise(
@@ -339,7 +278,7 @@ if __name__ == "__main__":
                 Path(directory),
                 large,
                 args.output,
-                scale,
+                args.scale,
                 args.light,
                 args.private_dpi == 96 and not args.light,
             )

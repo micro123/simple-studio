@@ -1,4 +1,5 @@
 #include "../src/trace.hpp"
+#include "../src/input.hpp"
 #include <iostream>
 using namespace StudioLayout;
 
@@ -70,5 +71,23 @@ int main()
     check(!trace_geometry(trace).contains("超出"), "last arrangement");
     trace.state = LayoutTraceState::Discarded;
     check(trace_summary(trace).contains("未提交"), "discarded");
+    using K = InputEvent::Kind;
+    InputTraceSnapshot input {.session = 2};
+    check(input_report(input, tree, 3).summary.contains("没有记录"), "no delivery");
+    input.records = {
+        {.sequence = 1, .target = 3, .receiver = 3, .route = 1, .kind = K::Wheel, .consumed = true},
+        {.sequence = 2, .target = 3, .receiver = 3, .route = 2, .kind = K::Wheel},
+        {.sequence = 3, .target = 9, .receiver = 9, .route = 3, .kind = K::Focus},
+        {.sequence = 4, .target = 3, .receiver = 1, .route = 2, .kind = K::Wheel, .consumed = true}
+    };
+    auto report = input_report(input, tree, 3);
+    check(report.summary.contains("#1 接手") && report.note.contains("3 / 3"), "nested route and repeated wheels");
+    input.records.erase(input.records.begin(), input.records.begin() + 2);
+    input.dropped = 2;
+    report        = input_report(input, tree, 3);
+    check(report.title.contains("不完整") && report.routes.contains("起始缺失"), "trace gap");
+    input.records.push_back(
+        {.sequence = 5, .target = 17, .receiver = 17, .route = 5, .overlay = 11, .kind = K::Click, .consumed = true});
+    check(input_report(input, tree, 3).summary.contains("浮层 #11"), "overlay not in initial sample");
     return failures ? 1 : 0;
 }
