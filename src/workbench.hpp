@@ -5,6 +5,7 @@
 #include <libsimple/native_gui/items.hpp>
 #include <libsimple/native_gui/inspection_client.hpp>
 #include <libsimple/core/event/connection_group.hpp>
+#include <libsimple/core/os/process.hpp>
 #include <deque>
 
 namespace StudioProject
@@ -18,6 +19,29 @@ namespace StudioProject
             Connection edited, closing;
         };
 
+        struct Preview
+        {
+            std::filesystem::path snapshot;
+            SubProcess            child;
+            TimerHandle           timer;
+            SteadyTimePoint       deadline;
+            str                   output;
+            std::set<str>         controls;
+            bool                  ready {}, stale {};
+
+            void release_snapshot();
+            ~Preview();
+        };
+
+        std::unique_ptr<Preview> preview;
+        Path                     preview_host;
+        TextBlock               *preview_status {};
+        Button                  *stop_preview_button {};
+        void                     start_preview();
+        void                     stop_preview(str message);
+        void                     preview_note(str message);
+        void                     poll_preview();
+
         Application                   &app;
         Window                        &window;
         std::filesystem::path          root, entry;
@@ -27,7 +51,7 @@ namespace StudioProject
         ListBox                       *files {}, *outline {};
         DockLayout                    *dock {};
         TextBlock                     *summary {}, *status {}, *runtime {}, *question {};
-        Container                     *body {}, *bar {}, *confirm {};
+        Container                     *body {}, *bar {}, *confirm {}, *footer {};
         Button                        *back {}, *save {}, *undo {}, *redo {}, *close {}, *discard {}, *cancel {};
         std::unique_ptr<DockWorkspace> workspace;
         std::map<size_t, Tab>          tabs;
@@ -64,7 +88,8 @@ namespace StudioProject
         void remove(size_t id, bool discard_changes = false);
 
     public:
-        Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose);
+        Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose,
+                  const str &host_path);
         str locate(const InspectionTree &live, const InspectionTree &original, const InspectionNode &node);
     };
 } // namespace StudioProject

@@ -27,14 +27,25 @@ function(studio_executable name)
 endfunction()
 
 find_package(nlohmann_json CONFIG REQUIRED)
-studio_executable(simple-studio src/main.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp)
+studio_executable(simple-studio src/main.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
+                  src/project_preview.cpp)
+add_library(studio-preview-host STATIC preview_host/preview_host.cpp)
+target_compile_features(studio-preview-host PUBLIC cxx_std_23)
+target_include_directories(studio-preview-host PUBLIC preview_host PRIVATE src)
+target_link_libraries(studio-preview-host PUBLIC libsimple::native_gui PRIVATE nlohmann_json::nlohmann_json)
+if(MSVC)
+  target_compile_options(studio-preview-host PRIVATE /utf-8)
+endif()
+studio_executable(simple-studio-preview preview_host/main.cpp)
+target_link_libraries(simple-studio-preview PRIVATE studio-preview-host)
+add_dependencies(simple-studio simple-studio-preview)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/replay.py)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/replay.py" STUDIO_REPLAY)
 configure_file(src/replay.hpp.in generated/replay.hpp @ONLY)
 target_include_directories(simple-studio PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(simple-studio PRIVATE nlohmann_json::nlohmann_json libsimple::image libsimple::crypto)
-set_target_properties(simple-studio PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
-install(TARGETS simple-studio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+set_target_properties(simple-studio simple-studio-preview PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+install(TARGETS simple-studio simple-studio-preview RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # Install just the source-built runtime closure, without SDK headers or host tools.
 foreach(part native_gui runtime platform ipc image crypto visualization reflection
@@ -47,6 +58,8 @@ foreach(part native_gui runtime platform ipc image crypto visualization reflecti
 endforeach()
 
 if(BUILD_TESTING)
+  studio_executable(studio-level-preview examples/preview-project/host.cpp)
+  target_link_libraries(studio-level-preview PRIVATE studio-preview-host)
   studio_executable(studio-project-tests tests/project_tests.cpp src/project_index.cpp)
   add_test(NAME studio_project_index
     COMMAND studio-project-tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/project"

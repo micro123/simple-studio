@@ -17,8 +17,13 @@ import win32process
 
 @contextmanager
 def launch(log, args):
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = key.SW_SHOWNOACTIVATE
     with log.open("wb") as output:
-        process = subprocess.Popen(args, stdout=output, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(
+            args, stdout=output, stderr=subprocess.STDOUT, startupinfo=startup
+        )
 
     # Match each assertion only against new output from the process.
     offset = 0
@@ -213,7 +218,9 @@ def runtime(exe, root):
             wait("当前窗口 4 个节点")
             project = View(process, "Simple Studio - Project")
             inspector = View(process, "Simple Studio - Inspector")
-            inspector.click(155, 270)
+            inspector.press(key.VK_F6)
+            wait("focus=tree")
+            inspector.press(key.VK_END)
             wait("node=2 parent=1")
             inspector.press(key.VK_F4)
             wait("file=Main.gui range=37-41")
@@ -231,8 +238,9 @@ def runtime(exe, root):
             project.press(key.VK_BACK)
             wait(f"Parts.gui range={end - 1}-{end - 1} history=0 dirty=1")
             inspector.press(key.VK_F4)
-            wait("运行时  #3")
-            wait("Parts.gui 工作台与运行时版本不同")
+            wait(
+                "运行时  #3    Part    Parts.gui:1:18    Parts.gui 工作台与运行时版本不同"
+            )
             assert entry.read_bytes() == source and part.read_bytes() == definition
             project.click(670, 35)
             wait("Parts.gui    已保存")

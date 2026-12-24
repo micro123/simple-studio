@@ -1370,15 +1370,16 @@ int main(int argc, char **argv)
 try
 {
     std::setlocale(LC_CTYPE, "");
-    str               application, root, preview, project, entry, record, output, baseline, endpoint = "native-gui";
-    bool              help {}, verbose {}, light {};
-    Subtree           subtree;
+    str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
+    bool    help {}, verbose {}, light {};
+    Subtree subtree;
     CommandLineParser parser;
     take(parser.add_flag("help", help, 'h', "显示帮助"));
     take(parser.add_flag("light", light, 'l', "使用浅色主题"));
     take(parser.add_option("record", record, 'r', "TEST.py", "连接单窗口应用，录制语义操作并导出 Python 测试"));
     take(parser.add_option("project", project, 'd', "DIR", "启用指定项目目录内的源码定位与单值修改"));
     take(parser.add_option("entry", entry, 'i', "PAGE.gui", "打开多文档项目工作台，路径相对于 --project"));
+    take(parser.add_option("preview-host", preview_host, 0, "EXE", "为 F7 指定受信任的项目预览程序，需配合 --entry"));
     take(parser.add_option("snapshot", output, 'o', "DIR", "将预览结果、截图和差异图保存到新目录"));
     take(parser.add_option("baseline", baseline, 'b', "DIR", "将预览与已有快照比较，需配合 --snapshot"));
     take(parser.add_option("preview", preview, 'p', "PLAN.json", "批量预览本地页面并比较尺寸、语言和主题"));
@@ -1396,7 +1397,8 @@ try
     {
         return 2;
     }
-    if ((!output.empty() && preview.empty()) || (!baseline.empty() && output.empty()))
+    if ((!preview_host.empty() && entry.empty()) || (!output.empty() && preview.empty()) ||
+        (!baseline.empty() && output.empty()))
     {
         return 2;
     }
@@ -1421,7 +1423,7 @@ try
                                                                                     .face_index = font.face_index};
         auto app                                = take(Application::create(std::move(options)));
         {
-            StudioProject::Workbench workbench(*app, directory, entry, light, verbose);
+            StudioProject::Workbench workbench(*app, directory, entry, light, verbose, preview_host);
             std::unique_ptr<Studio>  inspector;
             Connection               retired;
             if (!application.empty())

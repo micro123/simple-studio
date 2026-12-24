@@ -8,11 +8,24 @@ namespace StudioProject
 {
     using namespace StudioUi;
 
+    namespace fs = std::filesystem;
+
     Workbench::Workbench(Application &host, std::filesystem::path project, std::filesystem::path page_path, bool light,
-                         bool verbose)
+                         bool verbose, const str &host_path)
         : app(host), window(app.window()), root(std::move(project)), entry(std::move(page_path)),
           index(take(read(root, entry))), colors(fluent_palette(!light))
     {
+        if (host_path.empty())
+        {
+            auto binary     = fs::path("simple-studio-preview");
+            auto executable = take(current_module_path());
+            binary.replace_extension(executable.extension());
+            preview_host = executable.parent() / binary.string();
+        }
+        else
+        {
+            preview_host = Path {fs::absolute(host_path).native()};
+        }
         take(window.set_theme(
             {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
         take(window.set_background(colors.canvas));
@@ -28,7 +41,7 @@ namespace StudioProject
         }));
         take(page->set_grid_columns({GridTrack::star()}));
         take(page->set_grid_rows(
-            {GridTrack::pixels(40), GridTrack::star(), GridTrack::automatic(), GridTrack::pixels(22)}));
+            {GridTrack::pixels(40), GridTrack::star(), GridTrack::automatic(), GridTrack::pixels(38)}));
         auto *tools = add<Container>(*page, {}, Flow::Grid);
         take(tools->set_grid_rows({GridTrack::star()}));
         take(tools->set_grid_columns({GridTrack::star()}));
@@ -101,7 +114,7 @@ namespace StudioProject
         save  = button(*bar, "保存", 68, true, save_action);
         close = button(*bar, "关闭", 62, false, close_active);
         button(*bar, "刷新", 68, false, refresh_action);
-        back = button(*bar, "返回", 94, false, go_back);
+        back = button(*bar, "返回", 84, false, go_back);
         button(*bar, "转到定义", 94, false, go_to);
         confirm  = add<Container>(*tools, {.gap = 10, .row = 0, .column = 0}, Flow::Row);
         question = label(*confirm, "", colors.text, 16, 600, {.flex = 1, .vertical_alignment = Alignment::Center});
@@ -156,13 +169,29 @@ namespace StudioProject
         take(dock->set_style({.background = colors.canvas, .font_size = 14}));
         status = label(*right, "", colors.info_text, 14);
         status->set_scroll_on_overflow(true);
-        runtime = label(*page, "", colors.info_text, 14);
+        auto *messages = add<Container>(*page, {.gap = 4}, Flow::Column);
+        runtime        = label(*messages, "", colors.info_text, 14);
         runtime->set_scroll_on_overflow(true);
         take(runtime->set_visibility(Visibility::Collapsed));
-        label(*page,
+        preview_status = label(*messages, "", colors.info_text, 14);
+        preview_status->set_scroll_on_overflow(true);
+        take(preview_status->set_visibility(Visibility::Collapsed));
+        footer = add<Container>(*page, {.gap = 8}, Flow::Row);
+        label(*footer,
               "Ctrl+S  保存    Ctrl+W  关闭    F12  定义    Alt+B  返回    F8  待核对    F5  重读    F6  焦点    "
               "Ctrl+Q  退出",
-              colors.secondary_text, 14);
+              colors.secondary_text, 14, 400, {.flex = 1, .vertical_alignment = Alignment::Center});
+        auto run = [this]
+        {
+            start_preview();
+        };
+        auto stop = [this]
+        {
+            stop_preview("预览已停止");
+        };
+        button(*footer, "预览  F7", 105, true, run);
+        stop_preview_button = button(*footer, "停止", 68, false, stop);
+        take(stop_preview_button->set_enabled(false));
         window.set_root(std::move(page));
         workspace = take(DockWorkspace::create(app, window, *dock));
         take(links.add(files->changed.connect(
@@ -241,6 +270,8 @@ namespace StudioProject
         shortcut("Ctrl+S", save_action);
         shortcut("Ctrl+W", close_active);
         shortcut("F5", refresh_action);
+        shortcut("F7", run);
+        shortcut("Shift+F7", stop);
         shortcut("F12", go_to);
         shortcut("Alt+B", go_back);
         shortcut("F8",
@@ -285,8 +316,12 @@ namespace StudioProject
                                   << " dirty=" << doc.dirty() << " tabs=" << tabs.size()
                                   << " scroll=" << tabs.at(*active).editor->text_scroll().y;
                     }
+                    if (preview)
+                    {
+                        std::cout << " preview_pid=" << preview->child.id();
+                    }
                     std::cout << " " << summary->text() << " " << status->text() << " " << question->text() << " "
-                              << runtime->text() << std::endl;
+                              << runtime->text() << " " << preview_status->text() << std::endl;
                 })));
         }
         refresh_files();
@@ -477,6 +512,11 @@ namespace StudioProject
         if (edited)
         {
             edited = false;
+            if (preview && !preview->stale)
+            {
+                preview->stale = true;
+                preview_note("源码有变化，按 F7 更新预览");
+            }
             index.rebuild();
             refresh_files();
             outline_for(*active);
@@ -652,6 +692,7 @@ namespace StudioProject
                                     : std::format("有 {} 份未保存的文档，放弃全部修改并退出？", count)));
         take(bar->set_visibility(Visibility::Collapsed));
         take(body->set_enabled(false));
+        take(footer->set_enabled(false));
         take(confirm->set_visibility(Visibility::Visible));
         window.focus(cancel->id());
         report = true;
@@ -665,6 +706,7 @@ namespace StudioProject
         take(question->set_text(""));
         take(bar->set_visibility(Visibility::Visible));
         take(body->set_enabled(true));
+        take(footer->set_enabled(true));
         if (discard_changes && quit)
         {
             allow_exit = true;
@@ -711,6 +753,10 @@ namespace StudioProject
         file.session.document()->discard_changes();
         if (discard_changes)
         {
+            if (preview)
+            {
+                stop_preview("已放弃草稿，按 F7 重新预览");
+            }
             index.rebuild();
             refresh_files();
             if (active && active != id)
@@ -852,6 +898,10 @@ namespace StudioProject
             {
                 return;
             }
+        }
+        if (preview)
+        {
+            stop_preview("项目已重读，按 F7 重新预览");
         }
         index = std::move(*next);
         history.clear();

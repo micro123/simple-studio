@@ -1,0 +1,49 @@
+# S2 项目预览
+
+基于 Studio `ac704b0` 和 libsimple `6cb8796a`，在 Windows x64、MSVC Release、Ninja、软件绘制下验证。本阶段覆盖一个真实注册的项目控件和失败恢复。D5 批量预览与像素比较继续使用原有 `--preview` 命令。
+
+## 从工作台到预览
+
+1. 打开项目，按 F7。默认启动 Studio 同目录的 `simple-studio-preview`。如果命令行通过 `--preview-host` 显式指定项目宿主，则启动该程序。相对程序路径从启动 Studio 的目录解析。浏览和编辑不会启动预览。
+2. 打开哪个页签都预览指定入口。工作台将当前索引中的每份源码按项目相对路径写入唯一临时目录，包含多份未保存草稿。没有调用保存接口。输入法组合未结束、语法错误或导入集合发生变化时暂缓预览。新增或移除依赖后先保存并按 F5 重建索引。
+3. 宿主通过 `UiDocument::load` 和 `freeze_imports` 在快照内固定导入。资源目录仍指向项目根目录。首帧呈现后工作台移除临时源码，并在状态栏给出组件、尺寸、语言和字体。若启动过程中失败，工作台回收子进程和临时目录。工作台自身在启动阶段被强制终止时可能留下系统临时目录。
+4. 继续编辑会显示更新提示。再次按 F7 会先结束旧预览，再从当前编辑状态启动新进程。每次启动重新读取预览配置、初始化模型。窗口关闭、Shift+F7、停止按钮和工作台正常退出均结束该次预览。预览中的交互不会写回源码。
+5. 启动错误、挂载失败、异常退出和 10 秒内未显示首帧会在工作台报告。修复后按 F7 重试。带源码位置的挂载错误显示相对文件名和行列。F5 重读成功或确认放弃草稿时结束旧预览。
+
+## 项目配置
+
+入口同目录的同名 `.preview.json` 为可选文件。例如 `Main.gui` 使用 [Main.preview.json](../examples/preview-project/Main.preview.json)。文件最多 128 KiB。预览设置、资源和模型校验复用 NativeDesigner 的 `parse_preview_settings` 与 `make_preview_context`。
+
+| 字段 | 用法 |
+| --- | --- |
+| `component` | 默认使用入口唯一组件。有多个组件时默认选择 Main |
+| `width`、`height` | 客户区宽高，128 到 4096 的整数 dp，默认 760 × 600 |
+| `font_family`、`font_size` | 默认 sans-serif、16 dp。系统按首选族匹配，字号范围 6 到 72 |
+| `font_file`、`face_index` | 可选的项目根目录相对字体文件和字体集合面索引，索引默认 0。文件优先于系统匹配，按指定族名登记 |
+| `language`、`dark` | 默认 en、浅色。工作台的 `--light` 不覆盖项目主题 |
+| `resources` | 标量资源字典，最多 64 项。框架提供 asset_root 和缺省背景 |
+| `sample` | 有此项时创建独立的 model，支持 name、value、count、expanded、enabled、error 以及带唯一 key 和 title 的 items。省略时不创建模拟模型 |
+
+## 自定义控件
+
+参考 [示例宿主](../examples/preview-project/host.cpp) 和 [入口声明](../preview_host/preview_host.hpp)。在源码联编工程中链接 `studio-preview-host`，由项目自己的 main 调用 `StudioPreview::run(argc, argv, configure)`。通过 configure 注册控件工厂、基类转换、业务模型和资源。使用框架现有的类型注册批次及公开 NativeGui 工厂。示例的 LevelStrip 继承 Slider，重用数值域、指针和键盘逻辑，绘制 24 格刻度。
+
+宿主在自己的进程中完成注册。工作台使用 `SubProcess` 传递结构化参数，用 Runtime 定时器检查消息和退出状态。标准输出由宿主共用代码发送 CONTROL、READY 和 ERROR，项目日志应使用标准错误。首帧成功后，工作台根据宿主新增的控件目录更新静态提示，保留该目录直到重读项目或收到新目录。工作台不加载项目 DLL。独立进程可隔离预览崩溃，仍拥有当前用户权限，必须信任显式指定的程序。
+
+## Windows 复跑与结果
+
+按 README 配置源码联编构建目录。交互测试需要 Windows 桌面、Python 和 pywin32。脚本在构建目录创建临时项目，测试字体仅在复跑时复制到该目录，结束时清理。
+
+```powershell
+cmake --build build-s1 --target simple-studio studio-level-preview studio-source-target studio-project-tests studio-layout-tests
+ctest --test-dir build-s1 --output-on-failure
+python -B tests/project_navigation_win32.py build-s1/simple-studio.exe
+python -B tests/project_preview_win32.py build-s1/simple-studio.exe ../libsimple/tests/fixtures/fonts/LatoLatin-Regular.ttf
+./build-s1/simple-studio.exe --project examples/preview-project --entry Main.gui --preview-host ./build-s1/studio-level-preview.exe --verbose
+```
+
+- Studio CTest 两项通过。S1 工作台导航、双草稿、外部修改冲突和运行时检查器脚本通过。交互测试在可见桌面运行，避免在测试窗口中手动输入。另验证越界入口、越界导入、越界字体和非法宽度均报错且不发送就绪消息。
+- 默认宿主预览普通页面成功。用默认宿主打开电平示例，返回 Meter.gui 第 2 行第 5 列未知控件。临时副本改为 Slider 并刷新后重试成功。独立项目宿主可直接显示 LevelStrip，静态待核对项从 1 降至 0。
+- 删除草稿中自定义类型的末字母，预览正确报告 LevelStri。撤销后可重启。测试另用非法样例触发校验失败，再以项目字体和 560 dp 宽度重新启动。确认首帧后临时源码已移除。结束脚本启动的预览子进程，工作台报告退出码 37，F7 启动新进程。两份草稿仍可独立撤销，磁盘原文逐字节一致。停止按钮、单独关窗和退出工作台都完成回收。
+- UI/UX 验收覆盖 Windows 150% 缩放、深浅主题、1080 × 740 和 920 × 560 dp 工作台。检查提示行、按钮对齐、启用状态、焦点、鼠标命中、长行裁切和关闭确认。修正最小宽度下工具栏末端裁切。520 × 288 dp 预览按样例值 67 显示 16 格，点击后显示 4 格，再按方向键显示 7 格。缩窄到约 389 dp 后标题、控件和提示仍可见。无新增图标或遮罩。
+- 本轮只验证 Windows 源码联编及示例项目。未接入播放器服务或 MusicRange，未验证其他平台、安装包和独立 SDK。

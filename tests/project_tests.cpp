@@ -83,6 +83,10 @@ int main(int argc, char **argv)
     check(!symbols[7].target && !symbols[7].problem.empty(), "ambiguous reference");
     check(symbols[8].target == Position {1, issues->files[1].symbols.back().range}, "conditional reference");
     check(!symbols[9].problem.empty(), "unregistered control");
+    issues->project_controls.insert("ProjectControl");
+    issues->rebuild();
+    check(symbols[9].problem.empty() && !symbols[9].target && issues->problems.size() == 7,
+          "host confirms project control without changing component definitions");
     check(!read(root, "../Outside.gui") && !read(root, root / "Main.gui"), "entry boundary");
     auto unicode = read(root, "Unicode.gui");
     check(unicode && unicode->problems.empty() && unicode->files.size() == 2 && unicode->files[1].name == "部件.gui",

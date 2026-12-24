@@ -3,6 +3,7 @@
 #include <libsimple/native_gui/ui_source.hpp>
 #include <filesystem>
 #include <map>
+#include <set>
 
 namespace StudioProject
 {
@@ -36,6 +37,7 @@ namespace StudioProject
     {
         std::vector<File>     files;
         std::map<str, bool>   controls;
+        std::set<str>         project_controls;
         size_t                components {};
         bool                  imports_changed {};
         void                  rebuild();

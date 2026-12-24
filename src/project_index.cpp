@@ -180,7 +180,14 @@ namespace StudioProject
                     {
                         continue;
                     }
-                    symbol.problem = "未找到静态定义，可能需要项目注册的控件";
+                    if (project_controls.contains(node.type))
+                    {
+                        symbol.title = "项目控件  " + node.type;
+                    }
+                    else
+                    {
+                        symbol.problem = "未找到静态定义，可能需要项目注册的控件";
+                    }
                 }
                 symbols.push_back(std::move(symbol));
             }

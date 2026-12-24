@@ -30,7 +30,7 @@ ctest --test-dir build --output-on-failure
 
 每个文件只有一份草稿。单击页签或文件名切换，保留选区、阅读位置和撤销历史。星号表示未保存。**Ctrl+Z** 和重做按钮操作当前文档，**Ctrl+S** 只保存当前文件。**Ctrl+W** 关闭页签，**Ctrl+Q** 退出。遇到关闭提示，先取消可以回到草稿继续编辑或保存。
 
-工作台仅加载入口能到达的本地 `.gui` 文件，不执行项目代码。未注册的自定义控件会提示核对。语法错误需修复后再保存。修改导入后，保存并按 **F5** 重建依赖。刷新会关闭现有页签并重开入口，有草稿时会停止。遇到外部修改时会保留本地草稿，请先复制需要留下的改动，再放弃冲突草稿并刷新。
+工作台仅加载入口能到达的本地 `.gui` 文件。浏览、编辑本身不启动项目代码。未注册的自定义控件会提示核对。语法错误需修复后再保存。修改导入后，保存并按 **F5** 重建依赖。刷新会关闭现有页签并重开入口，有草稿时会停止。遇到外部修改时会保留本地草稿，请先复制需要留下的改动，再放弃冲突草稿并刷新。
 
 要从运行中的目标查源码，在同一命令中指定应用 ID。目标需已启用调试端点并从同一入口加载页面。
 
@@ -39,6 +39,19 @@ ctest --test-dir build --output-on-failure
 ```
 
 在检查器选择控件，按 **F4** 核对运行时实例、文件和依赖，在项目窗口选中声明。版本不一致时保留运行时记录和草稿。保存后按目标自己的方式重新加载，再在检查器按 **F5** 更新控件树。省略 `--entry` 时仍可按原有 D6 流程核对和修改单个 Width。详见 [S1 工作台验收与复跑](docs/s1-project.md)。
+
+## F7 预览项目草稿
+
+打开项目后按 **F7** 或点击右下角的预览按钮。Studio 会在单独的窗口中预览当前入口，包含尚未保存的入口及依赖编辑。修改后再按 F7 重新预览。**Shift+F7** 或停止按钮关闭预览。启动失败、窗口关闭和重启均保留工作台中的草稿和撤销历史。
+
+普通页面使用随 Studio 构建的 `simple-studio-preview`。含自定义控件的项目可通过 `--preview-host` 指定自己编译的可信程序。以下示例需要 `BUILD_TESTING=ON`，使用 Windows PowerShell，从仓库根目录运行。
+
+```powershell
+cmake --build build-s1 --target simple-studio studio-level-preview
+./build-s1/simple-studio.exe --project examples/preview-project --entry Main.gui --preview-host ./build-s1/studio-level-preview.exe
+```
+
+按 F7 后可以拖动示例的输入电平，或用方向键调节。打开 [示例配置](examples/preview-project/Main.preview.json) 修改 `sample.value`，保存配置并再次按 F7。自定义程序拥有当前用户的权限，只应运行可信程序。配置文件不能指定执行程序。详见 [S2 项目预览与验收](docs/s2-project-preview.md)。
 
 ## 连接第一个应用
 

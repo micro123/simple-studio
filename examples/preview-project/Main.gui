@@ -1,0 +1,14 @@
+import "Meter.gui";
+
+component Main {
+    Panel Dashboard {
+        Flex: 1;
+        Padding: 28;
+        Gap: 14;
+        Background: resource("background");
+        TextBlock { Text: resource("section"); FontSize: 14; Foreground: "#087c73"; }
+        TextBlock Title { Text: model.name; FontSize: 26; }
+        Meter {}
+        TextBlock { Text: resource("hint"); FontSize: 14; Foreground: "#506079"; }
+    }
+}

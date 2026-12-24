@@ -1,0 +1,7 @@
+component Meter {
+    LevelStrip Level {
+        Height: 88;
+        Range: "0,100,1";
+        Value: model.value;
+    }
+}

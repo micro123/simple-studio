@@ -1,0 +1,17 @@
+{
+  "component": "Main",
+  "width": 520,
+  "height": 288,
+  "language": "zh-CN",
+  "font_family": "Microsoft YaHei UI",
+  "font_size": 16,
+  "resources": {
+    "background": "#f6fafb",
+    "section": "INPUT  /  01",
+    "hint": "拖动刻度，或使用方向键调节"
+  },
+  "sample": {
+    "name": "输入电平",
+    "value": 67
+  }
+}
