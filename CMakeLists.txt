@@ -22,7 +22,11 @@ function(studio_executable name)
 endfunction()
 
 find_package(nlohmann_json CONFIG REQUIRED)
-studio_executable(simple-studio src/main.cpp src/preview.cpp)
+studio_executable(simple-studio src/main.cpp src/preview.cpp src/record.cpp)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/replay.py)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/replay.py" STUDIO_REPLAY)
+configure_file(src/replay.hpp.in generated/replay.hpp @ONLY)
+target_include_directories(simple-studio PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(simple-studio PRIVATE nlohmann_json::nlohmann_json)
 set_target_properties(simple-studio PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
 install(TARGETS simple-studio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -46,6 +50,7 @@ if(BUILD_TESTING)
     studio_executable(studio-layout-target tests/layout_target.cpp)
     studio_executable(studio-input-target tests/input_target.cpp)
     studio_executable(studio-frame-target tests/frame_target.cpp)
+    studio_executable(studio-record-target tests/record_target.cpp)
     studio_executable(studio-source-target tests/source_target.cpp)
     target_compile_definitions(studio-layout-target PRIVATE
       STUDIO_FIXTURE_FONT="${STUDIO_LIBSIMPLE_SOURCE_DIR}/tests/fixtures/fonts/LatoLatin-Regular.ttf")
@@ -54,6 +59,15 @@ if(BUILD_TESTING)
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/session.py"
               "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-target>")
+    add_dependencies(studio-record-target libsimple_native_devtools)
+    add_test(NAME studio_record_navigation
+      COMMAND "${CMAKE_COMMAND}" -E env
+              "PYTHONPATH=${STUDIO_LIBSIMPLE_SOURCE_DIR}/tools/automation"
+              "STUDIO_DEVTOOLS=$<TARGET_FILE:libsimple_native_devtools>"
+              xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
+              "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/record_navigation.py"
+              "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-record-target>")
+    set_tests_properties(studio_record_navigation PROPERTIES TIMEOUT 70)
     add_test(NAME studio_source_navigation
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/source_navigation.py"

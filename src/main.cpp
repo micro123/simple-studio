@@ -8,6 +8,7 @@
 #include "widgets.hpp"
 #include "source_panel.hpp"
 #include "preview.hpp"
+#include "record.hpp"
 #include "trace.hpp"
 #include "input.hpp"
 #include "frame.hpp"
@@ -1349,12 +1350,13 @@ int main(int argc, char **argv)
 try
 {
     std::setlocale(LC_CTYPE, "");
-    str               application, root, preview, project, endpoint = "native-gui";
+    str               application, root, preview, project, record, endpoint = "native-gui";
     bool              help {}, verbose {}, light {};
     Subtree           subtree;
     CommandLineParser parser;
     take(parser.add_flag("help", help, 'h', "显示帮助"));
     take(parser.add_flag("light", light, 'l', "使用浅色主题"));
+    take(parser.add_option("record", record, 'r', "TEST.py", "连接单窗口应用，录制语义操作并导出 Python 测试"));
     take(parser.add_option("project", project, 'd', "DIR", "启用指定项目目录内的源码定位与单值修改"));
     take(parser.add_option("preview", preview, 'p', "PLAN.json", "批量预览本地页面并比较尺寸、语言和主题"));
     take(parser.add_option("subtree", root, 's', "WINDOW:SCENE:NODE", "首次连接时只读取指定子树，需指定应用"));
@@ -1370,6 +1372,16 @@ try
     if (!parser.positionals().empty() || (!root.empty() && (application.empty() || !subtree.parse(root))))
     {
         return 2;
+    }
+    if (!record.empty())
+    {
+        if (application.empty() || !root.empty() || !project.empty() || !preview.empty() ||
+            std::filesystem::path(record).extension() != ".py")
+        {
+            std::cerr << "录制需要 -a 应用 ID 和新建的 .py 文件，不能与其他模式组合。\n";
+            return 2;
+        }
+        return run_recorder(application, endpoint, record, light, verbose);
     }
     if (!preview.empty())
     {
