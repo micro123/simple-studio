@@ -5,7 +5,9 @@
 #include <libsimple/native_gui/selection.hpp>
 #include <libsimple/native_gui/tree.hpp>
 #include <libsimple/runtime/app/command_line.hpp>
+#include "layout.hpp"
 #include <algorithm>
+#include <deque>
 #include <clocale>
 #include <iostream>
 
@@ -33,11 +35,26 @@ namespace
         std::shared_ptr<InspectionClient> client;
         std::vector<WindowId>             windows;
         std::optional<InspectionTree>     tree;
+        std::optional<TreeNodeId>         picked;
     };
 
     Result<Sample> read_target(std::shared_ptr<InspectionClient> client, const str &application, const str &endpoint,
-                               WindowId preferred, StopToken stop)
+                               WindowId preferred, StopToken stop, std::optional<StopToken> picking)
     {
+        std::optional<TreeNodeId> picked;
+        if (picking)
+        {
+            auto result = client->pick(preferred, SteadyClock::now() + 30s, *picking);
+            if (!result)
+            {
+                return std::unexpected(result.error());
+            }
+            picked = *result;
+            if (!picked)
+            {
+                return Sample {};
+            }
+        }
         const auto deadline = SteadyClock::now() + 5s;
         if (!client)
         {
@@ -53,7 +70,7 @@ namespace
         {
             return std::unexpected(windows.error());
         }
-        Sample result {std::move(client), std::move(*windows), {}};
+        Sample result {std::move(client), std::move(*windows), {}, picked};
         if (!result.windows.empty())
         {
             const auto id   = std::ranges::find(result.windows, preferred) == result.windows.end()
@@ -79,14 +96,29 @@ namespace
         ConnectionGroup                   links;
         Sample                            current;
         bool                              cancelling {};
-        std::optional<TreeNodeId>         reveal;
-        TextBox                          *application {}, *endpoint {};
-        Button                           *connect {}, *refresh {}, *disconnect {};
-        ComboBox                         *windows {};
-        TreeView                         *tree {};
-        TextBlock *state {}, *status {}, *count {}, *empty {}, *node_type {}, *node_name {}, *node_id {}, *parent_id {},
-            *scene {}, *sequence {};
-        bool verbose {};
+        std::optional<StopSource>         picking;
+        std::vector<NodeId>               history;
+
+        struct Step
+        {
+            TreeNodeId                id;
+            std::optional<TreeNodeId> parent;
+            u64                       index;
+            bool                      expand;
+        };
+
+        std::deque<Step>   reveal;
+        std::optional<u64> pending_rank;
+        TextBox           *application {}, *endpoint {};
+        Button            *connect {}, *refresh {}, *disconnect {}, *pick {}, *up {}, *back {};
+        ComboBox          *windows {};
+        TreeView          *tree {};
+        Container         *details {};
+        TextBlock *state {}, *status {}, *empty {}, *title {}, *hint {}, *summary {}, *parent {}, *source {}, *stamp {},
+            *overlay {};
+        std::array<std::array<TextBlock *, 4>, 3> cells {};
+        std::array<TextBlock *, 7>                declaration {};
+        bool                                      verbose {};
 
         template <class T, class... Args>
         T *add(Container &parent, Layout layout, Args &&...args)
@@ -134,18 +166,123 @@ namespace
 
         TextBlock *property(Container &panel, str name)
         {
-            auto *row = add<Container>(panel, {.height = 29, .gap = 12}, Flow::Row);
+            auto *row = add<Container>(panel, {.height = 25, .gap = 8}, Flow::Grid);
+            take(row->set_grid_rows({GridTrack::star()}));
+            take(row->set_grid_columns({GridTrack::pixels(112), GridTrack::star()}));
             label(*row, std::move(name), colors.secondary_text, 14, 400,
-                  {.width = 80, .vertical_alignment = Alignment::Center});
-            auto *value = label(*row, "—", colors.text, 15, 400, {.flex = 1, .vertical_alignment = Alignment::Center});
+                  {.width = 112, .vertical_alignment = Alignment::Center});
+            auto *value = label(*row, "—", colors.text, 14, 400, {.flex = 1, .vertical_alignment = Alignment::Center});
             value->set_scroll_on_overflow(true);
             return value;
+        }
+
+        void build_details(Container &content)
+        {
+            auto *panel = add<Container>(content, {.padding = 16, .gap = 10}, Flow::Grid);
+            take(panel->set_grid_columns({GridTrack::star()}));
+            take(panel->set_grid_rows({GridTrack::pixels(40), GridTrack::star()}));
+            take(panel->set_style({.background = colors.surface}));
+            auto *tools = add<Container>(*panel, {.gap = 8}, Flow::Grid);
+            take(tools->set_grid_columns({GridTrack::star(), GridTrack::pixels(86), GridTrack::pixels(86)}));
+            title =
+                label(*tools, "布局检查", colors.text, 17, 600, {.flex = 1, .vertical_alignment = Alignment::Center});
+            title->set_scroll_on_overflow(true);
+            up      = button(*tools, "父级", false,
+                             [this]
+                             {
+                            navigate(false);
+                             });
+            back    = button(*tools, "返回", false,
+                             [this]
+                             {
+                              navigate(true);
+                             });
+            hint    = label(*panel, "从左侧选择控件，或使用拾取查看布局。", colors.secondary_text, 15, 400,
+                            {
+                                .margin = {0, 12},
+                                .row    = 1,
+                                .column = 0
+            });
+            details = add<Container>(*panel,
+                                     {
+                                         .padding = {5, 4},
+                                         .gap     = 0,
+                                         .row     = 1,
+                                         .column  = 0
+            },
+                                     Flow::Scroll);
+            details->set_focusable(true);
+            details->set_semantics("布局详情", Role::Group);
+            details->set_auto_hide_scroll_bars(false);
+            details->set_overlay_scroll_bars(false);
+            auto section = [&](str name, str note)
+            {
+                auto *row = add<Container>(*details, {.height = 34, .gap = 6}, Flow::Row);
+                label(*row, std::move(name), colors.accent, 15, 600,
+                      {.flex = 1, .vertical_alignment = Alignment::Center});
+                label(*row, std::move(note), colors.secondary_text, 13, 400, {.vertical_alignment = Alignment::Center});
+            };
+            section("已接纳几何", "客户区  ·  dp");
+            auto *table = add<Container>(*details, {
+                                                       .padding = {8, 4},
+                                                       .gap     = 0
+            });
+            take(table->set_style({.background = colors.canvas}));
+            const char *rows[]    = {"", "边界", "裁剪框", "交集"};
+            const char *columns[] = {"X", "Y", "宽", "高"};
+            for (int i = 0; i < 4; ++i)
+            {
+                auto *row = add<Container>(*table, {.height = 24, .gap = 4}, Flow::Grid);
+                take(row->set_grid_rows({GridTrack::star()}));
+                take(row->set_grid_columns({GridTrack::pixels(72), GridTrack::star(), GridTrack::star(),
+                                            GridTrack::star(), GridTrack::star()}));
+                label(*row, rows[i], colors.secondary_text, 14, 400,
+                      {.width = 72, .vertical_alignment = Alignment::Center});
+                for (int j = 0; j < 4; ++j)
+                {
+                    auto *cell = label(*row, i ? "—" : columns[j],
+                                       i == 0   ? colors.secondary_text
+                                       : i == 3 ? colors.accent
+                                                : colors.text,
+                                       14, 400, {.flex = 1, .vertical_alignment = Alignment::Center});
+                    if (i)
+                    {
+                        cells[i - 1][j] = cell;
+                        cell->set_scroll_on_overflow(true);
+                    }
+                }
+            }
+            summary = label(*details, "", colors.info_text, 14, 500,
+                            {
+                                .padding = {8, 6}
+            });
+            summary->set_wrap(true);
+            take(summary->set_style({.foreground  = colors.info_text,
+                                     .background  = colors.info_surface,
+                                     .font_size   = 14,
+                                     .font_weight = 500}));
+            section("当前声明", "尺寸与边距  ·  dp");
+            const char *names[] = {"宽 × 高",     "最小 / 最大", "内距  左上右下", "外距  左上右下",
+                                   "间隔 / 权重", "水平 / 垂直", "Grid  从 0 起"};
+            for (size_t i = 0; i < declaration.size(); ++i)
+            {
+                declaration[i] = property(*details, names[i]);
+            }
+            section("父级与来源", "Alt+P 父级  ·  Alt+B 返回");
+            parent  = property(*details, "父节点");
+            overlay = property(*details, "浮层根");
+            source  = property(*details, "声明位置");
+            stamp   = property(*details, "采样信息");
         }
 
         void feedback(str message)
         {
             take(status->set_text(std::move(message)));
-            const auto phase = task ? (cancelling ? "正在取消" : "读取中") : current.client ? "已连接" : "未连接";
+            const auto phase = task             ? (cancelling ? "正在取消"
+                                                   : picking  ? "拾取中"
+                                                              : "读取中")
+                               : current.client ? "已连接"
+                                                : "未连接";
             take(state->set_text(phase));
             if (verbose)
             {
@@ -155,36 +292,190 @@ namespace
             take(application->set_enabled(editable));
             take(endpoint->set_enabled(editable));
             take(connect->set_enabled(editable));
+            take(pick->set_enabled(!task && current.tree.has_value()));
             take(refresh->set_enabled(!task && current.client));
             take(disconnect->set_enabled(!cancelling && (task || current.client)));
             take(disconnect->set_text(task ? "取消" : "断开"));
             take(windows->set_enabled(!task && !current.windows.empty()));
         }
 
-        void select(const InspectionNode *node)
+        const InspectionNode *selected() const
         {
-            take(node_type->set_text(node ? (node->type.empty() ? "Control" : node->type) : "—"));
-            take(node_name->set_text(node ? (node->name.empty() ? "未命名" : node->name) : "—"));
-            take(node_id->set_text(node ? std::to_string(node->id) : "—"));
-            take(parent_id->set_text(node ? (node->parent ? std::to_string(node->parent) : "根节点") : "—"));
-            if (verbose && node)
+            auto id = tree->selected_node();
+            return current.tree && id && current.tree->scene == id->high ? StudioLayout::find(*current.tree, id->low)
+                                                                         : nullptr;
+        }
+
+        void describe(const InspectionNode *node)
+        {
+            take(title->set_text(node ? StudioLayout::identity(*node) : "布局检查"));
+            take(hint->set_visibility(node ? Visibility::Collapsed : Visibility::Visible));
+            take(details->set_visibility(node ? Visibility::Visible : Visibility::Collapsed));
+            take(up->set_enabled(node && node->parent && StudioLayout::find(*current.tree, node->parent)));
+            take(back->set_enabled(!history.empty()));
+            if (!node)
             {
-                std::cout << "node=" << node->id << " parent=" << node->parent << std::endl;
+                return;
+            }
+            const auto &sample = *current.tree;
+            const auto  geo    = StudioLayout::geometry(*node);
+            take(summary->set_text(geo.summary));
+            auto rectangle = [&](int row, Rect r)
+            {
+                int col = 0;
+                for (auto v : {r.x, r.y, r.width, r.height})
+                {
+                    take(cells[row][col++]->set_text(node->has_layout ? std::format("{}", v) : "—"));
+                }
+            };
+            rectangle(0, node->bounds);
+            rectangle(1, node->clip);
+            rectangle(2, geo.intersection.value_or(Rect {}));
+            auto values = StudioLayout::declaration(node->layout);
+            for (size_t i = 0; i < values.size(); ++i)
+            {
+                take(declaration[i]->set_text(std::move(values[i])));
+            }
+            take(parent->set_text(StudioLayout::parent_label(sample, *node)));
+            take(overlay->set_text(!node->overlay ? "未知" : *node->overlay ? "是" : "否"));
+            const auto &where  = node->source;
+            str         origin = where.file.empty() ? "未知" : where.file;
+            if (!where.file.empty() && where.line)
+            {
+                origin += std::format(":{}:{}", where.line, where.column);
+            }
+            take(source->set_text(std::move(origin)));
+            take(stamp->set_text(
+                std::format("场景 {}    快照 {}    提交帧 {}", sample.scene, sample.sequence, sample.submitted)));
+            if (verbose)
+            {
+                std::cout << "node=" << node->id << " parent=" << node->parent << " sample=" << sample.sequence
+                          << " back=" << history.size() << " " << geo.summary << std::endl;
+            }
+        }
+
+        // TreeView materializes children asynchronously, including rows outside the viewport.
+        void locate(const InspectionNode *node)
+        {
+            reveal.clear();
+            pending_rank.reset();
+            take(tree->set_selected_node(node ? std::optional(TreeNodeId {current.tree->scene, node->id})
+                                              : std::nullopt));
+            describe(node);
+            if (!node)
+            {
+                return;
+            }
+            details->set_scroll({});
+            const auto &sample = *current.tree;
+            const auto &nodes  = sample.nodes;
+            bool        expand = !node->parent && std::ranges::any_of(nodes,
+                                                                      [&](const auto &n)
+                                                                      {
+                                                                   return n.parent == node->id;
+                                                                      });
+            while (node)
+            {
+                // Inspection nodes are in depth-first order. Ancestors precede the current row.
+                const auto ancestor = std::find_if(nodes.data(), node,
+                                                   [&](const auto &row)
+                                                   {
+                                                       return row.id == node->parent;
+                                                   });
+                Step       step {
+                    .id     = {sample.scene, node->id},
+                    .expand = expand
+                };
+                if (ancestor != node)
+                {
+                    step.parent = TreeNodeId {sample.scene, ancestor->id};
+                }
+                step.index = std::count_if(nodes.data(), node,
+                                           [&](const auto &row)
+                                           {
+                                               return row.parent == node->parent;
+                                           });
+                reveal.push_front(step);
+                node   = ancestor == node ? nullptr : ancestor;
+                expand = true;
+            }
+        }
+
+        void reveal_selection()
+        {
+            while (!reveal.empty())
+            {
+                const auto &step = reveal.front();
+                Status      result;
+                if (auto rank = tree->node_rank(step.id))
+                {
+                    if (step.expand)
+                    {
+                        result = tree->expand(step.id);
+                    }
+                    if (result && reveal.size() == 1)
+                    {
+                        result = tree->scroll_to(*rank > 2 ? *rank - 2 : 0);
+                    }
+                    reveal.pop_front();
+                    pending_rank.reset();
+                }
+                else
+                {
+                    auto child = tree->child_rank(step.parent, step.index);
+                    if (child && child != pending_rank)
+                    {
+                        pending_rank = child;
+                        result       = tree->scroll_to(*child);
+                    }
+                    if (result)
+                    {
+                        break;
+                    }
+                }
+                if (!result)
+                {
+                    reveal.clear();
+                    feedback("无法在树中定位，请刷新后重试。");
+                }
+            }
+        }
+
+        void navigate(bool returning)
+        {
+            auto *node = selected();
+            if (!node || (returning && history.empty()))
+            {
+                return;
+            }
+            auto *next = StudioLayout::find(*current.tree, returning ? history.back() : node->parent);
+            if (!next)
+            {
+                return;
+            }
+            if (returning)
+            {
+                history.pop_back();
+            }
+            else
+            {
+                history.push_back(node->id);
+            }
+            locate(next);
+            if (!(returning ? back : up)->enabled())
+            {
+                app.window().focus(tree->id());
             }
         }
 
         void clear()
         {
-            reveal.reset();
+            history.clear();
+            locate(nullptr);
             take(tree->set_source({}));
-            take(tree->set_selected_node({}));
             current = {};
             take(windows->set_selection({}));
             take(windows->set_options({}));
-            select(nullptr);
-            take(count->set_text(""));
-            take(scene->set_text("—"));
-            take(sequence->set_text("—"));
             take(empty->set_visibility(Visibility::Visible));
             take(empty->set_text("连接目标应用后，在这里浏览控件层次。"));
         }
@@ -196,6 +487,18 @@ namespace
             completion.disconnect();
             const bool cancelled =
                 std::exchange(cancelling, false) || (!result && result.error().kind == ErrorKind::Cancelled);
+            const bool was_picking = picking.has_value();
+            picking.reset();
+            if (was_picking && !result && result.error().kind == ErrorKind::PermissionDenied)
+            {
+                feedback("目标未授权拾取，请从控件树选择。");
+                return;
+            }
+            if (was_picking && result && (!result->picked || cancelled))
+            {
+                feedback("已取消拾取，保留原快照。");
+                return;
+            }
             if (cancelled || !result)
             {
                 const bool connected = bool(current.client);
@@ -204,11 +507,29 @@ namespace
                 {
                     std::cerr << result.error().describe() << '\n';
                 }
+                if (!cancelled && result.error().kind == ErrorKind::ResourceExhausted)
+                {
+                    feedback("请求超出端点资源上限，已断开连接。");
+                    return;
+                }
+                if (!cancelled && was_picking && result.error().kind == ErrorKind::TimedOut)
+                {
+                    feedback("拾取超时，已断开连接。");
+                    return;
+                }
                 feedback(cancelled   ? "已取消，可以重新连接。"
                          : connected ? "读取失败，连接已断开。请确认目标仍在运行后重新连接。"
                                      : "连接失败。请检查应用 ID、端点名称和目标应用的调试设置。");
                 return;
             }
+            const bool initial     = !current.client;
+            const bool same_window = current.client == result->client && current.tree && result->tree &&
+                                     current.tree->window == result->tree->window;
+            const bool same_scene  = same_window && current.tree->scene == result->tree->scene;
+            const auto previous    = tree->selected_node();
+            const auto wanted      = was_picking ? result->picked : same_scene ? previous : std::nullopt;
+            history.clear();
+            locate(nullptr);
             current = std::move(*result);
             LookupSpec choices;
             for (auto window : current.windows)
@@ -218,17 +539,13 @@ namespace
             }
             take(windows->set_selection({}));
             take(windows->set_options(std::move(choices)));
-            select(nullptr);
-            reveal.reset();
+
             if (!current.tree)
             {
                 take(tree->set_source({}));
                 take(empty->set_text("没有可检查的窗口。"));
                 take(empty->set_visibility(Visibility::Visible));
-                take(scene->set_text("—"));
-                take(sequence->set_text("—"));
-                take(count->set_text(""));
-                feedback("目标没有活动窗口，稍后可刷新。");
+                feedback(was_picking ? "拾取目标所在窗口已关闭，当前没有活动窗口。" : "目标没有活动窗口，稍后可刷新。");
                 return;
             }
             const auto &sample = *current.tree;
@@ -236,33 +553,53 @@ namespace
                 {std::to_string(u64(sample.window)), u64(sample.window)}
             }));
             take(tree->set_source(sample.source));
-            take(tree->set_selected_node({}));
             take(empty->set_visibility(sample.nodes.empty() ? Visibility::Visible : Visibility::Collapsed));
-            take(empty->set_text("当前窗口没有控件。"));
-            take(count->set_text(std::to_string(sample.nodes.size()) + " 个节点"));
-            take(scene->set_text(std::to_string(sample.scene)));
-            take(sequence->set_text(std::to_string(sample.sequence)));
-            if (!sample.nodes.empty())
+            take(empty->set_text(sample.truncated ? "样本已截断，未返回控件。" : "当前窗口没有控件。"));
+            const InspectionNode *node = nullptr;
+            if (wanted && wanted->high == sample.scene && (!was_picking || same_window))
             {
-                const auto      &root = sample.nodes.front();
-                const TreeNodeId id {sample.scene, root.id};
-                take(tree->set_selected_node(id));
-                select(&root);
+                node = StudioLayout::find(sample, wanted->low);
+            }
+            else if (initial && !sample.nodes.empty())
+            {
+                node = &sample.nodes.front();
+            }
+            if (node)
+            {
+                locate(node);
+            }
+            else if (!sample.nodes.empty())
+            {
+                const auto &root = sample.nodes.front();
                 if (std::ranges::any_of(sample.nodes,
                                         [&](const auto &row)
                                         {
                                             return row.parent == root.id;
                                         }))
                 {
-                    reveal = id;
+                    reveal.push_back({
+                        {sample.scene, root.id},
+                        {},
+                        0,
+                        true
+                    });
                 }
+            }
+            str notice;
+            if (was_picking && !node)
+            {
+                notice = "拾取目标不在当前样本中，请从树中选择。";
+            }
+            else if (!node && previous && same_window)
+            {
+                notice = "原选择已失效，请重新选择。";
             }
             feedback("已读取 " + std::to_string(current.windows.size()) + " 个窗口，当前窗口 " +
                      std::to_string(sample.nodes.size()) + " 个节点" +
-                     (sample.truncated ? "。已达到采样上限，仅显示部分控件。" : "。"));
+                     (sample.truncated ? "。已达到采样上限，仅显示部分控件。" : "。") + notice);
         }
 
-        void load(WindowId window = {})
+        void load(WindowId window = {}, bool start_pick = false)
         {
             if (task)
             {
@@ -277,14 +614,20 @@ namespace
             {
                 window = current.tree->window;
             }
+            std::optional<StopToken> token;
+            if (start_pick)
+            {
+                token = picking.emplace().get_token();
+            }
             auto work = scope->submit(
                 [client = current.client, id = str(application->buffer().text()), name = str(endpoint->buffer().text()),
-                 window](TaskContext &ctx)
+                 window, token](TaskContext &ctx)
                 {
-                    return read_target(client, id, name, window, ctx.stop.stop_token());
+                    return read_target(client, id, name, window, ctx.stop.stop_token(), token);
                 });
             if (!work)
             {
+                picking.reset();
                 feedback("无法启动读取任务，请重试。");
                 return;
             }
@@ -298,6 +641,11 @@ namespace
                                                       .reject = [](Error) {}});
             if (!callback)
             {
+                if (picking)
+                {
+                    picking->request_stop();
+                }
+                picking.reset();
                 task->request_cancel();
                 task.reset();
                 clear();
@@ -305,7 +653,7 @@ namespace
                 return;
             }
             completion = std::move(*callback);
-            feedback("正在读取目标窗口和控件树…");
+            feedback(start_pick ? "请在目标窗口点击控件，按 Esc 或点击取消退出拾取。" : "正在读取目标窗口和控件树…");
         }
 
     public:
@@ -316,7 +664,10 @@ namespace
             take(app.window().set_theme(
                 {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
             take(app.window().set_background(colors.canvas));
-            auto root = std::make_unique<Container>();
+            auto root = std::make_unique<Container>(Flow::Grid);
+            take(root->set_grid_columns({GridTrack::star()}));
+            take(root->set_grid_rows(
+                {GridTrack::automatic(), GridTrack::automatic(), GridTrack::star(), GridTrack::pixels(20)}));
             take(root->set_layout({
                 .padding = {22, 18},
                 .gap     = 16
@@ -330,6 +681,11 @@ namespace
             auto *bar     = add<Container>(*root, {.gap = 10}, Flow::Row);
             application   = field(*bar, "应用 ID", std::move(id), 2);
             endpoint      = field(*bar, "端点名称", std::move(name), 1);
+            pick          = button(*bar, "拾取", false,
+                                   [this]
+                                   {
+                              load({}, true);
+                                   });
             connect       = button(*bar, "连接", true,
                                    [this]
                                    {
@@ -341,7 +697,14 @@ namespace
                                     if (task)
                                     {
                                         cancelling = true;
-                                        task->request_cancel();
+                                        if (picking)
+                                        {
+                                            picking->request_stop();
+                                        }
+                                        else
+                                        {
+                                            task->request_cancel();
+                                        }
                                         feedback("正在取消请求…");
                                     }
                                     else
@@ -350,13 +713,14 @@ namespace
                                         feedback("已断开连接。");
                                     }
                                    });
-            auto *content = add<Container>(*root, {.gap = 14, .flex = 1}, Flow::Row);
-            auto *left    = add<Container>(*content, {.padding = 16, .gap = 12, .flex = 1});
+            auto *content = add<Container>(*root, {.gap = 14}, Flow::Grid);
+            take(content->set_grid_columns({GridTrack::star(), GridTrack::pixels(470)}));
+            take(content->set_grid_rows({GridTrack::star()}));
+            auto *left = add<Container>(*content, {.padding = 16, .gap = 12, .flex = 1});
             take(left->set_style({.background = colors.surface}));
             auto *tools = add<Container>(*left, {.height = 40, .gap = 10}, Flow::Row);
             label(*tools, "控件树", colors.text, 18, 600, {.flex = 1, .vertical_alignment = Alignment::Center});
-            count   = label(*tools, "", colors.secondary_text, 14, 400, {.vertical_alignment = Alignment::Center});
-            windows = add<ComboBox>(*tools, {.width = 144, .height = 40, .padding = 8});
+            windows = add<ComboBox>(*tools, {.width = 116, .height = 40, .padding = 8});
             windows->set_semantics("目标窗口", Role::List);
             take(windows->set_style({.background = colors.canvas, .border = colors.border, .border_width = 1}));
             take(links.add(windows->selection_changed.connect(
@@ -389,39 +753,19 @@ namespace
                     {
                         return;
                     }
-                    const auto &nodes = current.tree->nodes;
-                    const auto  row   = std::ranges::find(nodes, id.low, &InspectionNode::id);
-                    select(row == nodes.end() ? nullptr : &*row);
+                    history.clear();
+                    reveal.clear();
+                    details->set_scroll({});
+                    describe(StudioLayout::find(*current.tree, id.low));
                 })));
             take(links.add(app.updating.connect(
                 [this]
                 {
-                    if (reveal && tree->node_rank(*reveal))
-                    {
-                        (void)tree->expand(*reveal);
-                        reveal.reset();
-                    }
+                    reveal_selection();
                 })));
-            auto *right = add<Container>(*content, {.width = 300, .padding = 18, .gap = 4});
-            take(right->set_style({.background = colors.surface}));
-            label(*right, "节点信息", colors.text, 18, 600,
-                  {
-                      .height = 34,
-                      .margin = {0, 0, 0, 8}
-            });
-            node_type  = property(*right, "控件类型");
-            node_name  = property(*right, "声明名称");
-            node_id    = property(*right, "节点 ID");
-            parent_id  = property(*right, "父节点");
-            auto *line = add<Container>(*right, {
-                                                    .height = 1,
-                                                    .margin = {0, 9}
-            });
-            take(line->set_style({.background = colors.border}));
-            label(*right, "采样信息", colors.text, 17, 600, {.height = 34});
-            scene    = property(*right, "场景 ID");
-            sequence = property(*right, "快照序号");
-            status   = label(*root, "", colors.secondary_text, 14);
+            build_details(*content);
+            status = label(*root, "", colors.secondary_text, 14);
+            status->set_scroll_on_overflow(true);
             app.window().set_root(std::move(root));
             take(links.add(app.window().register_shortcut(take(KeyGesture::parse("Ctrl+Q")),
                                                           [this]
@@ -436,6 +780,37 @@ namespace
                                                                   load();
                                                               }
                                                           })));
+            auto shortcut = [&](str key, auto action)
+            {
+                take(links.add(app.window().register_shortcut(take(KeyGesture::parse(key)), std::move(action))));
+            };
+            shortcut("F6",
+                     [this]
+                     {
+                         if (tree->focused() && selected())
+                         {
+                             app.window().focus(details->id());
+                         }
+                         else
+                         {
+                             app.window().focus(tree->id());
+                         }
+                         if (verbose)
+                         {
+                             std::cout << "focus=" << (details->focused() ? "layout" : "tree") << std::endl;
+                         }
+                     });
+            shortcut("Alt+B",
+                     [this]
+                     {
+                         navigate(true);
+                     });
+            shortcut("Alt+P",
+                     [this]
+                     {
+                         navigate(false);
+                     });
+            describe(nullptr);
             feedback("输入已启用调试端点的应用 ID，然后连接。");
             if (!application->buffer().text().empty())
             {
@@ -447,6 +822,10 @@ namespace
         {
             links.disconnect_all();
             completion.disconnect();
+            if (picking)
+            {
+                picking->request_stop();
+            }
             scope->request_stop();
         }
     };
@@ -476,7 +855,7 @@ try
     ApplicationOptions options;
     options.window.title                    = "Simple Studio";
     options.window.width                    = 1060;
-    options.window.height                   = 670;
+    options.window.height                   = 810;
     options.window.size_constraints.minimum = {850, 550};
     options.rendering                       = take(software_backend());
     auto app                                = take(Application::create(std::move(options)));

@@ -36,6 +36,8 @@ foreach(part native_gui runtime platform ipc image visualization reflection
 endforeach()
 
 if(BUILD_TESTING)
+  studio_executable(studio-layout-tests tests/layout_tests.cpp)
+  add_test(NAME studio_layout_values COMMAND studio-layout-tests)
   studio_executable(studio-target tests/target.cpp)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LIBSIMPLE_PLATFORM_X11 AND NOT CMAKE_CROSSCOMPILING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -47,11 +49,15 @@ if(BUILD_TESTING)
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/session.py"
               "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-target>")
+    add_test(NAME studio_layout_navigation
+      COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
+              "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/layout_navigation.py"
+              "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-layout-target>")
     add_test(NAME studio_layout_baseline
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/layout_baseline.py"
               "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-layout-target>"
               "$<TARGET_FILE:libsimple_native_devtools>" "${CMAKE_CURRENT_BINARY_DIR}/layout-baseline")
-    set_tests_properties(studio_session studio_layout_baseline PROPERTIES TIMEOUT 50)
+    set_tests_properties(studio_session studio_layout_baseline studio_layout_navigation PROPERTIES TIMEOUT 50)
   endif()
 endif()

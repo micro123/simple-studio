@@ -1,10 +1,10 @@
 # Simple Studio
 
-用于检查 NativeGui 应用的独立桌面工具。R0 可以连接本机已发布的自动化端点，选择窗口、展开控件树，查看节点名称、类型、编号、父节点及采样信息。框架已提供只读布局数据，Studio 的布局详情界面将在 L2 实现。
+用于检查 NativeGui 应用的独立桌面工具。连接目标后，从控件树选择节点或在获准的窗口中拾取控件，检查尺寸声明、已接纳几何、裁剪差值和声明位置，再沿父级排查。
 
 ## 从源码构建
 
-开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及对应实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
+开发期间使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient::pick` 实现。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
 
 以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang 和框架的 NativeGui 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
 
@@ -36,16 +36,22 @@ Studio 按需采样。目标退出后，下次读取时会清空旧树并报告�
 Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分别运行以下命令，目标进程会把诊断样本写到标准输出。
 
 ```sh
-./build/studio-layout-target > build/layout.jsonl
+./build/studio-layout-target --pick > build/layout.jsonl
 ./build/simple-studio -a studio.layout
 ```
 
-把目标窗口缩到 480 dp 宽，观察 A3 按钮右侧，再在目标窗口按 **F6** 横向滚动。对比 A4 的长文字。Studio 目前只显示树与节点身份，几何和声明的逐项对照见 [L1 数据联调](docs/l1-validation.md)。
+1. 把目标窗口缩到 480 dp 宽。在 Studio 点击 **拾取**，再点击目标中的 A3。也可以在左侧展开 A3View，选择 A3。右侧可见按钮宽 144 dp，交集宽 112 dp，右侧超出 32 dp。
+2. 点击 **父级**（Alt+P）查看 A3View 的裁剪范围，点击 **返回**（Alt+B）回到 A3。两次操作使用同一快照。Studio 中用 **F6** 在树与详情之间切换焦点，详情可用方向键、Page Up／Down、Home 和 End 滚动。
+3. 在目标窗口按 **F6** 滚动 A3，再回 Studio 按 **F5**。仍选中原按钮，交集宽变为 144 dp。当前声明和最近接纳的几何可能来自不同时刻，请分开看快照序号与提交帧号。
+4. 选择 A4。边界完整时仍可能显示不下长文字。几何交集不能证明文字完整、无遮挡或可以点击。
+
+`--pick` 仅为样例显式开启 `allow_inspection_control`。在目标按 Esc 或在 Studio 点击取消，可退出拾取并保留原快照。未授权时可以从树选择。每次刷新会清空父级返回路径，换窗、断连或节点失效后清空原选择。在目标窗口按 **F7** 可重建同名 A3 以复查失效提示。
 
 ## 开发记录
 
 - [R0 联调记录与复现步骤](docs/r0-validation.md)
 - [L0 布局样例与载荷基线](docs/l0-baseline.md)
 - [L1 只读布局数据联调](docs/l1-validation.md)
+- [L2 布局视图与交互联调](docs/l2-validation.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)
