@@ -1,0 +1,1 @@
+component Caption { TextBlock { Text: "标题"; } }

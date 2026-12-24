@@ -1,0 +1,13 @@
+import "Good.gui";
+import "Missing.gui";
+import "Bad.gui";
+import "Other.gui";
+import "../Outside.gui";
+import "Good.gui";
+component Main {
+    Panel {
+        Shared {}
+        if true { Unique {} }
+        ProjectControl {}
+    }
+}

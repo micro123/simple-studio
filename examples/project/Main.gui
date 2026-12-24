@@ -1,0 +1,12 @@
+import "Parts.gui";
+
+component Main {
+    Panel {
+        Heading {
+            caption: "Project overview";
+        }
+        Heading {
+            caption: "Recent changes";
+        }
+    }
+}

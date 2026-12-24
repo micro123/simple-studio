@@ -16,6 +16,30 @@ ctest --test-dir build --output-on-failure
 
 若框架检出在其他位置，在配置命令中加上 `-DSTUDIO_LIBSIMPLE_SOURCE_DIR=/path/to/libsimple`。仅构建应用时可加 `-DBUILD_TESTING=OFF`，此时不会生成示例目标。
 
+在 Windows 上使用 MSVC 时，如果依赖的 DLL 分布在不同目录，可在配置时传入 `"-DSTUDIO_RUNTIME_DIRS=<目录一>;<目录二>"`。构建使用框架的运行时部署函数查找依赖。工作台需要框架的 `UiSourceSnapshot::imports`、`UiSourceNode::type_range`、`TextArea::set_retain_selection_on_blur` 和 `UiSourceBuffer::discard_changes`，请一起重建框架和 Studio。
+
+## 项目与多文档编辑
+
+从相对于项目目录的一个页面开始，无需启动目标进程。
+
+```sh
+./build/simple-studio --project examples/project --entry Main.gui
+```
+
+选择第 8 行的第二个 Heading 引用，按 **F12** 或点击 **转到定义**。右侧会打开 Parts.gui 并选中组件名。按 **Alt+B** 返回刚才的引用。也可在源码中点选类型名或导入路径后按 F12。**F6** 在文件、声明和源码间切换，**F8** 跨文件循环查看待核对项，**F5** 从磁盘重读入口并清空跳转历史。入口重读失败时保留上次快照。
+
+每个文件只有一份草稿。单击页签或文件名切换，保留选区、阅读位置和撤销历史。星号表示未保存。**Ctrl+Z** 和重做按钮操作当前文档，**Ctrl+S** 只保存当前文件。**Ctrl+W** 关闭页签，**Ctrl+Q** 退出。遇到关闭提示，先取消可以回到草稿继续编辑或保存。
+
+工作台仅加载入口能到达的本地 `.gui` 文件，不执行项目代码。未注册的自定义控件会提示核对。语法错误需修复后再保存。修改导入后，保存并按 **F5** 重建依赖。刷新会关闭现有页签并重开入口，有草稿时会停止。遇到外部修改时会保留本地草稿，请先复制需要留下的改动，再放弃冲突草稿并刷新。
+
+要从运行中的目标查源码，在同一命令中指定应用 ID。目标需已启用调试端点并从同一入口加载页面。
+
+```sh
+./build/simple-studio --project "$PROJECT_DIR" --entry Main.gui --application "$APP_ID"
+```
+
+在检查器选择控件，按 **F4** 核对运行时实例、文件和依赖，在项目窗口选中声明。版本不一致时保留运行时记录和草稿。保存后按目标自己的方式重新加载，再在检查器按 **F5** 更新控件树。省略 `--entry` 时仍可按原有 D6 流程核对和修改单个 Width。详见 [S1 工作台验收与复跑](docs/s1-project.md)。
+
 ## 连接第一个应用
 
 在同一用户的桌面会话中打开两个终端，分别执行以下两条命令。等目标输出 `ready` 后启动 Studio。

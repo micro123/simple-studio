@@ -1,0 +1,91 @@
+#include "../src/project.hpp"
+#include <libsimple/native_gui/ui_document.hpp>
+#include <iostream>
+
+using namespace StudioProject;
+namespace fs = std::filesystem;
+
+int main(int argc, char **argv)
+{
+    if (argc != 3 || !register_ui_controls())
+    {
+        return 1;
+    }
+    int  failures = 0;
+    auto check    = [&](bool ok, const char *message)
+    {
+        if (!ok)
+        {
+            std::cerr << message << '\n';
+            ++failures;
+        }
+    };
+    auto good = read(fs::canonical(argv[1]), "Main.gui");
+    if (!good || good->files.size() != 2 || good->files[0].symbols.size() != 4)
+    {
+        std::cerr << (good ? "unexpected example outline" : good.error().describe()) << '\n';
+        return 1;
+    }
+    const auto &main = good->files[0].symbols;
+    check(good->components == 2 && good->problems.empty(), "valid import");
+    check(main[0].target == Position {1, {}}, "import opens dependency");
+    check(main[2].target && main[2].target == main[3].target && main[2].range != main[3].range, "distinct uses");
+    check(main[2].target ==
+              Position {
+                  1,
+                  {10, 17}
+    },
+          "exact definition range");
+
+    auto &page = *good->files[0].session.document();
+    auto &part = *good->files[1].session.document();
+    check(part.replace_view(part.revision(), {0, 0}, "", "// draft\n").has_value(), "component draft");
+    good->rebuild();
+    check(main[3].target ==
+              Position {
+                  1,
+                  {19, 26}
+    },
+          "definition follows unsaved edit");
+    check(page.replace_view(page.revision(), {0, 0}, "", "// page\n").has_value(), "entry draft");
+    check(page.dirty() && part.dirty() && page.undo() && !page.dirty() && part.dirty(), "independent undo");
+    check(part.undo() && page.redo() && !part.dirty() && page.dirty(), "independent redo");
+    page.discard_changes();
+    check(page.replace_view(page.revision(), {0, 0}, "", "import \"More.gui\";\n").has_value(), "new import");
+    good->rebuild();
+    check(good->imports_changed && !main.back().target && !main.front().problem.empty(), "no stale targets");
+    page.discard_changes();
+    check(part.replace_view(part.revision(), {0, 0}, "", "{").has_value(), "incomplete draft");
+    good->rebuild();
+    check(!main.back().target && part.error() && good->files[1].symbols.empty(), "drop broken declarations");
+    part.discard_changes();
+    good->rebuild();
+    check(good->problems.empty() && main[3].target ==
+                                        Position {
+                                            1,
+                                            {10, 17}
+    },
+          "restored declarations");
+
+    auto root   = fs::canonical(argv[2]);
+    auto issues = read(root, "Main.gui");
+    if (!issues || issues->files.size() != 3 || issues->files[0].symbols.size() != 10)
+    {
+        std::cerr << (issues ? "unexpected partial outline" : issues.error().describe()) << '\n';
+        return 1;
+    }
+    const auto &symbols = issues->files[0].symbols;
+    check(issues->problems.size() == 8 && issues->problems.front() == Position {0, symbols[1].range},
+          "missing, invalid, outside, cycle, duplicate definitions and use, unknown");
+    check(symbols[0].target == symbols[5].target && symbols[0].target.has_value(), "reuse imported file");
+    check(!symbols[1].problem.empty() && !symbols[2].problem.empty() && !symbols[4].target, "bad imports");
+    check(!issues->files[1].symbols[0].problem.empty(), "cycle location");
+    check(!symbols[7].target && !symbols[7].problem.empty(), "ambiguous reference");
+    check(symbols[8].target == Position {1, issues->files[1].symbols.back().range}, "conditional reference");
+    check(!symbols[9].problem.empty(), "unregistered control");
+    check(!read(root, "../Outside.gui") && !read(root, root / "Main.gui"), "entry boundary");
+    auto unicode = read(root, "Unicode.gui");
+    check(unicode && unicode->problems.empty() && unicode->files.size() == 2 && unicode->files[1].name == "部件.gui",
+          "escaped UTF-8 import");
+    return failures != 0;
+}

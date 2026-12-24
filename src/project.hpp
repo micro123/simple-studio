@@ -1,0 +1,46 @@
+#pragma once
+#include <libsimple/native_gui/source_file.hpp>
+#include <libsimple/native_gui/ui_source.hpp>
+#include <filesystem>
+#include <map>
+
+namespace StudioProject
+{
+    using namespace Simple;
+    using namespace Simple::NativeGui;
+
+    struct Position
+    {
+        size_t        file {};
+        UiSourceRange range;
+        bool          operator==(const Position &) const = default;
+    };
+
+    struct Symbol
+    {
+        str                     title;
+        UiSourceRange           range;
+        std::optional<Position> target;
+        str                     problem;
+    };
+
+    struct File
+    {
+        str                        name;
+        NativeDesigner::SourceFile session;
+        std::map<str, Symbol>      imports;
+        std::vector<Symbol>        symbols;
+    };
+
+    struct Index
+    {
+        std::vector<File>     files;
+        std::map<str, bool>   controls;
+        size_t                components {};
+        bool                  imports_changed {};
+        void                  rebuild();
+        std::vector<Position> problems;
+    };
+
+    Result<Index> read(const std::filesystem::path &root, const std::filesystem::path &entry);
+} // namespace StudioProject

@@ -1,0 +1,3 @@
+import "Main.gui";
+component Shared { Panel {} }
+component Unique { Panel {} }

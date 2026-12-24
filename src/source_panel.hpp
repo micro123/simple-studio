@@ -17,7 +17,7 @@ namespace StudioSource
         TextBlock               *origin {}, *change {};
         ConnectionGroup          links;
         std::function<void(str)> report;
-        bool                     busy {};
+        bool                     busy {}, navigation {};
 
         void note(str message)
         {
@@ -46,8 +46,8 @@ namespace StudioSource
 
     public:
         Panel(Container &parent, Window &host, fs::path root, const FluentPalette &colors,
-              std::function<void(bool)> request, std::function<void(str)> notify)
-            : window(host), project(std::move(root)), report(std::move(notify))
+              std::function<void(bool)> request, std::function<void(str)> notify, bool navigate)
+            : window(host), project(std::move(root)), report(std::move(notify)), navigation(navigate)
         {
             auto *panel = add<Container>(parent, {
                                                      .padding = 12,
@@ -88,6 +88,10 @@ namespace StudioSource
             take(bar->set_grid_rows({GridTrack::star()}));
             take(bar->set_grid_columns({GridTrack::pixels(50), GridTrack::star(), GridTrack::pixels(66),
                                         GridTrack::pixels(66), GridTrack::pixels(92)}));
+            if (navigation)
+            {
+                take(bar->set_visibility(Visibility::Collapsed));
+            }
             label(*bar, "Width", colors.text, 14, 500, {.width = 50, .vertical_alignment = Alignment::Center});
             width = add<TextBox>(*bar, {.height = 36, .padding = 7});
             width->set_semantics("宽度 dp", Role::TextBox);
@@ -118,6 +122,11 @@ namespace StudioSource
                 {
                     request(false);
                 });
+            if (navigation)
+            {
+                reset(nullptr);
+                return;
+            }
             key("Ctrl+Enter",
                 [this]
                 {
@@ -148,10 +157,11 @@ namespace StudioSource
             take(width->set_text(""));
             take(origin->set_text(node && !node->source.file.empty()
                                       ? std::format("{}  ·  {}:{}:{}", node->declaration.component,
-                                                    fs::path(node->source.file).filename().string(), node->source.line,
+                                                    Path {node->source.file}.filename(), node->source.line,
                                                     node->source.column)
                                       : "无页面声明"));
-            take(change->set_text("选择控件后按 F4 核对项目文件与实例。"));
+            take(change->set_text(navigation ? "按 F4 核对声明并在工作台定位。"
+                                             : "选择控件后按 F4 核对项目文件与实例。"));
             enable(false);
         }
 

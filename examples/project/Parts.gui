@@ -1,0 +1,6 @@
+component Heading(caption) {
+    TextBlock {
+        Text: caption;
+        FontSize: 18;
+    }
+}

@@ -1,0 +1,3 @@
+// The import spelling must be decoded before resolving the file.
+import "\u90e8\u4ef6.gui";
+component Page { Caption {} }

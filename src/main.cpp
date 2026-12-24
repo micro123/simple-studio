@@ -8,6 +8,8 @@
 #include "widgets.hpp"
 #include "source_panel.hpp"
 #include "preview.hpp"
+#include "workbench.hpp"
+#include <libsimple/platform/system_font.hpp>
 #include "record.hpp"
 #include "trace.hpp"
 #include "input.hpp"
@@ -157,6 +159,8 @@ namespace
     class Studio
     {
         Application                         &app;
+        Window                              &host_window;
+        StudioProject::Workbench            *workbench;
         FluentPalette                        colors;
         Subtree                              subtree;
         std::shared_ptr<TaskScope>           scope;
@@ -281,7 +285,7 @@ namespace
             if (!project.empty())
             {
                 source_panel = std::make_unique<StudioSource::Panel>(
-                    *details, app.window(), project, colors,
+                    *details, host_window, project, colors,
                     [this](bool save)
                     {
                         if (!selected() || task || save != source_panel->pending())
@@ -294,7 +298,8 @@ namespace
                     [this](str text)
                     {
                         feedback(std::move(text));
-                    });
+                    },
+                    workbench != nullptr);
             }
             trace_panel = add<Container>(*details, {.padding = 10, .gap = 8});
             take(trace_panel->set_style({.background = colors.canvas}));
@@ -607,7 +612,7 @@ namespace
             locate(next);
             if (!(returning ? back : up)->enabled())
             {
-                app.window().focus(tree->id());
+                host_window.focus(tree->id());
             }
         }
 
@@ -666,7 +671,7 @@ namespace
             take(trace_steps->set_text(report.routes));
             take(trace_panel->set_visibility(Visibility::Visible));
             details->set_scroll({});
-            app.window().focus(details->id());
+            host_window.focus(details->id());
             if (verbose)
             {
                 std::cout << report.title << " " << report.summary << "\n" << report.routes << std::endl;
@@ -703,7 +708,7 @@ namespace
             take(trace_steps->set_text("排版与布局（单位 dp）\n" + StudioLayout::trace_steps(result)));
             take(trace_panel->set_visibility(Visibility::Visible));
             details->set_scroll({});
-            app.window().focus(details->id());
+            host_window.focus(details->id());
             if (verbose)
             {
                 std::cout << "trace=" << result.request << " node=" << result.node << " frame=" << result.submitted
@@ -726,7 +731,14 @@ namespace
             {
                 if (auto *node = selected())
                 {
-                    source_panel->accept(*result->tree, *current.tree, *node, *request);
+                    if (workbench)
+                    {
+                        feedback(workbench->locate(*result->tree, *current.tree, *node));
+                    }
+                    else
+                    {
+                        source_panel->accept(*result->tree, *current.tree, *node, *request);
+                    }
                 }
                 else
                 {
@@ -743,7 +755,7 @@ namespace
                     if (current.frames)
                     {
                         browse_frame(0);
-                        app.window().focus(details->id());
+                        host_window.focus(details->id());
                         feedback(current.frames->frames.size() > 1 ? "已停止帧采集。Alt+左 / 右切换帧，按 F5 刷新快照。"
                                                                    : "已停止帧采集。按 F5 刷新快照。");
                     }
@@ -1087,15 +1099,15 @@ namespace
         }
 
     public:
-        Studio(Application &host, str id, str name, bool log, bool light, Subtree root_sample,
-               std::filesystem::path directory)
-            : app(host), colors(fluent_palette(!light)), subtree(root_sample),
+        Studio(Application &host, Window &view, StudioProject::Workbench *documents, str id, str name, bool log,
+               bool light, Subtree root_sample, std::filesystem::path directory)
+            : app(host), host_window(view), workbench(documents), colors(fluent_palette(!light)), subtree(root_sample),
               scope(take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}))),
               project(std::move(directory)), verbose(log)
         {
-            take(app.window().set_theme(
+            take(host_window.set_theme(
                 {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
-            take(app.window().set_background(colors.canvas));
+            take(host_window.set_background(colors.canvas));
             auto root = std::make_unique<Container>(Flow::Grid);
             take(root->set_grid_columns({GridTrack::star()}));
             take(root->set_grid_rows(
@@ -1238,10 +1250,10 @@ namespace
             build_details(*content);
             status = label(*root, "", colors.secondary_text, 14);
             status->set_scroll_on_overflow(true);
-            app.window().set_root(std::move(root));
+            host_window.set_root(std::move(root));
             if (verbose)
             {
-                take(links.add(app.window().presented.connect(
+                take(links.add(host_window.presented.connect(
                     [this](const FrameStatistics &frame)
                     {
                         if (current.frame_session && !task)
@@ -1256,22 +1268,22 @@ namespace
                         }
                     })));
             }
-            take(links.add(app.window().register_shortcut(take(KeyGesture::parse("Ctrl+Q")),
-                                                          [this]
-                                                          {
-                                                              app.request_close();
-                                                          })));
-            take(links.add(app.window().register_shortcut(take(KeyGesture::parse("F5")),
-                                                          [this]
-                                                          {
-                                                              if (current.client)
-                                                              {
-                                                                  load();
-                                                              }
-                                                          })));
+            take(links.add(host_window.register_shortcut(take(KeyGesture::parse("Ctrl+Q")),
+                                                         [this]
+                                                         {
+                                                             app.request_close();
+                                                         })));
+            take(links.add(host_window.register_shortcut(take(KeyGesture::parse("F5")),
+                                                         [this]
+                                                         {
+                                                             if (current.client)
+                                                             {
+                                                                 load();
+                                                             }
+                                                         })));
             auto shortcut = [&](str key, auto action)
             {
-                take(links.add(app.window().register_shortcut(take(KeyGesture::parse(key)), std::move(action))));
+                take(links.add(host_window.register_shortcut(take(KeyGesture::parse(key)), std::move(action))));
             };
             shortcut("F10",
                      [this]
@@ -1312,11 +1324,11 @@ namespace
                      {
                          if (tree->focused() && selected())
                          {
-                             app.window().focus(details->id());
+                             host_window.focus(details->id());
                          }
                          else
                          {
-                             app.window().focus(tree->id());
+                             host_window.focus(tree->id());
                          }
                          if (verbose)
                          {
@@ -1358,7 +1370,7 @@ int main(int argc, char **argv)
 try
 {
     std::setlocale(LC_CTYPE, "");
-    str               application, root, preview, project, record, output, baseline, endpoint = "native-gui";
+    str               application, root, preview, project, entry, record, output, baseline, endpoint = "native-gui";
     bool              help {}, verbose {}, light {};
     Subtree           subtree;
     CommandLineParser parser;
@@ -1366,6 +1378,7 @@ try
     take(parser.add_flag("light", light, 'l', "使用浅色主题"));
     take(parser.add_option("record", record, 'r', "TEST.py", "连接单窗口应用，录制语义操作并导出 Python 测试"));
     take(parser.add_option("project", project, 'd', "DIR", "启用指定项目目录内的源码定位与单值修改"));
+    take(parser.add_option("entry", entry, 'i', "PAGE.gui", "打开多文档项目工作台，路径相对于 --project"));
     take(parser.add_option("snapshot", output, 'o', "DIR", "将预览结果、截图和差异图保存到新目录"));
     take(parser.add_option("baseline", baseline, 'b', "DIR", "将预览与已有快照比较，需配合 --snapshot"));
     take(parser.add_option("preview", preview, 'p', "PLAN.json", "批量预览本地页面并比较尺寸、语言和主题"));
@@ -1376,7 +1389,7 @@ try
     take(parser.parse(CommandLineArguments::from_argv(argc, argv)));
     if (help)
     {
-        std::cout << parser.help("simple-studio", "检查 NativeGui 应用或批量预览本地页面。\n");
+        std::cout << parser.help("simple-studio", "检查 NativeGui 应用、编辑项目源码或批量预览本地页面。\n");
         return 0;
     }
     if (!parser.positionals().empty() || (!root.empty() && (application.empty() || !subtree.parse(root))))
@@ -1386,6 +1399,54 @@ try
     if ((!output.empty() && preview.empty()) || (!baseline.empty() && output.empty()))
     {
         return 2;
+    }
+    if (!entry.empty())
+    {
+        if (project.empty() || !preview.empty() || !record.empty() || (application.empty() && endpoint != "native-gui"))
+        {
+            std::cerr << "工作台需要 --project 和 --entry，可用 --application 连接目标。\n";
+            return 2;
+        }
+        take(register_ui_controls());
+        auto               directory = std::filesystem::canonical(project);
+        ApplicationOptions options;
+        options.window.title                    = "Simple Studio - Project";
+        options.window.width                    = 1080;
+        options.window.height                   = 740;
+        options.window.size_constraints.minimum = {920, 560};
+        options.rendering                       = take(software_backend());
+        const auto font                         = take(resolve_system_font("sans-serif", U"项目源码"));
+        options.default_font                    = Platform::Text::FontRegistration {.path       = font.path.to_string(),
+                                                                                    .family     = "Studio UI",
+                                                                                    .face_index = font.face_index};
+        auto app                                = take(Application::create(std::move(options)));
+        {
+            StudioProject::Workbench workbench(*app, directory, entry, light, verbose);
+            std::unique_ptr<Studio>  inspector;
+            Connection               retired;
+            if (!application.empty())
+            {
+                WindowOptions view;
+                view.window.title                    = "Simple Studio - Inspector";
+                view.window.width                    = 1060;
+                view.window.height                   = 810;
+                view.window.size_constraints.minimum = {850, 550};
+                auto *window                         = take(app->create_window(std::move(view)));
+                inspector = std::make_unique<Studio>(*app, *window, &workbench, application, endpoint, verbose, light,
+                                                     subtree, directory);
+                retired   = take(app->close_finished.connect(
+                    [&, id = window->id()](const WindowCloseResult &result)
+                    {
+                        if (result.result && std::ranges::find(result.windows, id) != result.windows.end())
+                        {
+                            inspector.reset();
+                        }
+                    }));
+            }
+            take(app->run());
+        }
+        take(app->shutdown());
+        return 0;
     }
     if (!record.empty())
     {
@@ -1422,7 +1483,8 @@ try
     options.rendering                       = take(software_backend());
     auto app                                = take(Application::create(std::move(options)));
     {
-        Studio studio(*app, std::move(application), std::move(endpoint), verbose, light, subtree, project);
+        Studio studio(*app, app->window(), nullptr, std::move(application), std::move(endpoint), verbose, light,
+                      subtree, project);
         take(app->run());
     }
     take(app->shutdown());

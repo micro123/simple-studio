@@ -20,7 +20,8 @@ namespace StudioSource
     // An endpoint supplies hints, never the authority to choose the project or an overwrite path.
     inline Result<fs::path> resolve(const fs::path &project, const Path &file)
     {
-        fs::path absolute {file.path()};
+        const auto utf8 = file.path();
+        fs::path   absolute {std::u8string(utf8.begin(), utf8.end())};
         if (project.empty() || file.schema() != "file" || !absolute.is_absolute() || absolute.extension() != ".gui")
         {
             return refused("需要项目内 .gui 文件的绝对路径");
@@ -81,7 +82,10 @@ namespace StudioSource
 
     struct Location
     {
-        str instance, definition;
+        str                              instance, definition;
+        str                              entry, file;
+        std::vector<std::pair<str, str>> versions;
+        UiSourceRange                    type;
     };
 
     inline Result<Location> locate_import(const fs::path &project, const InspectionTree &tree,
@@ -103,7 +107,7 @@ namespace StudioSource
         {
             return std::unexpected(path.error());
         }
-        auto source = UiDocument::load(Path {path->generic_string()});
+        auto source = UiDocument::load(Path {path->native()});
         if (!source)
         {
             return refused("入口已过期或无法解析");
@@ -141,20 +145,25 @@ namespace StudioSource
             }
             return nullptr;
         };
-        if (!declaration(node) || (instance && !declaration(*instance)))
+        const auto *selected = declaration(node);
+        if (!selected || (instance && !declaration(*instance)))
         {
             return refused("导入声明与实例不匹配");
         }
         const auto &site     = instance ? *instance : node;
         auto        relative = [&](const str &file)
         {
-            return fs::path(Path {file}.path()).lexically_relative(project).generic_string();
+            return Path {file}.get_relative_path(Path {project.native()});
         };
         Location result;
+        result.entry    = relative(entry->source.file);
+        result.file     = relative(node.source.file);
+        result.type     = selected->type_range;
         result.instance = std::format("实例  {} #{}    {}:{}:{}", d.component, d.instance, relative(site.source.file),
                                       site.source.line, site.source.column);
         for (const auto &snapshot : snapshots)
         {
+            result.versions.emplace_back(relative(snapshot->file), snapshot->digest);
             for (const auto &component : snapshot->components)
             {
                 if (component.name != d.component)
@@ -211,7 +220,7 @@ namespace StudioSource
             {
                 return std::unexpected(path.error());
             }
-            auto file = NativeDesigner::SourceFile::open(Path {path->generic_string()});
+            auto file = NativeDesigner::SourceFile::open(Path {path->native()});
             if (!file)
             {
                 return refused("无法读取页面文件");

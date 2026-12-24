@@ -6,6 +6,8 @@
 
 **当前进度**　[R0 联调记录](r0-validation.md)、[L0 布局基线](l0-baseline.md)、[L1 数据联调](l1-validation.md)、[L2 交互联调](l2-validation.md)和 [L3 源码联编验收](l3-validation.md)已归档。D1 交付只读布局检查器。[D2 首版](d2-layout-tracing.md)增加选中路径的单次追踪。[D3 首版](d3-input-tracing.md)补充真实输入路由与目标描边。[D4 首版](d4-frame-tracing.md)可以按帧查看最近控件请求、实际布局与阶段耗时。[D5](d5-preview.md)对比八组页面配置。[D6](d6-source.md)核对源码并写回单个静态宽度。[D7](d7-recording.md)录制语义动作并导出独立脚本。布局检查器详细任务、字段和验收用例见[首版执行计划](native-gui-layout-inspector-plan.md)。
 
+[S1 项目与多文档工作台](s1-project.md)已完成 Windows 源码联编验收，覆盖项目识别、多文档编辑、逐文件保存、运行时定位与工作流对比。
+
 ### 仓库分工
 
 | 仓库 | 负责维护 | 验收边界 |
@@ -37,7 +39,7 @@ D1 回答前两问中有快照依据的部分。D2 用单次布局追踪回答�
 | 诊断快照（`libsimple/docs/guides/native-gui-diagnostics.md`）中的 DiagnosticNode（`libsimple/include/libsimple/native_gui/diagnostics.hpp`） 已持有当前 Layout、父节点、声明来源、已接纳的 bounds 和 clip | 明确区分当前声明和最近接纳的几何，展示有效性和单位 |
 | 应用内 Inspector（`libsimple/src/native_gui/inspector.cpp`） 已显示部分宽高、flex、gap、padding 和 margin | Studio 沿用相同的字段含义和缺省值表示 |
 | 自动化端点（`libsimple/src/native_gui/automation_endpoint.cpp`） 的 inspect 已传输几何和来源，独立 DevTools（`libsimple/tools/simple-native-devtools/main.cpp`） 已有选择、拾取、属性和样式检查 | SDK 已补齐跨进程布局声明，Studio 已支持同一快照内的父级往返和获准拾取 |
-| Designer（`libsimple/docs/guides/native-gui-authoring.md`） 已有源码事务、撤销、真实预览、组件、绑定和预览预设 | D6.1 可从运行时实例只读定位到导入组件定义。写回限于单文件页面的唯一静态 Width。跨文档往返、草稿和撤销历史归入 S1 候选范围 |
+| Designer（`libsimple/docs/guides/native-gui-authoring.md`） 已有源码事务、撤销、真实预览、组件、绑定和预览预设 | D6.1 可从运行时实例只读定位到导入组件定义。写回限于单文件页面的唯一静态 Width。S1 工作台支持跨文档往返、草稿和独立撤销历史 |
 | 自动化与 Trace（`libsimple/docs/guides/native-gui-automation.md`） 已有授权、输入跟踪、截图和控件操作 | D3 已能解释输入路由。D7.1 支持录制语义动作、可见性等待、开关及实际数值断言，导出的脚本可独立复跑 |
 
 ## 3. 第一版执行清单
@@ -119,7 +121,7 @@ D1 已有 [L3 验收记录](l3-validation.md)。D2.1 至 D7.1 已完成下表所
 | [D6.1](d6-source.md) | 从实例或子控件定位到导入组件定义，任一依赖过期即拒绝 | 跨文件只读，多文档草稿归 S1 |
 | [D7.1](d7-recording.md) | 录制单值范围修改和实际值断言，验证量化及拒绝编辑 | 单窗口唯一标识，录制由 Studio 发起的语义动作 |
 
-后续若需要原生输入录制、同名项限定、多窗口脚本或扩展写回范围，单独定义验收用例。进入 S1 前仍按第 5 节记录两条真实跨工具工作流。安装版、独立 SDK、原生 Wayland 和其他平台另行验证。
+后续若需要原生输入录制、同名项限定、多窗口脚本或扩展写回范围，单独定义验收用例。第 5 节保留真实应用诊断的后续验证范围。安装版、独立 SDK、原生 Wayland 和其他平台另行验证。
 
 ## 5. 何时把 Studio 扩展为项目工作台
 
@@ -157,6 +159,6 @@ D1 已有 [L3 验收记录](l3-validation.md)。D2.1 至 D7.1 已完成下表所
 
 ## 6. 下次从哪里开始
 
-D1 至 D7 已完成本轮 Linux X11 源码联编验收。下一步按第 5 节，在同一个真实项目中记录两条跨工具工作流。上表的文字裁切和滚动交接是候选场景。逐条记录起点、工具切换、手工传递的文件与选中对象、丢失的状态和复核结果。根据重复出现的阻碍决定是否启动 S1 及首批范围。安装版和独立 SDK 消费验证继续后置。
+S1.1 到 S1.5 的实现、计数和限制见 [Windows 验收记录](s1-project.md)。项目工作台减少了切换编辑器时的手工定位，目标重新加载和检查器刷新仍各需一次。下一步可在 S2 评估自定义控件的独立预览宿主。第 5.2 节的实际文字裁切和滚轮路由问题仍需在目标应用单独复现。安装版和独立 SDK 消费验证后置。
 
 每次推进后记录涉及的 Studio 版本、框架构建标识、目标应用版本及验收范围。各仓库独立提交和发布。验收记录保留结论和复跑命令，临时产物按 [README 的清理说明](../README.md#验证产物)处理。
