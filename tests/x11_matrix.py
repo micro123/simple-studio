@@ -43,29 +43,33 @@ def parse_args():
         sys.exit(0)
     args.scale = (args.private_dpi or 96) // 96
     if args.private_dpi:
-        subprocess.run(
-            ["xrdb", "-retain", "-merge"], input=f"Xft.dpi: {args.private_dpi}\n", text=True, check=True
-        )
-        # Some Xvfb versions start with a smaller RandR output inside the framebuffer.
-        subprocess.run(["xdotool", "mousemove", "2999", "1999"], check=True)
-        if "x:2999 y:1999 " not in subprocess.check_output(["xdotool", "getmouselocation"], text=True):
-            subprocess.run(
-                [
-                    "xrandr",
-                    "--newmode",
-                    "studio",
-                    "400",
-                    "3000",
-                    "3064",
-                    "3128",
-                    "3224",
-                    "2000",
-                    "2003",
-                    "2008",
-                    "2080",
-                ],
-                check=True,
-            )
-            subprocess.run(["xrandr", "--addmode", "screen", "studio"], check=True)
-            subprocess.run(["xrandr", "--output", "screen", "--mode", "studio"], check=True)
+        configure_display(args.private_dpi)
     return args
+
+
+def configure_display(dpi):
+    subprocess.run(
+        ["xrdb", "-retain", "-merge"], input=f"Xft.dpi: {dpi}\n", text=True, check=True
+    )
+    # Some Xvfb versions start with a smaller RandR output inside the framebuffer.
+    subprocess.run(["xdotool", "mousemove", "2999", "1999"], check=True)
+    if "x:2999 y:1999 " not in subprocess.check_output(["xdotool", "getmouselocation"], text=True):
+        subprocess.run(
+            [
+                "xrandr",
+                "--newmode",
+                "studio",
+                "400",
+                "3000",
+                "3064",
+                "3128",
+                "3224",
+                "2000",
+                "2003",
+                "2008",
+                "2080",
+            ],
+            check=True,
+        )
+        subprocess.run(["xrandr", "--addmode", "screen", "studio"], check=True)
+        subprocess.run(["xrandr", "--output", "screen", "--mode", "studio"], check=True)

@@ -13,10 +13,23 @@ namespace StudioProject
 
     namespace fs = std::filesystem;
 
+    static Index open_project(const fs::path &root, const fs::path &entry, bool verbose)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        auto index = take(read(root, entry));
+        if (verbose)
+        {
+            const auto time = std::chrono::steady_clock::now() - start;
+            std::cout << "index_files=" << index.files.size() << " index_us="
+                      << std::chrono::duration_cast<std::chrono::microseconds>(time).count() << std::endl;
+        }
+        return index;
+    }
+
     Workbench::Workbench(Application &host, std::filesystem::path project, std::filesystem::path page_path, bool light,
-                         bool verbose, const Workspace &settings)
+                         bool verbose, const Workspace &session)
         : app(host), window(app.window()), root(std::move(project)), entry(std::move(page_path)),
-          index(take(read(root, entry))), colors(fluent_palette(!light))
+          index(open_project(root, entry, verbose)), colors(fluent_palette(!light)), settings(session)
     {
         const auto &host_path = settings.host;
         const auto &candidate = settings.candidate;
@@ -630,7 +643,7 @@ namespace StudioProject
                 }
             })));
         take(links.add(window.close_requested.connect(
-            [this, &settings](WindowCloseRequest &request)
+            [this](WindowCloseRequest &request)
             {
                 if (!allow_exit && std::ranges::any_of(index.files,
                                                        [](const File &file)
@@ -644,7 +657,8 @@ namespace StudioProject
                 }
                 if (!settings.file.empty())
                 {
-                    save_workspace(settings);
+                    checkpoint.cancel();
+                    save_workspace(false);
                 }
             })));
         take(links.add(app.updating.connect(
@@ -814,6 +828,10 @@ namespace StudioProject
         {
             open(0);
             window.focus(files->id());
+        }
+        if (!settings.file.empty())
+        {
+            restore_workspace_views();
         }
     }
 
@@ -1008,6 +1026,7 @@ namespace StudioProject
                 return;
             }
             tabs.emplace(id, std::move(tab));
+            mark_baseline(id);
         }
         auto &tab = tabs.at(id);
         if (active != id || !tab.item->visible())
@@ -1064,6 +1083,7 @@ namespace StudioProject
         if (edited)
         {
             edited = false;
+            schedule_checkpoint();
             caret.reset();
             if (preview && !preview->stale)
             {
@@ -1307,9 +1327,11 @@ namespace StudioProject
         const auto saved = file.session.save_current();
         if (saved.published())
         {
+            mark_baseline(*active);
             take(tabs.at(*active).item->set_header("\ue614  " + file.name));
             update_buttons();
             note(file.name + (saved.succeeded() ? "    已保存" : "    已写入，但未确认持久化"));
+            schedule_checkpoint(true);
         }
         else
         {
@@ -1434,6 +1456,10 @@ namespace StudioProject
             note("从左侧打开文件");
         }
         update_buttons();
+        if (discard_changes)
+        {
+            schedule_checkpoint(true);
+        }
     }
 
     str Workbench::locate(const InspectionTree &live, const InspectionTree &original, const InspectionNode &node)

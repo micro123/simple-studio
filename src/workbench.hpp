@@ -26,8 +26,17 @@ namespace StudioProject
         str                               project, entry, host, candidate, active;
         std::vector<str>                  documents;
         std::optional<DockWorkspaceState> layout;
-        bool                              light {};
-        void                              load();
+
+        struct View
+        {
+            str           digest;
+            TextSelection selection;
+            Point         scroll;
+        };
+
+        std::map<str, View> views;
+        bool                light {};
+        void                load();
     };
 
     class Workbench
@@ -92,6 +101,7 @@ namespace StudioProject
             TextArea  *editor {};
             DockItem  *item {};
             Connection edited, closing;
+            str        baseline;
         };
 
         struct Preview
@@ -169,7 +179,13 @@ namespace StudioProject
         ConnectionGroup                   links;
 
         std::vector<std::pair<Control *, Button *>> menu_buttons;
-        void                                        save_workspace(const Workspace &);
+        const Workspace                            &settings;
+        TimerHandle                                 checkpoint;
+        bool                                        recovery_pending {}, recovery_blocked {};
+        void                                        save_workspace(bool checkpoint_drafts);
+        void                                        restore_workspace_views();
+        void                                        schedule_checkpoint(bool immediate = false);
+        void                                        mark_baseline(size_t id);
         void                                        note(str message);
         void                                        populate(ListBox &, std::vector<str>);
         void                                        refresh_files();
@@ -232,6 +248,11 @@ namespace StudioProject
     public:
         Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose,
                   const Workspace &);
+
+        ~Workbench()
+        {
+            checkpoint.cancel();
+        }
         std::function<void(str, str, std::shared_ptr<InspectionClient>, std::optional<AutomationNode>)> inspect_run;
         std::function<void()>                                                                           close_inspector;
         str locate(const InspectionTree &live, const InspectionTree &original, const InspectionNode &node);

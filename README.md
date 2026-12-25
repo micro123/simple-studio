@@ -4,6 +4,7 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 
 | 想完成的工作 | 从这里开始 |
 | --- | --- |
+| 在 Linux 上验证独立 SDK、安装目录、工作区恢复与中文输入 | [S13 Linux 验收](docs/s13-linux.md) |
 | 从 Windows ZIP 启动、用安装 SDK 构建或检查 DLL | [安装与发布](docs/s12-install.md) |
 | 调整停靠面板、查看快捷键、预览工作台自身 | [项目工作台界面](docs/workbench.md) |
 | 第一次打开项目、预览、运行和定位 | [快速入门](docs/getting-started.md) |
@@ -21,7 +22,7 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 
 源码联编方式使用本地 `libsimple` 源码。默认将两个仓库放在同一目录下，框架需包含 `libsimple/native_gui/inspection_client.hpp` 及 `InspectionClient` 的拾取、子树检查、布局追踪、输入追踪、帧采集和描边实现，以及共享预览头 `libsimple/native_gui/preview_settings.hpp`、源码保存头 `libsimple/native_gui/source_file.hpp` 和语义客户端 `libsimple/native_gui/semantic_client.hpp`。CMake 会在 Studio 的构建目录内编译框架，无需预先安装 SDK。
 
-以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang、nlohmann_json 3.12 以上的 CMake 配置包和框架的 NativeGui 构建依赖。预览快照使用框架的 image 与 crypto 模块，需具备对应的 PNG 和 OpenSSL 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth 和 xdotool。
+以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang、nlohmann_json 3.12 以上的 CMake 配置包和框架的 NativeGui 构建依赖。预览快照使用框架的 image 与 crypto 模块，需具备对应的 PNG 和 OpenSSL 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth、xdotool、xrdb、xrandr 和 xclip。
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -42,6 +43,8 @@ ctest --test-dir build --output-on-failure
 ```
 
 选择第 8 行的第二个 Heading 引用，按 **F12** 或点击 **转到定义**。编辑区会打开 Parts.gui 并选中组件名。按 **Alt+B** 返回刚才的引用。也可在源码中点选类型名或导入路径后按 F12。**F6** 在文件、声明和源码间切换，**F8** 跨文件循环查看待核对项，**F5** 从磁盘重读入口并清空跳转历史。入口重读失败时保留上次快照。
+
+需要跨进程恢复时，在初次打开命令末尾加上 `--workspace build/project.workspace`。下次只需运行 `./build/simple-studio --workspace build/project.workspace`。工作区旁的 `.recovery` 文件含未保存的源码，建议放在私有构建目录。详见[备份与冲突处理](docs/workbench.md#草稿恢复)。
 
 每个文件只有一份草稿。单击页签或文件名切换，保留选区、阅读位置和撤销历史。页签上的圆点表示有未保存的修改。**Ctrl+Z** 和重做按钮操作当前文档，**Ctrl+S** 只保存当前文件。**Ctrl+W** 关闭页签，**Ctrl+Q** 退出。遇到关闭提示，先取消可以回到草稿继续编辑或保存。
 
@@ -212,7 +215,7 @@ F10 采集整个目标窗口，并按相邻成功提交关联输入交付。点�
 
 验收文档记录当时的版本、操作、结果和限制。文中的截图、日志和采样路径是复跑时的输出位置。按 [D 系列复跑说明](docs/d-series-validation.md#复跑)可在独立临时目录中重新生成并检查六组界面截图。
 
-每轮核对结束后及时清理本轮生成的截图、日志、采样数据和临时脚本。常规 CTest 的布局采样写入 `build/layout-baseline/`。保留构建缓存、正式测试程序、仍用于比较的预览基线和需要复用的录制脚本。清理时只删除本轮创建的文件，避免整目录清空 `build/`。
+每轮核对结束后及时清理本轮生成的截图、日志、采样数据和临时脚本。常规 CTest 的布局采样和项目副本放在临时目录，结束时自动清理。需要保留布局采样时，给 `tests/layout_baseline.py` 显式传入输出目录。保留构建缓存、正式测试程序、仍用于比较的预览基线和需要复用的录制脚本。清理时只删除本轮创建的文件，避免整目录清空 `build/`。
 
 ## 开发记录
 
@@ -240,5 +243,6 @@ F10 采集整个目标窗口，并按相邻成功提交关联输入交付。点�
 - [S10 测试管理](docs/s10-results.md)
 - [S11 运行时分析](docs/s11-frames.md)
 - [S12 安装与发布](docs/s12-install.md)
+- [S13 Linux 工作台与工程稳定性](docs/s13-linux.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)

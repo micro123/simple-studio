@@ -1,6 +1,7 @@
 #include "workbench.hpp"
 #include <libsimple/core/io/atomic_file_writer.hpp>
 #include <nlohmann/json.hpp>
+#include <libsimple/extras/crypto/crypto.hpp>
 #include <fstream>
 #include <iostream>
 
@@ -9,6 +10,36 @@ namespace StudioProject
     using namespace StudioUi;
     using Json   = nlohmann::json;
     namespace fs = std::filesystem;
+
+    static str digest(const str &text)
+    {
+        return Crypto::hex_encode(take(Crypto::sha256({reinterpret_cast<const u8 *>(text.data()), text.size()})));
+    }
+
+    static fs::path recovery_file(fs::path file)
+    {
+        return file += ".recovery";
+    }
+
+    static Status publish_json(const fs::path &file, const Json &data, bool replace = true)
+    {
+        auto writer = AtomicFileWriter::create(Path {file.native()}, {.replace_existing = replace});
+        if (!writer)
+        {
+            return std::unexpected(writer.error());
+        }
+        auto text = data.dump(2) + "\n";
+        if (auto result = writer->write({reinterpret_cast<const u8 *>(text.data()), text.size()}); !result)
+        {
+            return result;
+        }
+        auto outcome = writer->commit();
+        if (!outcome.succeeded())
+        {
+            return std::unexpected(*outcome.error);
+        }
+        return {};
+    }
 
     void Workspace::load()
     {
@@ -30,9 +61,148 @@ namespace StudioProject
         active    = data.at("active").get<str>();
         documents = data.at("documents").get<std::vector<str>>();
         layout    = take(parse_dock_workspace(data.at("layout").dump()));
+        if (data.contains("views"))
+        {
+            for (auto &[name, state] : data.at("views").items())
+            {
+                views[name] = {
+                    state.at("digest").get<str>(),
+                    {state.at("anchor").get<size_t>(), state.at("caret").get<size_t>()},
+                    {state.at("x").get<float>(),       state.at("y").get<float>()     }
+                };
+            }
+        }
     }
 
-    void Workbench::save_workspace(const Workspace &settings)
+    void Workbench::mark_baseline(size_t id)
+    {
+        if (!settings.file.empty())
+        {
+            tabs.at(id).baseline = digest(index.files[id].session.document()->text());
+        }
+    }
+
+    void Workbench::restore_workspace_views()
+    {
+        const auto      path = recovery_file(settings.file);
+        std::error_code ec;
+        recovery_pending = fs::exists(path, ec);
+        recovery_blocked = bool(ec);
+        if (recovery_pending)
+        {
+            // Only restore a batch whose entire disk baseline still matches. Never publish source here.
+            recovery_blocked = true;
+            try
+            {
+                auto data = Json::parse(std::ifstream(path));
+                if (data.at("format") != "simple-studio.recovery" ||
+                    data.at("project") != Path {root.native()}.path() ||
+                    data.at("entry") != Path {entry.native()}.path() || !data.at("drafts").is_object())
+                {
+                    throw std::runtime_error("恢复文件与当前项目不匹配");
+                }
+                std::map<size_t, UiSourceReplacement> changes;
+                for (auto &[name, item] : data.at("drafts").items())
+                {
+                    auto file = std::ranges::find(index.files, name, &File::name);
+                    if (file == index.files.end())
+                    {
+                        throw std::runtime_error("项目不再包含 " + name);
+                    }
+                    const auto  id   = size_t(file - index.files.begin());
+                    const auto &text = file->session.document()->text();
+                    if (item.at("base") != digest(text))
+                    {
+                        throw std::runtime_error("磁盘已变化 " + name);
+                    }
+                    auto draft = item.at("text").get<str>();
+                    if (!tabs.contains(id) || !UiSourceBuffer::create(draft))
+                    {
+                        throw std::runtime_error("无法恢复 " + name);
+                    }
+                    changes[id] = {
+                        {0, text.size()},
+                        text,
+                        std::move(draft)
+                    };
+                }
+                for (const auto &[id, edit] : changes)
+                {
+                    auto &doc = *index.files[id].session.document();
+                    take(doc.apply(doc.revision(), {&edit, 1}));
+                    auto &tab = tabs.at(id);
+                    take(tab.editor->synchronize_document());
+                    take(tab.item->set_header((doc.dirty() ? "•  " : "\ue614  ") + index.files[id].name));
+                }
+                index.rebuild();
+                refresh_files();
+                if (active)
+                {
+                    outline_for(*active);
+                }
+                update_buttons();
+                recovery_blocked = false;
+                note("已恢复未保存草稿，保存前请核对");
+            }
+            catch (const std::exception &error)
+            {
+                std::cerr << error.what() << '\n';
+            }
+        }
+        if (recovery_blocked)
+        {
+            note("草稿恢复冲突，请核对工作区旁的 .recovery 文件，已暂停自动备份");
+        }
+        for (const auto &[id, tab] : tabs)
+        {
+            auto &file = index.files[id];
+            auto  view = settings.views.find(file.name);
+            if (view != settings.views.end() && view->second.digest == digest(file.session.document()->text()))
+            {
+                if (tab.editor->select(view->second.selection))
+                {
+                    tab.editor->set_text_scroll(view->second.scroll);
+                }
+            }
+        }
+    }
+
+    void Workbench::schedule_checkpoint(bool immediate)
+    {
+        if (settings.file.empty() || recovery_blocked)
+        {
+            return;
+        }
+        if (immediate)
+        {
+            checkpoint.cancel();
+            checkpoint = {};
+            save_workspace(true);
+            return;
+        }
+        // Keep the first deadline even during continuous typing.
+        if (checkpoint.valid())
+        {
+            return;
+        }
+        auto &runtime = app.runtime();
+        auto  timer   = runtime.scheduler()->schedule_after(std::chrono::milliseconds(400), runtime.main_executor(),
+                                                            [this]
+                                                            {
+                                                             checkpoint = {};
+                                                             save_workspace(true);
+                                                            });
+        if (timer)
+        {
+            checkpoint = std::move(*timer);
+        }
+        else
+        {
+            note("无法安排草稿备份");
+        }
+    }
+
+    void Workbench::save_workspace(bool checkpoint_drafts)
     {
         auto state = workspace->snapshot();
         if (!state)
@@ -46,10 +216,29 @@ namespace StudioProject
             std::cerr << layout.error().describe() << '\n';
             return;
         }
+        Json             views = Json::object(), drafts = Json::object();
         std::vector<str> opened;
         for (auto &[id, tab] : tabs)
         {
-            opened.push_back(index.files[id].name);
+            auto &file = index.files[id];
+            auto &doc  = *file.session.document();
+            opened.push_back(file.name);
+            const auto selection = tab.editor->buffer().selection();
+            const auto scroll    = tab.editor->text_scroll();
+            views[file.name]     = {
+                {"digest", doc.dirty() ? digest(doc.text()) : tab.baseline},
+                {"anchor", selection.anchor                               },
+                {"caret",  selection.caret                                },
+                {"x",      scroll.x                                       },
+                {"y",      scroll.y                                       }
+            };
+            if (checkpoint_drafts && doc.dirty())
+            {
+                drafts[file.name] = {
+                    {"base", tab.baseline},
+                    {"text", doc.text()  }
+                };
+            }
         }
         Json data = {
             {"format",    "simple-studio.workspace"                                         },
@@ -59,25 +248,45 @@ namespace StudioProject
             {"host",      settings.host.empty() ? str {} : preview_host.path()              },
             {"candidate", run_session ? Path {run_session->profile.native()}.path() : str {}},
             {"active",    active ? index.files[*active].name : str {}                       },
+            {"views",     views                                                             },
             {"documents", opened                                                            },
             {"layout",    Json::parse(*layout)                                              }
         };
-        auto text   = data.dump(2) + "\n";
-        auto writer = AtomicFileWriter::create(Path {settings.file.native()});
-        if (!writer)
+        if (auto result = publish_json(settings.file, data); !result)
         {
-            std::cerr << writer.error().describe() << '\n';
-            return;
-        }
-        if (auto result = writer->write({reinterpret_cast<const u8 *>(text.data()), text.size()}); !result)
-        {
+            note("工作区保存失败    " + result.error().message);
             std::cerr << result.error().describe() << '\n';
             return;
         }
-        auto outcome = writer->commit();
-        if (!outcome.succeeded())
+        if (recovery_blocked)
         {
-            std::cerr << outcome.error->describe() << '\n';
+            return;
+        }
+        auto path = recovery_file(settings.file);
+        if (!drafts.empty())
+        {
+            Json recovery = {
+                {"format",  "simple-studio.recovery"},
+                {"project", data["project"]         },
+                {"entry",   data["entry"]           },
+                {"drafts",  std::move(drafts)       }
+            };
+            if (auto result = publish_json(path, recovery, recovery_pending); !result)
+            {
+                note("草稿备份失败    " + result.error().message);
+                return;
+            }
+            recovery_pending = true;
+        }
+        else if (recovery_pending)
+        {
+            std::error_code ec;
+            fs::remove(path, ec);
+            recovery_pending = bool(ec);
+            if (ec)
+            {
+                note("无法清理草稿备份    " + ec.message());
+            }
         }
     }
 } // namespace StudioProject

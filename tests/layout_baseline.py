@@ -304,14 +304,18 @@ def exercise(args, runtime, large):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    for name in ("studio", "target", "peer", "output"):
+    for name in ("studio", "target", "peer"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--samples", type=int, default=30)
     parser.add_argument("--cost", action="store_true")
     parser.add_argument("--screenshots", action="store_true")
     args = parser.parse_args()
     if args.samples < 1:
         parser.error("--samples must be positive")
-    for large in (False, True):
-        with tempfile.TemporaryDirectory(prefix="studio-layout-") as runtime:
-            exercise(args, runtime, large)
+    with tempfile.TemporaryDirectory(prefix="studio-baseline-") as scratch:
+        if args.output is None:
+            args.output = Path(scratch)
+        for large in (False, True):
+            with tempfile.TemporaryDirectory(prefix="studio-layout-") as runtime:
+                exercise(args, runtime, large)

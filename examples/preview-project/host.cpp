@@ -1,3 +1,4 @@
+#include <cmath>
 #include "preview_host.hpp"
 #include <libsimple/native_gui/numeric.hpp>
 #include <libsimple/native_gui/ui_reflection.hpp>

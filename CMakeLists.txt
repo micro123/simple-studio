@@ -60,28 +60,43 @@ target_link_libraries(simple-studio PRIVATE nlohmann_json::nlohmann_json libsimp
 set_target_properties(simple-studio simple-studio-preview PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
 install(TARGETS simple-studio simple-studio-preview RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-if(WIN32)
-  # Stage the SDK tool next to Studio so the same runtime is used in both layouts.
-  if(TARGET libsimple::i18n_tool)
-    add_custom_target(studio-i18n
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:libsimple::i18n_tool>"
-              "$<TARGET_FILE_DIR:simple-studio>/simple-i18n.exe"
-      DEPENDS libsimple::i18n_tool VERBATIM)
-    add_dependencies(simple-studio studio-i18n)
-    install(PROGRAMS "$<TARGET_FILE_DIR:simple-studio>/simple-i18n.exe" DESTINATION ${CMAKE_INSTALL_BINDIR})
+# Resources are compiled by the sibling tool, including in a relocated installation.
+if(TARGET libsimple::i18n_tool)
+  set(studio_stage_tool copy_if_different)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Keep the executable's $ORIGIN at its own build/SDK location for libcore.so.
+    set(studio_stage_tool create_symlink)
   endif()
+  add_custom_target(studio-i18n
+    COMMAND ${CMAKE_COMMAND} -E ${studio_stage_tool} "$<TARGET_FILE:libsimple::i18n_tool>"
+            "$<TARGET_FILE_DIR:simple-studio>/simple-i18n${CMAKE_EXECUTABLE_SUFFIX}"
+    DEPENDS libsimple::i18n_tool VERBATIM)
+  add_dependencies(simple-studio studio-i18n)
+  if(WIN32)
+    install(PROGRAMS "$<TARGET_FILE_DIR:simple-studio>/simple-i18n${CMAKE_EXECUTABLE_SUFFIX}" DESTINATION ${CMAKE_INSTALL_BINDIR})
+  endif()
+endif()
+if(WIN32)
   install(CODE "set(studio_bin [==[$<TARGET_FILE_DIR:simple-studio>]==])
                 set(studio_dest [==[${CMAKE_INSTALL_BINDIR}]==])
                 set(studio_i18n $<TARGET_EXISTS:libsimple::i18n_tool>)")
   install(SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallRuntime.cmake")
   install(FILES cmake/InstallRuntime.cmake DESTINATION "${CMAKE_INSTALL_DATADIR}/simple-studio/cmake")
 else()
+  if(TARGET libsimple_i18n)
+    install(TARGETS libsimple_i18n RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  elseif(TARGET libsimple::i18n_tool)
+    install(IMPORTED_RUNTIME_ARTIFACTS libsimple::i18n_tool RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  endif()
   foreach(part native_gui runtime platform ipc image crypto visualization reflection
                core config plugin script_backend canvas_support node_graph_support dep_avoid)
     if(TARGET libsimple_${part})
       install(TARGETS libsimple_${part} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
     elseif(TARGET libsimple::${part})
       install(IMPORTED_RUNTIME_ARTIFACTS libsimple::${part} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    elseif(TARGET libsimple::libsimple_${part})
+      # The SDK exports support libraries with the original CMake target names.
+      install(IMPORTED_RUNTIME_ARTIFACTS libsimple::libsimple_${part} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
     endif()
   endforeach()
 endif()
@@ -107,6 +122,16 @@ if(BUILD_TESTING)
                    VISUAL_PLAN "${CMAKE_CURRENT_SOURCE_DIR}/examples/quality.json"
                    BASELINE "${CMAKE_CURRENT_BINARY_DIR}/quality-baseline"
                    TEST "${CMAKE_CURRENT_BINARY_DIR}/monitor.py" ARGS "{entry}" --studio-run)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND
+     (LIBSIMPLE_PLATFORM_X11 OR TARGET PkgConfig::PLATFORM_X11))
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME studio_project_x11
+      COMMAND xvfb-run -a -s "-screen 0 3000x2000x24 -noreset -dpi 96"
+              "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_x11.py"
+              "$<TARGET_FILE:simple-studio>"
+              "${CMAKE_CURRENT_BINARY_DIR}/studio-source-target-$<CONFIG>.studio.json")
+    set_tests_properties(studio_project_x11 PROPERTIES RESOURCE_LOCK studio_x11 TIMEOUT 180)
+  endif()
   if(STUDIO_LIBSIMPLE_SOURCE_DIR AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LIBSIMPLE_PLATFORM_X11 AND NOT CMAKE_CROSSCOMPILING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     studio_executable(studio-layout-target tests/layout_target.cpp)
@@ -154,7 +179,7 @@ if(BUILD_TESTING)
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/layout_baseline.py"
               "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-layout-target>"
-              "$<TARGET_FILE:libsimple_native_devtools>" "${CMAKE_CURRENT_BINARY_DIR}/layout-baseline")
+              "$<TARGET_FILE:libsimple_native_devtools>")
     # Concurrent xvfb-run -a launches can select the same display before either server acquires it.
     set_tests_properties(studio_session studio_layout_baseline studio_layout_navigation
       studio_input_navigation studio_frame_navigation studio_preview_navigation
