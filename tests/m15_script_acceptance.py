@@ -13,4 +13,4 @@ tests = [
 ]
 for test in tests:
     subprocess.run([sys.executable, "-B", ROOT / "tests" / test], check=True)
-print("M15 script model, collection, async service and three-file acceptance passed")
+print("Python tool prototypes passed. M11-M15 product acceptance remains open.")
