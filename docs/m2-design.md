@@ -61,3 +61,17 @@ xvfb-run -a -s "-screen 0 3000x2000x24 -noreset -dpi 96" \
 工作台中各个读取预览配置的编译单元统一启用 JSON 源位置记录，避免同一个内联解析函数在资源搜索和设计画布间返回布局不同的对象。
 
 最终源码联编 CTest 13/13 通过，耗时 127.35 秒。Linux X11／Xvfb 的 96 DPI 深色与 192 DPI 浅色均跑通设计器和播放器用例。本轮不含 Windows、原生 Wayland、实体显示器和 M2 安装包验证。
+
+## M18 文档视图与间距
+
+工具栏的「设计」扩展画布并保留控件树，「拆分」同时显示设计器和 Dock 工作区，「源码」收起画布。Shift+F9 在源码和拆分间切换。在完整画布上打开属性会回到拆分。选择单个行、列、网格或换行容器后，画布右下角的间距按钮按 1 dp 调整子项 Gap。表达式和动态节点受来源权限限制。选中普通子项后拖动右边、底边或右下角手柄可调整尺寸。Grid 中的手柄沿用轨道和跨度语义。
+
+基于 `f953586` 和 M18 改动在 Windows x64、150% 缩放的 Release 构建检查。运行以下脚本时保持桌面可交互。
+
+```powershell
+python -B tests/project_views_win32.py build-m6/simple-studio.exe
+python -B tests/project_design_win32.py build-m6/simple-studio.exe
+python -B tests/project_selection_win32.py build-m6/simple-studio.exe
+```
+
+两套主题的视图切换、结构编辑、动态拒绝、样式定位和多选回归通过。真实窗口中 Gap 从 10 调到 11，拖动右下角将按钮从 160 × 40 改为 200 × 60 dp。切回拆分和源码后仍选中同一按钮。保存后两次撤销再保存，文件恢复原始字节。实看完整画布、选区手柄、工具栏高亮和源码区。发现浅色 920 dp 窗口的关闭文字裁切，收窄视图按钮后复查完整显示。未覆盖其他平台。

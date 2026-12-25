@@ -282,7 +282,11 @@ namespace StudioProject
         std::optional<size_t>          design_file;
         u64                            design_revision {};
         size_t                         design_node {};
-        bool                           designing {}, canvas_ready {};
+        bool                           designing {}, canvas_ready {}, canvas_only {};
+        Container                     *document_area {};
+        Button                        *canvas_view {}, *split_view {}, *code_view {}, *gap_less {}, *gap_more {};
+        void                           select_view(bool design, bool full);
+        void                           adjust_gap(int delta);
         std::map<size_t, NodeId>       mounted;
         std::map<NodeId, size_t>       hit_nodes;
         std::vector<size_t>            selected;

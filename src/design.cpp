@@ -9,14 +9,49 @@ namespace StudioProject
 
     void Workbench::toggle_design()
     {
+        select_view(!designing, false);
+    }
+
+    void Workbench::select_view(bool design, bool full)
+    {
         if (window.has_text_composition())
         {
             note("请先完成输入法组合");
             return;
         }
-        if (!designing && !active)
+        if (design && !active)
         {
             note("请先打开设计文档");
+            return;
+        }
+        if (designing == design && canvas_only == full)
+        {
+            return;
+        }
+        cancel_drag();
+        canvas_only = full;
+        take(dock->set_visibility(full ? Visibility::Collapsed : Visibility::Visible));
+        take(document_area->set_grid_rows({GridTrack::pixels(38), GridTrack::pixels(1),
+                                           full ? GridTrack::star() : GridTrack::automatic(),
+                                           full ? GridTrack::pixels(0) : GridTrack::star()}));
+        auto layout   = design_surface->layout();
+        layout.height = full ? std::optional<float> {} : std::optional<float> {288};
+        take(design_surface->set_layout(layout));
+        for (auto button : {canvas_view, split_view, code_view})
+        {
+            const bool current = button == (full ? canvas_view : design ? split_view : code_view);
+            take(button->set_style(current
+                                       ? StylePatch {.foreground = colors.info_text, .background = colors.info_surface}
+                                       : StylePatch {}));
+        }
+        if (designing == design)
+        {
+            if (!full && !inspecting)
+            {
+                toggle_panel("properties");
+            }
+            metrics_pending = report = true;
+            window.focus(structure->id());
             return;
         }
         if (!designing)
@@ -27,14 +62,13 @@ namespace StudioProject
                 {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
             take(window.set_design_mode(true));
             take(design_button->set_style({.foreground = colors.info_text, .background = colors.info_surface}));
-            if (!inspecting)
+            if (!inspecting && !full)
             {
                 toggle_panel("properties");
             }
         }
         else
         {
-            cancel_drag();
             cancel_extract();
             projection.reset();
             take(window.preview_highlight(0));
@@ -192,7 +226,7 @@ namespace StudioProject
         // Leave enough vertical space for a property row, its editor and actions on small displays.
         auto        layout = design_surface->layout();
         const float height = std::clamp(float(window.native_window()->size().y) - 377.f, 183.f, 288.f);
-        if (layout.height != height)
+        if (!canvas_only && layout.height != height)
         {
             layout.height = height;
             take(design_surface->set_layout(layout));
@@ -394,6 +428,15 @@ namespace StudioProject
         }
         component_info(true);
         refresh_attributes();
+        auto  gap = std::ranges::find(attributes, "Gap", &SelectionProperty::name);
+        auto *container =
+            mounted.contains(design_node) ? dynamic_cast<Container *>(window.find(mounted.at(design_node))) : nullptr;
+        bool spacing =
+            writable && selected.size() == 1 && gap != attributes.end() && !gap->locked && container &&
+            (container->flow() == Flow::Column || container->flow() == Flow::Row || container->flow() == Flow::Grid ||
+             container->flow() == Flow::Wrap || container->flow() == Flow::UniformGrid);
+        take(gap_less->set_enabled(spacing));
+        take(gap_more->set_enabled(spacing));
         report = true;
     }
 
@@ -465,6 +508,33 @@ namespace StudioProject
         edited = true;
         window.invalidate_close_approval();
         window.focus(structure->id());
+    }
+
+    void Workbench::adjust_gap(int delta)
+    {
+        if (!current_design() || !mounted.contains(design_node) || selected.size() != 1)
+        {
+            return;
+        }
+        auto control = window.find(mounted.at(design_node));
+        if (!control)
+        {
+            return;
+        }
+        const float gap = std::max(0.f, control->layout().gap + delta);
+        auto        doc = take(projection->candidate(index.files[*active]));
+        if (auto result = doc->set_literal(TypeDB::instance().snapshot(),
+                                           doc->revision(),
+                                           design_node,
+                                           "Gap",
+                                           std::format("{}", gap));
+            !result)
+        {
+            note(result.error().message);
+            return;
+        }
+        commit_design(doc->text(), design_node);
+        note(std::format("子项间距 {} dp", gap));
     }
 
     void Workbench::drop(const Placement &place, size_t moving)

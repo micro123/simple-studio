@@ -198,7 +198,54 @@ namespace StudioProject
             take(target->set_selection_border_visible(false));
             take(target->set_row_colors({.hover = colors.hover, .selection = colors.info_surface}));
         };
+        named(document_area, "DocumentArea");
         named(design_surface, "DesignSurface");
+        canvas_view = command("CanvasView",
+                              [this]
+                              {
+                                  pending.push_back(
+                                      [this]
+                                      {
+                                          select_view(true, true);
+                                      });
+                              });
+        split_view  = command("SplitView",
+                              [this]
+                              {
+                                 pending.push_back(
+                                     [this]
+                                     {
+                                         select_view(true, false);
+                                     });
+                              });
+        code_view   = command("CodeView",
+                              [this]
+                              {
+                                pending.push_back(
+                                    [this]
+                                    {
+                                        select_view(false, false);
+                                    });
+                              });
+        gap_less    = command("GapLess",
+                              [this]
+                              {
+                               pending.push_back(
+                                   [this]
+                                   {
+                                       adjust_gap(-1);
+                                   });
+                              });
+        gap_more    = command("GapMore",
+                              [this]
+                              {
+                               pending.push_back(
+                                   [this]
+                                   {
+                                       adjust_gap(1);
+                                   });
+                              });
+        take(code_view->set_style({.foreground = colors.info_text, .background = colors.info_surface}));
         named(source_header, "SourceHeader");
         named(source_footer, "SourceFooter");
         named(selection_header, "SelectionHeader");
@@ -975,8 +1022,9 @@ namespace StudioProject
                                   << (active && index.files[*active].session.document()->snapshot()
                                           ? index.files[*active].session.document()->snapshot()->nodes.size()
                                           : 0)
-                                  << " multi=" << selected.size() << " zoom=" << viewport->zoom()
-                                  << " view=" << viewport->scroll().x << "," << viewport->scroll().y;
+                                  << " multi=" << selected.size() << " mode=" << (canvas_only ? "canvas" : "split")
+                                  << " zoom=" << viewport->zoom() << " view=" << viewport->scroll().x << ","
+                                  << viewport->scroll().y;
                     }
                     if (run_session)
                     {
@@ -1089,6 +1137,10 @@ namespace StudioProject
 
     void Workbench::show_inspector()
     {
+        if (canvas_only)
+        {
+            select_view(true, false);
+        }
         if (!inspector_pane)
         {
             auto pane = std::make_unique<DockItem>();
@@ -1121,6 +1173,10 @@ namespace StudioProject
 
     void Workbench::show_home()
     {
+        if (canvas_only)
+        {
+            select_view(true, false);
+        }
         if (!dock->item("home"))
         {
             auto pane = std::make_unique<DockItem>();
@@ -1446,6 +1502,10 @@ namespace StudioProject
     void Workbench::update_buttons()
     {
         auto *doc = active ? index.files[*active].session.document().get() : nullptr;
+        for (auto button : {canvas_view, split_view, code_view})
+        {
+            take(button->set_enabled(doc != nullptr));
+        }
         take(undo->set_enabled(doc && doc->can_undo()));
         take(redo->set_enabled(doc && doc->can_redo()));
         take(save->set_enabled(doc && (doc->dirty() || !index.files[*active].session.path())));

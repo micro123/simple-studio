@@ -72,6 +72,14 @@ namespace StudioProject
             note("请先完成输入法组合");
             return;
         }
+        if (canvas_only)
+        {
+            select_view(true, false);
+            if (dock->item(key)->visible())
+            {
+                return;
+            }
+        }
         const bool open_panel = key == "project" ? browsing : key == "outline" ? outlining : inspecting;
         const bool hide       = open_panel && dock->item(key)->visible();
         if (key == "properties" && !hide && !active)

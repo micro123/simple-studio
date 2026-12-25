@@ -78,6 +78,7 @@ with tempfile.TemporaryDirectory(dir=studio.parent) as temp:
             time.sleep(0.2)
             v.click(383, 195)
             wait("design=3 设计    Button  Button1")
+            time.sleep(0.25)
             v.click(27, 330)
             wait("panel=Button.Text")
             v.close()
