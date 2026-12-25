@@ -7,12 +7,11 @@ import sys
 import time
 from pathlib import Path
 
-from PIL import ImageChops
 import win32api
 import win32con as key
 import win32gui
-
-from project_navigation_win32 import View, launch, capture
+from PIL import ImageChops
+from project_navigation_win32 import View, capture, launch
 
 
 def drag(view, log, splitter=False):
@@ -20,11 +19,11 @@ def drag(view, log, splitter=False):
     win32gui.SetWindowPos(
         hwnd,
         key.HWND_TOPMOST,
-        40,
+        max(40, win32api.GetSystemMetrics(0) - round(1080 * view.scale) - 240),
         40,
         round(1080 * view.scale),
         round(740 * view.scale),
-        key.SWP_NOACTIVATE,
+        0,
     )
     time.sleep(0.55)
     _, _, right, bottom = win32gui.GetWindowRect(hwnd)
@@ -38,6 +37,7 @@ def drag(view, log, splitter=False):
     if splitter:
         region = tuple(round(n * view.scale) for n in (735, 190, 970, 390))
         before = capture(view).crop(region)
+    assert win32gui.WindowFromPoint((right, bottom)) == hwnd, "Drag point is obscured"
     offset = log.stat().st_size
     samples, sizes = [], set()
     old = win32api.GetCursorPos()

@@ -1,0 +1,47 @@
+name: Windows regression
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      desktop:
+        description: Primary desktop scale in percent or build only
+        type: choice
+        default: build
+        options: [build, "100", "150", "200"]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    if: github.ref == 'refs/heads/main'
+    runs-on:
+      - self-hosted
+      - Windows
+      - X64
+      - ${{ inputs.desktop && inputs.desktop != 'build' && format('studio-desktop-{0}', inputs.desktop) || 'studio-build' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure and verify the checkout
+        shell: pwsh
+        env:
+          DESKTOP: ${{ inputs.desktop }}
+          PYTHONUTF8: "1"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $build = 'build-ci'
+          New-Item -ItemType Directory -Path $build | Out-Null
+          cmake -S . -B $build -G Ninja -C $env:STUDIO_CI_CACHE -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DCMAKE_C_COMPILER=cl -DLIBSIMPLE_BUILD_SCRIPT_LUA=ON -DLIBSIMPLE_BUILD_SCRIPT_PYTHON=ON "-DPython3_ROOT_DIR=$env:STUDIO_PYTHON_HOME" "-DPython3_EXECUTABLE=$env:STUDIO_PYTHON_HOME/python.exe" *> "$build/configure.log"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath $env:STUDIO_CI_MODULES -Destination "$build/modules" -Recurse
+          $options = @()
+          if ($env:DESKTOP -and $env:DESKTOP -ne 'build') {
+              $options = @('--desktop', $env:DESKTOP)
+          }
+          python -B tools/windows_regression.py $build "$build/out" @options *> "$build/regression.log"
+          exit $LASTEXITCODE
