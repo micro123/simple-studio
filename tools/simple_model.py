@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from copy import deepcopy
 
 
 def action(function):
@@ -75,6 +76,34 @@ class Model(metaclass=ModelMeta):
     def after(self, delay_ms, callback):
         name = callback.__name__
         return self._simple_host.timers.after(delay_ms, name)
+
+
+class ObservableList(list):
+    """List that publishes one replacement value after a mutation."""
+
+    def __init__(self, values=(), changed=None):
+        super().__init__(values)
+        self._changed = changed
+
+    def _publish(self):
+        if self._changed:
+            self._changed(deepcopy(self))
+
+    def append(self, value):
+        super().append(value)
+        self._publish()
+
+    def extend(self, values):
+        super().extend(values)
+        self._publish()
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key, value)
+        self._publish()
+
+    def __delitem__(self, key):
+        super().__delitem__(key)
+        self._publish()
 
 
 def descriptor(module_id, model):
