@@ -109,6 +109,8 @@ int main()
          .duration      = std::chrono::milliseconds(10)},
         {.submitted = 4, .duration = std::chrono::milliseconds(1)}
     };
+    const auto stats = frame_stats(sample);
+    check(stats.frequent_last == 42 && stats.last_frames == 1 && stats.unchanged == 1, "frame source totals");
     auto peak = slowest_frame(sample);
     auto perf = frame_report(sample, tree, peak);
     check(peak == 1 && perf.metrics.contains("P50 2.000") && perf.metrics.contains("P95 10.000"),
@@ -128,6 +130,9 @@ int main()
               !interval.steps.contains("滚轮") && interval.title.contains("丢失 3 条交付") &&
               interval.steps.contains("1 条交付在保留帧范围外"),
           "input belongs to following submission only");
+    paired.records.resize(11, paired.records[1]);
+    const auto inputs = frame_inputs(sample, peak, &paired);
+    check(inputs.deliveries == 8 && inputs.routes.size() == 6 && inputs.outside == 1, "visible delivery rows");
     paired.scene = 1;
     check(frame_report(sample, tree, peak, &paired).steps.contains("输入追踪不可用"), "reject unrelated input trace");
     sample.renderer = RenderApi::Vulkan;
@@ -136,5 +141,13 @@ int main()
     check(gpu.steps.contains("GPU 执行时间不可用") && !gpu.steps.contains("实际重绘") &&
               gpu.title.contains("丢失 5 帧"),
           "gpu evidence and history loss");
+    sample.frames[0].resources = {.image_uploads = 2, .image_textures = 2};
+    sample.frames[1].resources = {.image_uploads = 5, .retired_images = 2, .image_textures = 1};
+    check(!frame_textures(sample, 0)[1].delta, "first retained frame has no reliable baseline");
+    const auto image = frame_textures(sample, 1)[1];
+    check(image.live == 1 && image.delta && image.delta->created == 1 && image.delta->retired == 2 &&
+              image.delta->uploaded == 3,
+          "texture columns use adjacent counters");
+    check(!frame_textures(sample, 2)[1].delta, "counter reset is not a zero delta");
     return failures ? 1 : 0;
 }

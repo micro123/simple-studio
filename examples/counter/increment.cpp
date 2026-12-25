@@ -1,5 +1,5 @@
 #include <libsimple/plugin/plugin_scope.hpp>
-#include <cmath>
+#include "samples.hpp"
 #include <libsimple/script/native_factory.hpp>
 
 namespace
@@ -31,11 +31,9 @@ namespace
             if (call.method == "sample")
             {
                 std::vector<ScriptValue> values;
-                for (int i = 0; i < 32; ++i)
+                for (auto value : samples(count))
                 {
-                    double x = double(i) * 0.32 + double(count) * 0.24;
-                    values.push_back(
-                        ScriptValue::signed_integer(std::lround(58 + 38 * std::sin(x) + 14 * std::sin(2 * x))));
+                    values.push_back(ScriptValue::signed_integer(value));
                 }
                 done(ScriptInvocationResult::value_result(ScriptValue::array(std::move(values))));
                 return ScriptNativeRequestHandle {1};

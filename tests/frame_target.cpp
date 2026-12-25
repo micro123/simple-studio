@@ -1,4 +1,5 @@
 #include "fixture.hpp"
+#include <libsimple/native_gui/ui_document.hpp>
 #include <libsimple/native_gui/text_controls.hpp>
 #include <format>
 #include <thread>
@@ -9,7 +10,9 @@ namespace
 {
     struct Pulse final: TextBlock
     {
-        bool slow {};
+        bool                                          slow {}, picture {};
+        std::shared_ptr<const std::vector<std::byte>> pixels =
+            std::make_shared<const std::vector<std::byte>>(8, std::byte {255});
 
         Pulse(): TextBlock("Pulse   /   No content changes") {}
 
@@ -27,6 +30,10 @@ namespace
                 std::this_thread::sleep_for(22ms);
             }
             TextBlock::on_draw(ctx);
+            if (picture)
+            {
+                take(ctx.image(Simple::Image::Frame {pixels, *pixels, 2, 1, 0, 0, 8}, {5, 5, 24, 12}));
+            }
         }
     };
 } // namespace
@@ -39,10 +46,13 @@ try
     options.window.width                         = 460;
     options.window.height                        = 220;
     options.runtime.worker_executor.worker_count = 2;
-    options.rendering                            = take(software_backend());
-    auto  app                                    = take(Application::create(std::move(options)));
-    auto &window                                 = app->window();
-    auto  root                                   = std::make_unique<Container>();
+    if (!std::getenv("STUDIO_TEST_GL"))
+    {
+        options.rendering = take(software_backend());
+    }
+    auto  app    = take(Application::create(std::move(options)));
+    auto &window = app->window();
+    auto  root   = std::make_unique<Container>();
     take(root->set_layout({.padding = 24, .gap = 18}));
     take(root->set_diagnostic_origin({{}, "Column", "Preview"}));
     auto  pulse = std::make_unique<Pulse>();
@@ -57,7 +67,21 @@ try
         "F6   Repeat unchanged redraws\nF7 or press Pulse   One slow layout frame\nF8   Fill the frame history");
     auto *other = instructions.get();
     root->append(std::move(instructions));
+    take(register_ui_controls());
+    auto resources = std::make_shared<UiResources>();
+    take(resources->set_snapshot({
+        {"value", str("Idle")}
+    }));
+    auto page = take(UiDocument::parse(R"(component Main { TextBlock Bound { Text: resource("value"); } })"));
+    root->append(take(page.instantiate(window, "Main", {.resources = resources})));
     window.set_root(std::move(root));
+    auto        change = take(window.register_shortcut(take(KeyGesture::parse("F9")),
+                                                       [&]
+                                                       {
+                                                    take(resources->set_snapshot({
+                                                        {"value", str("Changed")}
+                                                    }));
+                                                       }));
     TimerHandle timer;
     int         batch {}, remaining {};
     bool        pending {};
@@ -126,6 +150,12 @@ try
                                                   other->request_redraw();
                                                   other->request_redraw();
                                                   view->relayout();
+                                                   }));
+    auto image     = take(window.register_shortcut(take(KeyGesture::parse("F4")),
+                                                   [&]
+                                                   {
+                                                   view->picture = !view->picture;
+                                                   view->request_redraw();
                                                    }));
     auto overflow  = take(window.register_shortcut(take(KeyGesture::parse("F8")),
                                                    [&]

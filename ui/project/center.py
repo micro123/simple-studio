@@ -11,6 +11,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.environ["STUDIO_TOOLS"])
 import studio_project as projects
+from diagnostics import Diagnostics
 from authoring import BUILD, Plan, STATE, dump, local, pages_of, parse, references
 
 LIBSIMPLE_ABI = 1
@@ -23,6 +24,8 @@ fields = dict(
     kind="1    语言    Python",
     style="2    模板    空白",
     ready=False,
+    binding=False,
+    exception=False,
     undoable=False,
 )
 descriptor = {
@@ -51,6 +54,8 @@ descriptor = {
             "apply",
             "undo",
             "editor",
+            "binding",
+            "exception",
             "design",
             "run",
             "recent",
@@ -87,6 +92,8 @@ class Center:
         self.describe()
 
     def describe(self):
+        self.set("binding", False)
+        self.set("exception", False)
         self.set("title", f"{self.root.name}    /    {self.page}")
         self.set(
             "report",
@@ -217,30 +224,69 @@ class Center:
             [os.environ["STUDIO_PYTHON"], "-B", projects.__file__, "design", self.root]
         )
 
+    def jump(self, key):
+        if self.root != self.trace.root:
+            raise ValueError("项目已切换，请重新运行")
+        self.edit(*self.trace.positions[key])
+
+    def dispatch_binding(self):
+        self.jump("binding")
+
+    def dispatch_exception(self):
+        self.jump("exception")
+
     def dispatch_run(self):
-        if self.process is not None and self.process.poll() is None:
+        polling = self.process is not None
+        if polling and self.process.poll() is None:
             self.process.terminate()
             self.process.wait(timeout=6)
         if self.log:
             self.log.close()
+        self.trace = Diagnostics(self.root)
+        self.offset = 0
+        self.set("binding", False)
+        self.set("exception", False)
         self.log = tempfile.TemporaryFile()
         self.process = sp.Popen(
-            [os.environ["STUDIO_PYTHON"], "-B", projects.__file__, "run", self.root],
+            [
+                os.environ["STUDIO_PYTHON"],
+                "-B",
+                projects.__file__,
+                "run",
+                self.root,
+                "--diagnostics",
+                "--observe",
+                os.environ.get("STUDIO_OBSERVE", ""),
+            ],
             stdout=self.log,
             stderr=sp.STDOUT,
         )
-        self.host.timers.after(250, "poll")
+        if not polling:
+            self.host.timers.after(250, "poll")
         self.set("status", "已启动运行目标    再次点击可重启")
 
     def poll(self, event):
         if not self.process:
             return
         code = self.process.poll()
+        # Read the trailing diagnostics even when compilation wrote a large log.
+        size = os.fstat(self.log.fileno()).st_size
+        if size - self.offset > 262144:
+            self.offset = size - 262144
+            self.trace.partial = b""
+            self.trace.lines.appendleft("输出过长，已跳过较早的日志")
+        data = os.pread(self.log.fileno(), 262144, self.offset)
+        self.offset += len(data)
+        if data or code is not None:
+            self.trace.feed(data, code is not None)
+            if self.root == self.trace.root:
+                self.set("report", self.trace.render(code))
+                for key in ("binding", "exception"):
+                    self.set(key, key in self.trace.positions)
         if code is None:
             self.host.timers.after(300, "poll")
             return
-        self.log.seek(0)
-        self.set("report", self.log.read().decode(errors="replace")[-12000:])
+        self.log.close()
         self.set("status", f"运行目标退出    {code}")
         self.process = None
 

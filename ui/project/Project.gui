@@ -10,6 +10,8 @@ component Main {
         Background: "#191f2b"; Foreground: "#edf2ff"; Padding: 22; Gap: 12; Flex: 1;
         Row { Height: 38; Gap: 8;
             TextBlock { Text: "项目与源码"; FontWeight: 600; FontSize: 23; Flex: 1; }
+            Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Text: "绑定位置"; Width: 100; IsEnabled: resource("script.binding"); Style: "Tool"; Hover: "Hover"; on Click { script.Call("binding") } }
+            Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Text: "异常位置"; Width: 100; IsEnabled: resource("script.exception"); Style: "Tool"; Hover: "Hover"; on Click { script.Call("exception") } }
             Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Text: "编辑脚本"; Width: 100; Style: "Tool"; Hover: "Hover"; on Click { script.Call("editor") } }
             Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Text: "设计页面"; Width: 100; Style: "Tool"; Hover: "Hover"; on Click { script.Call("design") } }
             Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Text: "运行 / 重启"; Width: 120; Style: "Primary"; Hover: "Hover"; on Click { script.Call("run") } }

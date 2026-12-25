@@ -157,8 +157,9 @@ def books(root):
     model.on_stop()
 
 
-with tempfile.TemporaryDirectory() as directory:
-    root = Path(directory)
-    author(root)
-    templates(root)
-    books(root)
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        author(root)
+        templates(root)
+        books(root)

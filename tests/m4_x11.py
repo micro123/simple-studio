@@ -381,7 +381,7 @@ def generated(tmp):
             source.write_text(source.read_text().replace(old, new))
             build(project, load(Plan(project)))
             assert binary.stat().st_mtime_ns == before
-        code = project / "native/service.cpp"
+        code = project / "native/samples.hpp"
         code.write_text(
             code.read_text().replace("58 + 38", "62 + 38").replace("58+38", "62+38")
         )
@@ -406,20 +406,21 @@ def generated(tmp):
             assert p.wait(timeout=8) == 0, log.read_text()
 
 
-with tempfile.TemporaryDirectory(prefix="studio-m4-") as directory:
-    root = Path(directory)
-    log = root / "session.log"
-    env = dict(
-        os.environ,
-        XDG_STATE_HOME=directory,
-        XDG_DATA_HOME=directory,
-        TMPDIR=directory,
-        XDG_RUNTIME_DIR=directory,
-        XMODIFIERS="@im=none",
-        LIBSIMPLE_PLATFORM_BACKEND="x11",
-    )
-    env.pop("WAYLAND_DISPLAY", None)
-    for case in (preview, resources, custom, permission, books, center, generated):
-        if len(sys.argv) == 1 or case.__name__ in sys.argv[1:]:
-            print("X11", case.__name__, flush=True)
-            case(root)
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="studio-m4-") as directory:
+        root = Path(directory)
+        log = root / "session.log"
+        env = dict(
+            os.environ,
+            XDG_STATE_HOME=directory,
+            XDG_DATA_HOME=directory,
+            TMPDIR=directory,
+            XDG_RUNTIME_DIR=directory,
+            XMODIFIERS="@im=none",
+            LIBSIMPLE_PLATFORM_BACKEND="x11",
+        )
+        env.pop("WAYLAND_DISPLAY", None)
+        for case in (preview, resources, custom, permission, books, center, generated):
+            if len(sys.argv) == 1 or case.__name__ in sys.argv[1:]:
+                print("X11", case.__name__, flush=True)
+                case(root)

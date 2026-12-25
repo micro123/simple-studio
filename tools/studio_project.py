@@ -186,6 +186,7 @@ def native(plan, app, files):
     ):
         raise ValueError("已有同名模块、资源或服务")
     plan.put("native/CMakeLists.txt", (TEMPLATES / "project.cmake").read_text(), True)
+    plan.put("native/samples.hpp", (COUNTER / "samples.hpp").read_text(), True)
     plan.put("native/service.cpp", (COUNTER / "increment.cpp").read_text(), True)
     app["module"] = {"file": MODULE}
     app["script"].setdefault("services", []).append("counter.math")
@@ -340,7 +341,7 @@ def run_child(cmd, root):
             signal.signal(signal.SIGTERM, previous)
 
 
-def launch(plan, op, frames=0):
+def launch(plan, op, frames=0, diagnostics=False, observe=""):
     root = plan.root
     cfg = load(plan)
     page = cfg["page"]
@@ -397,6 +398,10 @@ def launch(plan, op, frames=0):
                 )
         (dest / "assets.json").write_text(dump(assets))
         cmd = [host, dest, "--backend", "x11", "--renderer", "software"]
+        if diagnostics:
+            cmd.append("--diagnostics")
+            if observe:
+                cmd += ["--observe", observe]
         if frames:
             cmd += ["--frames", str(frames)]
         return run_child(cmd, root)
@@ -433,6 +438,8 @@ def main():
     parser.add_argument("root", nargs="?", default=".")
     parser.add_argument("args", nargs="*")
     parser.add_argument("--page", default="")
+    parser.add_argument("--diagnostics", action="store_true")
+    parser.add_argument("--observe", default="")
     parser.add_argument("--frames", type=int, default=0)
     parser.add_argument("--apply", action="store_true")
     a = parser.parse_args()
@@ -445,6 +452,7 @@ def main():
             STUDIO_ROOT=str(plan.root),
             STUDIO_PAGE=a.page,
             STUDIO_BUTTON=a.button,
+            STUDIO_OBSERVE=a.observe,
             STUDIO_TOOLS=str(ROOT / "tools"),
         )
         return sp.call(
@@ -459,7 +467,7 @@ def main():
         )
         return
     if op in ("run", "design", "preview", "check", "build"):
-        return launch(plan, op, a.frames)
+        return launch(plan, op, a.frames, a.diagnostics, a.observe)
     if op in ("search", "references"):
         pages = pages_of(plan)
         if op == "search":

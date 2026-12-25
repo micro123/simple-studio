@@ -13,7 +13,8 @@
 #include "record.hpp"
 #include "trace.hpp"
 #include "input.hpp"
-#include "frame.hpp"
+#include "frame_export.hpp"
+#include "frame_panel.hpp"
 #include <algorithm>
 #include <charconv>
 #include <deque>
@@ -27,6 +28,7 @@ using namespace std::chrono_literals;
 namespace
 {
     using namespace StudioUi;
+    str frame_report_path;
 
     struct Subtree
     {
@@ -201,9 +203,8 @@ namespace
         bool                                 cancelling {};
         std::optional<StopSource>            interaction;
         bool                                 tracing {}, input_pending {}, frame_pending {};
-        size_t                               frame_index {};
-        Button                              *frame_button {}, *previous_frame {}, *next_frame {}, *slowest {};
-        Container                           *frame_bar {};
+        Button                              *frame_button {};
+        std::unique_ptr<FramePanel>          frame_panel;
         Button                              *input_button {};
         Button                              *trace_button {};
         Container                           *trace_panel {};
@@ -330,32 +331,15 @@ namespace
             }
             trace_panel = add<Container>(*details, {.padding = 10, .gap = 8});
             take(trace_panel->set_style({.background = colors.canvas}));
-            trace_title       = label(*trace_panel, "", colors.accent, 15, 600);
-            trace_summary     = label(*trace_panel, "", colors.text, 15, 600);
-            trace_metrics     = label(*trace_panel, "", colors.secondary_text, 14);
-            frame_bar         = add<Container>(*trace_panel, {.height = 34, .gap = 8}, Flow::Row);
-            auto frame_action = [&](str name, int direction)
-            {
-                auto *item = add<Button>(*frame_bar,
-                                         {
-                                             .height  = 34,
-                                             .padding = {10, 4},
-                                             .flex    = 1
-                },
-                                         std::move(name));
-                take(apply_fluent_button(*item, colors, false));
-                take(links.add(item->clicked.connect(
-                    [this, direction]
-                    {
-                        browse_frame(direction);
-                    })));
-                return item;
-            };
-            previous_frame = frame_action("上一帧", -1);
-            slowest        = frame_action("最慢帧", 0);
-            next_frame     = frame_action("下一帧", 1);
-            take(frame_bar->set_visibility(Visibility::Collapsed));
-            trace_steps = label(*trace_panel, "", colors.text, 14);
+            trace_title   = label(*trace_panel, "", colors.accent, 15, 600);
+            trace_summary = label(*trace_panel, "", colors.text, 15, 600);
+            trace_metrics = label(*trace_panel, "", colors.secondary_text, 14);
+            frame_panel   = std::make_unique<FramePanel>(*details, colors,
+                                                         [this](size_t index)
+                                                         {
+                                                           show_frame(index);
+                                                         });
+            trace_steps   = label(*trace_panel, "", colors.text, 14);
             for (auto *line : {trace_title, trace_summary, trace_metrics, trace_steps})
             {
                 line->set_wrap(true);
@@ -477,7 +461,7 @@ namespace
             take(trace_panel->set_visibility(Visibility::Collapsed));
             current.frames.reset();
             current.input.reset();
-            take(frame_bar->set_visibility(Visibility::Collapsed));
+            frame_panel->hide();
             take(frame_button->set_enabled(node && !task && !current.input_session));
             take(input_button->set_enabled(node && !task && !current.frame_session));
             take(trace_button->set_enabled(node && !task && !current.input_session && !current.frame_session));
@@ -676,34 +660,17 @@ namespace
             take(empty->set_text("连接目标应用后，在这里浏览控件层次。"));
         }
 
-        void browse_frame(int direction)
+        void show_frame(size_t index)
         {
             if (!current.frames || task)
             {
                 return;
             }
-            const auto &sample = *current.frames;
-            const auto  count  = sample.frames.size();
-            if ((direction < 0 && !frame_index) || (direction > 0 && frame_index + 1 >= count))
-            {
-                return;
-            }
-            const auto peak   = StudioLayout::slowest_frame(sample);
-            frame_index       = direction < 0 ? frame_index - 1 : direction > 0 ? frame_index + 1 : peak;
-            const auto report = StudioLayout::frame_report(sample, *current.tree, frame_index,
-                                                           current.input ? &*current.input : nullptr);
-            take(trace_title->set_text(report.title));
-            take(trace_summary->set_text(report.summary));
-            take(trace_metrics->set_text(report.metrics));
-            take(trace_steps->set_text(report.steps));
-            take(frame_bar->set_visibility(count > 1 ? Visibility::Visible : Visibility::Collapsed));
-            take(previous_frame->set_enabled(frame_index > 0));
-            take(next_frame->set_enabled(frame_index + 1 < count));
-            take(slowest->set_enabled(peak != frame_index));
-            take(trace_panel->set_visibility(Visibility::Visible));
-            details->set_scroll({});
+            auto *input = current.input ? &*current.input : nullptr;
+            frame_panel->show(*current.frames, *current.tree, index, input);
             if (verbose)
             {
+                const auto report = StudioLayout::frame_report(*current.frames, *current.tree, index, input);
                 std::cout << report.title << " " << report.summary << "\n"
                           << report.metrics << "\n"
                           << report.steps << std::endl;
@@ -804,10 +771,22 @@ namespace
                     current.frames              = std::move(result->frames);
                     if (current.frames)
                     {
-                        browse_frame(0);
+                        const auto peak = frame_panel->load(*current.frames, current.input ? &*current.input : nullptr);
+                        details->set_scroll({});
+                        show_frame(peak);
                         host_window.focus(details->id());
-                        feedback(current.frames->frames.size() > 1 ? "已停止帧采集。Alt+左 / 右切换帧，按 F5 刷新快照。"
-                                                                   : "已停止帧采集。按 F5 刷新快照。");
+                        if (!frame_report_path.empty() &&
+                            !StudioLayout::export_frames(frame_report_path, *current.frames,
+                                                         current.input ? &*current.input : nullptr))
+                        {
+                            feedback("帧报告写入失败，请检查输出路径。");
+                        }
+                        else
+                        {
+                            feedback(current.frames->frames.size() > 1
+                                         ? "已停止帧采集。Alt+左 / 右切换帧，按 F5 刷新快照。"
+                                         : "已停止帧采集。按 F5 刷新快照。");
+                        }
                     }
                     else
                     {
@@ -1176,7 +1155,7 @@ namespace
             }
             current.frames.reset();
             current.input.reset();
-            take(frame_bar->set_visibility(Visibility::Collapsed));
+            frame_panel->hide();
             if (frames)
             {
                 frame_pending = true;
@@ -1402,12 +1381,12 @@ namespace
             shortcut("Alt+Left",
                      [this]
                      {
-                         browse_frame(-1);
+                         frame_panel->step(-1);
                      });
             shortcut("Alt+Right",
                      [this]
                      {
-                         browse_frame(1);
+                         frame_panel->step(1);
                      });
             shortcut("F9",
                      [this]
@@ -1484,11 +1463,12 @@ try
     std::setlocale(LC_CTYPE, "");
     str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
     str     candidate, workspace_path;
-    bool              help {}, verbose {}, light {}, snapshot_only {}, empty_items {}, auto_preview {};
+    bool    help {}, verbose {}, light {}, snapshot_only {}, empty_items {}, auto_preview {};
     Subtree subtree;
     CommandLineParser parser;
     take(parser.add_flag("help", help, 'h', "显示帮助"));
     take(parser.add_flag("light", light, 'l', "使用浅色主题"));
+    take(parser.add_option("frame-report", frame_report_path, 0, "FILE", "将停止采集的帧会话追加到 JSONL 文件"));
     take(parser.add_option("record", record, 'r', "TEST.py", "连接单窗口应用，录制语义操作并导出 Python 测试"));
     take(parser.add_option("project", project, 'd', "DIR", "启用指定项目目录内的源码定位与单值修改"));
     take(parser.add_option("workspace", workspace_path, 0, "FILE", "创建或重开受信任的工作区，重开时无需项目参数"));
@@ -1575,9 +1555,9 @@ try
             {
                 workbench.show_preview();
             }
-            std::unique_ptr<Studio>  inspector;
-            Connection               retired;
-            WindowId                 inspector_id {};
+            std::unique_ptr<Studio> inspector;
+            Connection              retired;
+            WindowId                inspector_id {};
             workbench.close_inspector = [&]
             {
                 if (auto *window = app->find_window(inspector_id))

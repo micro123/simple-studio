@@ -19,6 +19,17 @@ def launch(command, output, env):
         child = subprocess.Popen(command, env=env, stdout=stream, stderr=stream)
     try:
         yield child
+    except Exception:
+        if "STUDIO_ARTIFACTS" in env and child.poll() is None:
+            try:
+                subprocess.run(
+                    ["import", "-window", "root", Path(env["STUDIO_ARTIFACTS"]) / "failure.png"],
+                    env=env,
+                    timeout=4,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        raise
     finally:
         if child.poll() is None:
             child.terminate()

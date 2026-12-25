@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "kind": "python",
+  "pages": [
+    "Main.gui"
+  ],
+  "page": "Main.gui",
+  "configuration": "Release",
+  "sdk": "source",
+  "host": "",
+  "preview_host": "",
+  "target": "application"
+}

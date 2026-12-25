@@ -33,7 +33,7 @@ function(studio_executable name)
 endfunction()
 
 find_package(nlohmann_json 3.12 CONFIG REQUIRED)
-studio_executable(simple-studio src/main.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
+studio_executable(simple-studio src/main.cpp src/frame_panel.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
                   src/workspace.cpp src/design.cpp src/design_input.cpp src/design_component.cpp src/design_model.cpp
                   src/selection_properties.cpp src/selection_panel.cpp src/design_options.cpp
                   src/resources.cpp src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
@@ -220,6 +220,7 @@ if(STUDIO_LIBSIMPLE_SOURCE_DIR AND TARGET libsimple_script_lua AND TARGET libsim
     DEPENDS libsimple_app_host libsimple_script_lua libsimple_script_python studio_counter_math)
 endif()
 if(TARGET studio-script-examples AND TEST studio_design_x11)
+  studio_executable(studio-benchmark tests/benchmark.cpp)
   add_test(NAME studio_script_x11
     COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -noreset -dpi 96"
             "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/script_x11.py"
@@ -265,4 +266,17 @@ if(TARGET studio-script-examples AND TEST studio_design_x11)
   set_tests_properties(studio_project_tools studio_live_x11 PROPERTIES
     ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 160)
   set_tests_properties(studio_live_x11 PROPERTIES RESOURCE_LOCK studio_x11)
+endif()
+
+if(TARGET studio-benchmark)
+  add_test(NAME studio_regression_x11
+    COMMAND xvfb-run -a -s "-screen 0 1700x1000x24 -noreset -dpi 96"
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m5_regression.py")
+  add_test(NAME studio_frame_textures
+    COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -noreset -dpi 96"
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/frame_navigation.py"
+            "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-frame-target>")
+  set_tests_properties(studio_regression_x11 PROPERTIES ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR}")
+  set_tests_properties(studio_frame_textures PROPERTIES ENVIRONMENT "STUDIO_TEST_GL=1;LIBGL_ALWAYS_SOFTWARE=1")
+  set_tests_properties(studio_regression_x11 studio_frame_textures PROPERTIES RESOURCE_LOCK studio_x11 TIMEOUT 240)
 endif()

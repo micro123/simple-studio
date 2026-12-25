@@ -1,0 +1,24 @@
+{
+  "projects": {
+    "counter": {
+      "main": [
+        {"id":"model","stage":"model","parameters":["counter.lua","counter.py"],"command":["{python}","-B","../tests/m5_cases.py","model","{param}"]},
+        {"id":"traceback","stage":"interaction","source":"counter/Main.gui:6","command":["{python}","-B","../tests/m5_cases.py","lua_error"]},
+        {"id":"increment","stage":"interaction","parameters":["counter.lua","counter.py"],"source":"counter/Main.gui:6","command":["{python}","-B","../tests/m5_cases.py","counter","{param}"]}
+      ]
+    },
+    "books": {
+      "main": [
+        {"id":"database","stage":"model","source":"books/books.py:172","command":["{python}","-B","../tests/m5_cases.py","model","books"]},
+        {"id":"edit-confirm","stage":"interaction","source":"books/Main.gui:7","command":["{python}","-B","../tests/m5_cases.py","books"]}
+      ],
+      "edit": [
+        {"id":"save","stage":"interaction","parameters":["exception","jump"],"source":"books/Edit.gui:10","command":["{python}","-B","../tests/m5_cases.py","{param}"]}
+      ]
+    },
+    "ledger": {
+      "main": [{"id":"matrix","stage":"visual","plan":"ledger/Main.preview.json"}],
+      "edit": [{"id":"matrix","stage":"visual","plan":"ledger/Edit.preview.json"}]
+    }
+  }
+}
