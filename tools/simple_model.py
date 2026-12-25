@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import asyncio
 from copy import deepcopy
 
 
@@ -76,6 +77,19 @@ class Model(metaclass=ModelMeta):
     def after(self, delay_ms, callback):
         name = callback.__name__
         return self._simple_host.timers.after(delay_ms, name)
+
+    async def choose_file(self, request):
+        """Use an injected asynchronous file service and return None on cancel."""
+        service = getattr(self._simple_host, "files", None)
+        if service is None:
+            return None
+        return await service.select(request)
+
+    async def call_service(self, name, *arguments):
+        service = getattr(self._simple_host, "services", None)
+        if service is None:
+            raise RuntimeError("script service is unavailable")
+        return await service.call(name, *arguments)
 
 
 class ObservableList(list):
