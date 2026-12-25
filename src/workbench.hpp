@@ -39,7 +39,7 @@ namespace StudioProject
 
         std::set<str>                favorites;
         std::map<str, View>          views;
-        bool                         light {};
+        bool                         light {}, grouped {true}, filtering {};
         void                         load();
         static std::filesystem::path state_dir();
     };

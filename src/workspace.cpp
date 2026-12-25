@@ -75,6 +75,8 @@ namespace StudioProject
         active    = data.at("active").get<str>();
         documents = data.at("documents").get<std::vector<str>>();
         layout    = take(parse_dock_workspace(data.at("layout").dump()));
+        grouped   = data.value("group_properties", true);
+        filtering = data.value("show_property_search", false);
         favorites = data.value("favorites", std::set<str> {});
         if (data.contains("views"))
         {
@@ -279,17 +281,19 @@ namespace StudioProject
             }
         }
         Json data = {
-            {"format",    "simple-studio.workspace"                                         },
-            {"project",   Path {root.native()}.path()                                       },
-            {"entry",     Path {entry.native()}.path()                                      },
-            {"light",     !dark                                                             },
-            {"host",      settings.host.empty() ? str {} : preview_host.path()              },
-            {"candidate", run_session ? Path {run_session->profile.native()}.path() : str {}},
-            {"active",    active ? index.files[*active].name : str {}                       },
-            {"favorites", favorites                                                         },
-            {"views",     views                                                             },
-            {"documents", opened                                                            },
-            {"layout",    Json::parse(*layout)                                              }
+            {"format",               "simple-studio.workspace"                                         },
+            {"project",              Path {root.native()}.path()                                       },
+            {"entry",                Path {entry.native()}.path()                                      },
+            {"light",                !dark                                                             },
+            {"host",                 settings.host.empty() ? str {} : preview_host.path()              },
+            {"candidate",            run_session ? Path {run_session->profile.native()}.path() : str {}},
+            {"active",               active ? index.files[*active].name : str {}                       },
+            {"group_properties",     grouped                                                           },
+            {"show_property_search", filtering                                                         },
+            {"favorites",            favorites                                                         },
+            {"views",                views                                                             },
+            {"documents",            opened                                                            },
+            {"layout",               Json::parse(*layout)                                              }
         };
         if (auto result = publish_json(settings.file, data); !result)
         {

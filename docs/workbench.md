@@ -84,3 +84,22 @@ python -B tests/project_run_win32.py build/simple-studio.exe build/studio-source
 ```
 
 `STUDIO_TEST_FONT` 指向本地测试字体文件，`STUDIO_I18N` 指向 `simple-i18n` 可执行文件。
+
+## M17 工作台布局和拖动测量
+
+在 `48ff041` 上加入 M17 的面板偏好和帧测量。工作区保存 Dock 布局、属性分类或名称排序以及筛选栏的开关，筛选字符串不写入工作区。还原默认布局会恢复分类并隐藏筛选栏。
+
+```powershell
+python -B tests/project_workspace_win32.py build-m6/simple-studio.exe build-m6/studio-source-target-Release.studio.json
+python -B tests/resize_win32.py build-m6/simple-studio.exe
+```
+
+Windows x64、150% DPI、Release、空闲交互桌面。工作区脚本隔离状态目录，实际打开第二个文档、隐藏大纲、切换排序与筛选，重开后核对两套主题、当前标签、Dock 布局、属性偏好及工具未自动启动。实看筛选栏与名称排序高亮、缩窄后的属性面板，名称列、编辑器、色块与工具栏可辨认。F9 切换和鼠标分隔条命中通过。
+
+| 操作 | 成功帧 | 帧耗时 P95（ms） | 布局 P95（ms） | 消息往返 P95（ms） |
+| --- | ---: | ---: | ---: | ---: |
+| 属性关闭时缩放 | 68 | 3.990 | 0.607 | 1.78 |
+| 属性打开时缩放 | 68 | 4.878 | 0.931 | 3.10 |
+| 拖动属性分隔条 | 65 | 4.363 | 0.732 | 0.90 |
+
+脚本在子进程启用 `STUDIO_FRAME_TIMINGS` 和 `--verbose`。输出目录中的 `resize.log` 由复跑生成。每条 timing 依次记录提交序号、逻辑宽高、绘制命令数、总耗时及准备、布局、记录、渲染、交换、接纳微秒数。独立计算各列分位数。帧耗时覆盖窗口交换返回，不衡量显示器实际刷新或合成器延迟。未复现持续卡顿，不能据此认定后台编译时的卡顿原因。

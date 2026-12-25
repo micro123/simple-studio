@@ -376,6 +376,8 @@ namespace StudioProject
             auto zh     = take(I18n::load_catalog(std::as_bytes(std::span(translations)), *source));
             return take(I18n::prepare_snapshot("zh-CN", {}, {source}, {zh}));
         }();
+        grouped   = settings.grouped;
+        filtering = settings.filtering;
         properties->set_locale_snapshot(grid_locale);
         take(properties->set_compact_layout(true, false));
         take(field_selector->set_editable(false));
@@ -848,6 +850,12 @@ namespace StudioProject
                         }
                         else if (active)
                         {
+                            grouped   = true;
+                            filtering = false;
+                            if (!designing)
+                            {
+                                update_property_view();
+                            }
                             open(*active, {}, true);
                         }
                     });
@@ -922,9 +930,24 @@ namespace StudioProject
                  });
         if (verbose)
         {
+            const bool measure = std::getenv("STUDIO_FRAME_TIMINGS") != nullptr;
             take(links.add(window.presented.connect(
-                [this](const FrameStatistics &frame)
+                [this, measure](const FrameStatistics &frame)
                 {
+                    if (measure)
+                    {
+                        const auto us = [](Duration d)
+                        {
+                            return std::chrono::duration_cast<std::chrono::microseconds>(d).count();
+                        };
+                        std::cout << std::format("timing {} {} {} {} {} {} {} {} {} {} {}\n", frame.submitted,
+                                                 int(frame.size.x), int(frame.size.y), int(frame.recorded_commands),
+                                                 us(frame.frame_duration), us(frame.timings.setup),
+                                                 us(frame.timings.layout), us(frame.timings.record),
+                                                 us(frame.timings.render), us(frame.timings.swap),
+                                                 us(frame.timings.accept))
+                                  << std::flush;
+                    }
                     if (!report)
                     {
                         return;
