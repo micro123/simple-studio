@@ -1,0 +1,33 @@
+{
+  "applicationId": "studio.ledger",
+  "mode": "gui",
+  "script": {
+    "entry": "ledger.py",
+    "items": "rows"
+  },
+  "resources": {
+    "heading": "Income and expenses",
+    "add": "Add",
+    "remove": "Remove",
+    "amountLabel": "Amount · Enter to save",
+    "save": "Save",
+    "query": "Refresh",
+    "fail": "Test error",
+    "cancel": "Cancel",
+    "background": "#162332",
+    "ink": "#eef4fa",
+    "accent": "#3264ba",
+    "family": "Noto Sans CJK SC",
+    "space": 10
+  },
+  "windows": [
+    {
+      "id": "main",
+      "title": "Studio Ledger",
+      "page": "Main.gui",
+      "component": "Main",
+      "width": 460,
+      "height": 540
+    }
+  ]
+}

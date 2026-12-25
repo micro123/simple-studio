@@ -48,16 +48,10 @@ namespace StudioProject
             }
         }
         designing = !designing;
-        for (Control *item : {reference_rule, reference_heading, static_cast<Control *>(references)})
-        {
-            take(item->set_visibility(designing ? Visibility::Collapsed : Visibility::Visible));
-        }
-        auto tracks = property_tracks;
-        if (designing)
-        {
-            tracks.resize(5);
-        }
-        take(property_grid->set_grid_rows(std::move(tracks)));
+        take(property_grid->set_visibility(designing ? Visibility::Collapsed : Visibility::Visible));
+        take(selection_grid->set_visibility(designing ? Visibility::Visible : Visibility::Collapsed));
+        inspected.reset();
+        design_tree = {};
         design_file.reset();
         note(designing ? "设计模式    选择控件或添加子项" : "源码模式");
     }
@@ -114,8 +108,16 @@ namespace StudioProject
         input.height   = config.contains("height") ? config["height"].dump() : "360";
         input.language = config.value("language", input.language);
         StudioProfile::model_resources(input, config);
+        const auto night = preview_dark.value_or(config.value("dark", dark));
+        input.language   = preview_language.value_or(input.language);
+        input.resources  = take(StudioProfile::resources(root, config, input.language, night)).dump();
+        if (empty_items && config.contains("sample"))
+        {
+            config["sample"]["items"] = StudioProfile::Json::array();
+            input.sample              = config["sample"].dump();
+        }
         auto spec    = take(parse_preview_settings(input));
-        auto context = take(make_preview_context(spec, config.value("dark", dark)));
+        auto context = take(make_preview_context(spec, night));
         take(canvas->set_layout({.width = float(spec.width), .height = float(spec.height)}));
         take(canvas->show(frozen, component, std::move(context.ui)));
         take(canvas->set_visibility(Visibility::Visible));
@@ -154,6 +156,7 @@ namespace StudioProject
                 }
             }
         }
+        design_tree  = std::move(tree);
         canvas_ready = true;
     }
 
@@ -174,6 +177,14 @@ namespace StudioProject
         {
             return;
         }
+        // Leave enough vertical space for a property row, its editor and actions on small displays.
+        auto        layout = design_surface->layout();
+        const float height = std::clamp(float(window.native_window()->size().y) - 377.f, 183.f, 288.f);
+        if (layout.height != height)
+        {
+            layout.height = height;
+            take(design_surface->set_layout(layout));
+        }
         auto &doc    = *index.files[*active].session.document();
         auto  source = doc.snapshot();
         if (design_file != active || design_revision != doc.revision())
@@ -186,6 +197,9 @@ namespace StudioProject
             design_node     = 0;
             definition.reset();
             selected.clear();
+            design_tree = {};
+            attributes.clear();
+            filter_attributes();
             mounted.clear();
             hit_nodes.clear();
             canvas_ready = false;
@@ -276,8 +290,14 @@ namespace StudioProject
         }
         if (current != design_node)
         {
+            if (!keep_selection.empty() && keep_selection.front() == current)
+            {
+                selected = std::move(keep_selection);
+            }
+            keep_selection.clear();
             if (selected.empty() || selected.front() != current)
             {
+                attribute_name.clear();
                 selected = {current};
             }
             design_node = current;
@@ -351,6 +371,7 @@ namespace StudioProject
                                          (node.dynamic ? "    动态结构只读" : "")));
         }
         component_info(true);
+        refresh_attributes();
         report = true;
     }
 
@@ -372,6 +393,10 @@ namespace StudioProject
         }
         if (!extend)
         {
+            if (node != design_node)
+            {
+                attribute_name.clear();
+            }
             selected = {node};
         }
         else if (std::erase(selected, node) && !selected.empty())

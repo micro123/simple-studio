@@ -1,4 +1,5 @@
-#include "../src/design_model.hpp"
+#include "../src/selection_properties.hpp"
+#include <algorithm>
 #include <iostream>
 
 using namespace StudioProject;
@@ -19,6 +20,56 @@ int main(int argc, char **argv)
             ++failures;
         }
     };
+
+    auto multi = UiSourceBuffer::create(R"(style Shared { FontSize: 18; }
+component Main { Panel {
+    Button A { Width: 90; Style: "Shared"; Text: "A"; }
+    TextBlock B { Width: 130; FontSize: 16; Text: model.name; }
+} })");
+    if (!multi)
+    {
+        return 1;
+    }
+    auto            &sheet   = **multi;
+    const auto       initial = sheet.text();
+    constexpr size_t pair[] {2, 3};
+    auto             common = common_properties(*sheet.snapshot(), pair);
+    auto             width  = std::ranges::find(common, "Width", &SelectionProperty::name);
+    auto             size   = std::ranges::find(common, "FontSize", &SelectionProperty::name);
+    auto             label  = std::ranges::find(common, "Text", &SelectionProperty::name);
+    check(width != common.end() && width->mixed && width->local == 2 && width->matches("本地", "wIdTH") &&
+              !width->matches("样式", "width"),
+          "filter common width and mixed local values");
+    check(size != common.end() && size->mixed && size->local == 1 && size->matches("样式", "Font"),
+          "partial local override");
+    check(label != common.end() && label->locked, "expression protected in selection");
+    for (str name : {"Foreground", "Margin", "FontFamily", "HorizontalAlignment", "IsEnabled"})
+    {
+        check(std::ranges::find(common, name, &SelectionProperty::name) != common.end(), name.c_str());
+    }
+    check(std::ranges::find(common, "Shortcut", &SelectionProperty::name) == common.end(),
+          "hide properties specific to one type");
+    auto rev = sheet.revision();
+    check(!change_literals(sheet, rev, pair, "Width", "-100") &&
+              !change_literals(sheet, rev, pair, "Text", "\"replace\"") &&
+              !change_literals(sheet, rev, pair, "Text", {}) && sheet.text() == initial && !sheet.can_undo(),
+          "invalid edits are atomic");
+    check(bool(change_literals(sheet, rev, pair, "Width", "142")) && !change_literals(sheet, rev, pair, "Width", "152"),
+          "one transaction and stale rejection");
+    check(sheet.text().contains("Width: 142;") && !sheet.text().contains("Width: 130;") && sheet.undo() &&
+              sheet.text() == initial,
+          "undo batch width");
+    check(change_literals(sheet, sheet.revision(), pair, "FontSize", {}) && !sheet.text().contains("FontSize: 16;") &&
+              sheet.text().contains("FontSize: 18;") && sheet.undo() && sheet.text() == initial,
+          "reset preserves shared style");
+    check(change_literals(sheet, sheet.revision(), pair, "FontSize", "22") && sheet.text().contains("FontSize: 22") &&
+              sheet.undo() && sheet.text() == initial,
+          "add and edit local overrides together");
+    check(change_literals(sheet, sheet.revision(), pair, "Margin", "\"8 4\"") && sheet.undo(), "margin preset");
+    check(change_literals(sheet, sheet.revision(), pair, "Foreground", "\"#2563eb\"") && sheet.undo(), "color preset");
+    check(change_literals(sheet, sheet.revision(), pair, "HorizontalAlignment", "\"Center\"") && sheet.undo(),
+          "enum choice");
+    check(change_literals(sheet, sheet.revision(), pair, "FontFamily", "\"monospace\"") && sheet.undo(), "font preset");
 
     auto project = read(fs::canonical(argv[1]), "Main.gui");
     if (!project || project->files.size() != 2)

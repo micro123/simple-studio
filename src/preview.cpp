@@ -1,3 +1,4 @@
+#include "profile.hpp"
 #include "preview.hpp"
 #include "widgets.hpp"
 #include <libsimple/image/image_asset.hpp>
@@ -36,30 +37,37 @@ namespace
         std::vector<Check>           checks;
         std::vector<PreviewPreset>   presets;
         std::vector<PreviewSettings> settings;
+        std::set<str>                bounds_checks;
         str                          ready_node;
         int                          ready_ms {};
         Json                         config;
         fs::path                     output, baseline;
     };
 
-    Plan load_plan(const fs::path &path)
+    Plan load_plan(const fs::path &path, bool empty_items)
     {
         std::ifstream stream(path);
         if (!stream)
         {
             throw std::runtime_error("无法读取预览计划 " + Path {path.native()}.path());
         }
-        const auto data  = Json::parse(stream);
-        auto       page  = data.at("page").get<str>();
-        auto       entry = data.at("entry").get<str>();
+        auto data = Json::parse(stream);
+        if (empty_items)
+        {
+            data.at("sample")["items"] = Json::array();
+        }
+        const auto directory = fs::canonical(path.parent_path().empty() ? "." : path.parent_path());
+        auto       page      = data.at("page").get<str>();
+        auto       entry     = data.at("entry").get<str>();
         if (page.empty() || page.contains('\0') || entry.empty() || entry.contains('\0'))
         {
             throw std::runtime_error("页面或入口无效");
         }
         auto document = take(UiDocument::load(Path {(path.parent_path() / fs::u8path(page)).native()}));
         Plan plan {page, entry, take(document.freeze_imports())};
-        plan.ready_node = data.value("ready_node", str {});
-        plan.ready_ms   = data.value("ready_ms", 1000);
+        plan.bounds_checks = data.value("check_bounds", std::set<str> {});
+        plan.ready_node    = data.value("ready_node", str {});
+        plan.ready_ms      = data.value("ready_ms", 1000);
         if (plan.ready_ms < 1 || plan.ready_ms > 5000)
         {
             throw std::runtime_error("ready_ms 范围为 1 至 5000");
@@ -105,7 +113,7 @@ namespace
                 {
                     input.width     = width.dump();
                     input.language  = language;
-                    input.resources = data.at("languages").at(language).dump();
+                    input.resources = take(StudioProfile::resources(directory, data, language, dark)).dump();
                     auto settings   = take(parse_preview_settings(input));
                     if (settings.width * settings.height > 2'000'000)
                     {
@@ -204,6 +212,7 @@ namespace
         str                              comparison;
         bool                             changed {};
         std::vector<Finding>             findings;
+        Json                             diagnostics = Json::array();
     };
 
     size_t difference(const Platform::Image &a, const Platform::Image &b)
@@ -333,6 +342,32 @@ namespace
             {
                 sample.image = std::make_shared<Platform::Image>(std::move(shot->pixels));
                 sample.tree  = std::move(topology);
+                for (auto &part : tree.nodes)
+                {
+                    auto issue = [&](const str &kind, const UiSourceLocation &where, const str &property)
+                    {
+                        sample.diagnostics.push_back({
+                            {"kind",     kind                        },
+                            {"file",     Path {where.file}.filename()},
+                            {"line",     where.line                  },
+                            {"column",   where.column                },
+                            {"node",     part.origin.name            },
+                            {"property", property                    }
+                        });
+                    };
+                    if (part.has_layout && plan.bounds_checks.contains(part.origin.name) &&
+                        (part.clip.width + .01f < part.bounds.width || part.clip.height + .01f < part.bounds.height))
+                    {
+                        issue("clipped", part.origin.source, {});
+                    }
+                    for (auto &binding : part.bindings)
+                    {
+                        if (binding.last_error)
+                        {
+                            issue("binding", binding.source, binding.property);
+                        }
+                    }
+                }
             }
             else if (sample.tree != topology || sample.image->pixels != shot->pixels.pixels)
             {
@@ -442,15 +477,16 @@ namespace
                 });
             }
             Json row = {
-                {"index",   i                   },
-                {"preset",  plan.presets[i].name},
-                {"tree",    tree                },
-                {"checks",  checks              },
-                {"ready",   !sample.uncertain   },
-                {"timeout", sample.timed_out    },
-                {"image",   file                },
-                {"width",   img.width           },
-                {"height",  img.height          }
+                {"index",       i                   },
+                {"preset",      plan.presets[i].name},
+                {"tree",        tree                },
+                {"checks",      checks              },
+                {"diagnostics", sample.diagnostics  },
+                {"ready",       !sample.uncertain   },
+                {"timeout",     sample.timed_out    },
+                {"image",       file                },
+                {"width",       img.width           },
+                {"height",      img.height          }
             };
             if (!previous.is_null())
             {
@@ -703,7 +739,7 @@ namespace
                 const bool  same   = same_tree(i);
                 language_delta[i]  = difference(*s.image, *batch.samples[i ^ 2].image);
                 theme_delta[i]     = difference(*s.image, *batch.samples[i ^ 1].image);
-                bool review        = s.uncertain || !same || s.changed;
+                bool review        = s.uncertain || !same || s.changed || !s.diagnostics.empty();
                 bool overflow      = false;
                 Json checks        = Json::array();
                 for (const auto &f : s.findings)
@@ -902,11 +938,11 @@ namespace
 } // namespace
 
 int run_preview(const std::string &file, bool light, bool verbose, const std::string &output,
-                const std::string &baseline, bool snapshot_only)
+                const std::string &baseline, bool snapshot_only, bool empty_items)
 {
     take(register_ui_controls());
     take(register_preview_models());
-    auto plan     = load_plan(fs::u8path(file));
+    auto plan     = load_plan(fs::u8path(file), empty_items);
     plan.output   = fs::u8path(output);
     plan.baseline = fs::u8path(baseline);
     ApplicationOptions options;

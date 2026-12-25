@@ -1,0 +1,10 @@
+component Main {
+    Panel Root {
+        Padding: 24; Gap: 12; Flex: 1;
+        TextBlock { Text: "Counter"; FontSize: 18; }
+        TextBlock Count { Text: resource("script.count"); FontSize: 32; }
+        Button Increment { Text: "Increment"; Height: 40; IsEnabled: !script.Busy; on Click { script.Call("increment") } }
+        TextBlock Phase { Text: resource("script.phase"); }
+        TextBlock { Text: script.Status; }
+    }
+}

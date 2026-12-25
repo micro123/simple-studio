@@ -1,0 +1,28 @@
+// The two actions share the same style. Only the first overrides its font size.
+style ActionStyle {
+    FontSize: 16;
+    Foreground: "#ffffff";
+    Background: "#285eb5";
+    BorderWidth: 0;
+}
+
+component Main {
+    Panel Settings {
+        FontFamily: "sans-serif";
+        Padding: 16;
+        Gap: 10;
+        Button Apply {
+            Text: "Apply";
+            Width: 160;
+            Height: 40;
+            Style: "ActionStyle";
+            FontSize: 20;
+        }
+        Button Revert {
+            Text: "Revert";
+            Width: 120;
+            Height: 40;
+            Style: "ActionStyle";
+        }
+    }
+}

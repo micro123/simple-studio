@@ -1,6 +1,7 @@
 #pragma once
 #include <libsimple/native_gui/preview_settings.hpp>
 #include <libsimple/core/i18n/resources.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <set>
@@ -56,18 +57,78 @@ namespace StudioProfile
         {
             return invalid("预览配置需要有效的 JSON 对象，键名不能重复");
         }
-        for (auto key : {"resources", "sample", "alternate"})
+        for (auto key : {"resources", "sample", "alternate", "bindings", "languages"})
         {
             if (config.contains(key) && !config[key].is_object())
             {
                 return invalid(str(key) + " 需要 JSON 对象");
             }
         }
-        for (auto key : {"definitions", "catalog", "context", "translation_project"})
+        for (auto key : {"definitions", "catalog", "context", "translation_project", "theme"})
         {
             if (config.contains(key) && (!config[key].is_string() || config[key].get_ref<const str &>().contains('\0')))
             {
                 return invalid(str(key) + " 需要有效字符串");
+            }
+        }
+        if (config.contains("bindings"))
+        {
+            const auto &schema     = config.at("bindings");
+            auto        valid_name = [](std::string_view name)
+            {
+                return !name.empty() &&
+                       name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") ==
+                           str::npos &&
+                       !(name.front() >= '0' && name.front() <= '9');
+            };
+            if ((schema.contains("commands") && !schema.at("commands").is_object()) ||
+                (schema.contains("fields") && !schema.at("fields").is_object()) ||
+                (schema.contains("root") && schema.at("root") != "model" && schema.at("root") != "script"))
+            {
+                return invalid("绑定描述需要 fields、commands 对象和受支持的模型根");
+            }
+            if (schema.contains("fields"))
+            {
+                for (const auto &[path, spec] : schema.at("fields").items())
+                {
+                    if ((!path.starts_with("script.") && !path.starts_with("model.")) || !spec.is_object() ||
+                        !spec.contains("type") || !spec.at("type").is_string() ||
+                        (spec.contains("writable") && !spec.at("writable").is_boolean()) ||
+                        (spec.contains("setter") && !spec.at("setter").is_string()) ||
+                        (spec.contains("constraint") && !spec.at("constraint").is_string()))
+                    {
+                        return invalid("字段描述无效    " + path);
+                    }
+                    std::string_view rest(path);
+                    for (;;)
+                    {
+                        auto dot = rest.find('.');
+                        if (!valid_name(rest.substr(0, dot)))
+                        {
+                            return invalid("字段路径无效    " + path);
+                        }
+                        if (dot == str::npos)
+                        {
+                            break;
+                        }
+                        rest.remove_prefix(dot + 1);
+                    }
+                }
+            }
+            if (schema.contains("commands"))
+            {
+                for (const auto &[name, args] : schema.at("commands").items())
+                {
+                    if (!valid_name(name) || !args.is_array() ||
+                        !std::ranges::all_of(args,
+                                             [](const Json &arg)
+                                             {
+                                                 return arg.is_string();
+                                             }))
+                    {
+                        return invalid("命令描述无效    " + name);
+                    }
+                }
             }
         }
         if (config.contains("catalog") && !config.contains("definitions"))
@@ -125,6 +186,79 @@ namespace StudioProfile
             return std::unexpected(path.error());
         }
         return I18n::load_definitions_file(*path);
+    }
+
+    inline Result<Json> read_theme(const fs::path &root, const fs::path &relative)
+    {
+        auto path = local(root, relative);
+        if (!path)
+        {
+            return std::unexpected(path.error());
+        }
+        std::error_code ec;
+        if (fs::file_size(root / relative, ec) > 128 * 1024)
+        {
+            return invalid("主题文件超过 128 KiB");
+        }
+        auto file = NativeGui::read_ui_source_file(*path);
+        if (!file)
+        {
+            return std::unexpected(file.error());
+        }
+        auto theme = parse(file->text);
+        if (!theme)
+        {
+            return theme;
+        }
+        for (auto mode : {"light", "dark", "assets"})
+        {
+            if (!theme->contains(mode) || !theme->at(mode).is_object())
+            {
+                return invalid(str("主题缺少 ") + mode);
+            }
+            for (auto &[key, value] : theme->at(mode).items())
+            {
+                if (key.empty() || value.is_structured() || value.is_null() ||
+                    (str(mode) == "assets" && !value.is_string()))
+                {
+                    return invalid("主题值无效    " + key);
+                }
+            }
+        }
+        return theme;
+    }
+
+    inline Result<Json> resources(const fs::path &root, const Json &config, const str &language, bool dark)
+    {
+        Json result = Json::object();
+        if (config.contains("theme"))
+        {
+            auto theme = read_theme(root, config.at("theme").get<fs::path>());
+            if (!theme)
+            {
+                return std::unexpected(theme.error());
+            }
+            result = theme->at(dark ? "dark" : "light");
+            for (auto &[key, file] : theme->at("assets").items())
+            {
+                auto asset = local(root, file.get<fs::path>());
+                if (asset)
+                {
+                    result[key] = asset->to_string();
+                }
+            }
+        }
+        if (config.contains("languages"))
+        {
+            const auto &languages = config.at("languages");
+            if (!languages.contains(language) || !languages.at(language).is_object())
+            {
+                return invalid("未配置语言    " + language);
+            }
+            result.update(languages.at(language));
+        }
+        result.update(config.value("resources", Json::object()));
+        return result;
     }
 
     inline void model_resources(NativeDesigner::PreviewSettingsInput &input, const Json &config)

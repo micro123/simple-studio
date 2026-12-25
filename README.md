@@ -9,6 +9,8 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 | 调整停靠面板、查看快捷键、预览工作台自身 | [项目工作台界面](docs/workbench.md) |
 | 第一次打开项目、预览、运行和定位 | [快速入门](docs/getting-started.md) |
 | 补全属性、修改控件结构 | [编辑与诊断](docs/s7-editing.md)、[画布与组件设计](docs/m2-design.md) |
+| 多选编辑公共属性、移除覆盖、定位共享样式 | [S16 选区属性与样式来源](docs/s16-properties.md) |
+| 运行 Lua、Python 和 C++ 混合样例，配置绑定和共享主题 | [M3 绑定与脚本应用](docs/m3-validation.md) |
 | 定位资源、编译译文、切换语言 | [资源与译文](docs/s9-resources.md) |
 | 复跑失败步骤、比较截图、分析慢帧 | [测试管理](docs/s10-results.md)、[运行时分析](docs/s11-frames.md) |
 | 给已有应用配置预览、检查器和测试 | [项目接入](docs/project-integration.md) |

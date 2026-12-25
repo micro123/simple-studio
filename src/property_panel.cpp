@@ -70,12 +70,15 @@ namespace StudioProject
         {
             sync_properties(true);
         }
-        window.focus(key == "project" ? files->id() : key == "outline" ? outline->id() : properties->id());
+        window.focus(key == "project"   ? files->id()
+                     : key == "outline" ? outline->id()
+                     : designing        ? search_attribute->id()
+                                        : properties->id());
     }
 
     void Workbench::sync_properties(bool rebuild)
     {
-        if (!active || window.has_text_composition())
+        if (designing || !active || window.has_text_composition())
         {
             return;
         }
@@ -118,15 +121,16 @@ namespace StudioProject
                 }
             }
         }
-        if (visible.empty() || (node && node->properties.empty()))
+        if (visible.empty() || (node && node->properties.empty()) || (!node && selection.anchor != selection.caret))
         {
             take(properties->set_selected_key({}));
             value.reset();
             uses.clear();
             populate(*references, {});
-            take(detail->set_text(doc.error() ? "请先修复语法错误"
-                                  : node      ? "当前控件无直接属性"
-                                              : "当前文件无直接属性"));
+            take(detail->set_text(doc.error()       ? "请先修复语法错误"
+                                  : node            ? "当前控件无直接属性"
+                                  : visible.empty() ? "当前文件无直接属性"
+                                                    : "请在源码中编辑当前声明"));
             take(count->set_text("项目引用"));
             take(boolean->set_visibility(Visibility::Collapsed));
             take(input->set_visibility(Visibility::Visible));

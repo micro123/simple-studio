@@ -75,8 +75,9 @@ try
     input.font_family   = config.value("font_family", input.font_family);
     input.resource_root = Path {root.native()}.path();
     StudioProfile::model_resources(input, config);
-    const auto settings = take(parse_preview_settings(input));
     const bool dark     = config.value("dark", false);
+    input.resources     = take(StudioProfile::resources(root, config, input.language, dark)).dump();
+    const auto settings = take(parse_preview_settings(input));
     auto       context  = take(make_preview_context(settings, dark));
     if (config.contains("definitions"))
     {

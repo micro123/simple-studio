@@ -289,19 +289,19 @@ component Main {
                             Button ZoomIn { SemanticName: "+"; Width: 28; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
                                 TextBlock { Text: "+"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                             }
-                            Button FitCanvas { SemanticName: "适应"; Width: 48; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                            Button FitCanvas { SemanticName: "适应"; MinWidth: 0; MinHeight: 0; Width: 48; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
                                 TextBlock { Text: "适应"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                             }
-                            Button CopyNode { SemanticName: "复制"; Width: 48; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                            Button CopyNode { SemanticName: "复制"; MinWidth: 0; MinHeight: 0; Width: 48; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
                                 TextBlock { Text: "复制"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                             }
-                            Button PasteNode { SemanticName: "粘贴"; Width: 48; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                            Button PasteNode { SemanticName: "粘贴"; MinWidth: 0; MinHeight: 0; Width: 48; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
                                 TextBlock { Text: "粘贴"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                             }
-                            Button DuplicateNode { SemanticName: "重复"; Width: 48; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                            Button DuplicateNode { SemanticName: "重复"; MinWidth: 0; MinHeight: 0; Width: 48; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
                                 TextBlock { Text: "重复"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                             }
-                            Button GoDefinition { SemanticName: "定义"; Width: 48; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                            Button GoDefinition { SemanticName: "定义"; MinWidth: 0; MinHeight: 0; Width: 48; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
                                 TextBlock { Text: "定义"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                             }
                             TextBox ExtractName { MinWidth: 0; MinHeight: 0; SemanticName: "新组件名"; Padding: 4; Style: "Paper"; BorderWidth: 1; CornerRadius: 4; }
@@ -419,41 +419,97 @@ component PropertyRow {
     }
 }
 
+component AttributeRow {
+    Row {
+        Padding: "6 0 12 0"; Gap: 7; IsHitTestVisible: false;
+        Border { Width: 3; Height: 14; CornerRadius: 1; VerticalAlignment: "Center"; Background: local ? (resource("dark") ? "#91b7ff" : "#2356ae") : "#00000000"; }
+        TextBlock { Text: item; Flex: 1; Wrap: false; VerticalAlignment: "Center"; FontSize: 13; }
+        TextBlock { Text: summary; MaxWidth: 82; Wrap: false; VerticalAlignment: "Center"; Style: "Muted"; }
+    }
+}
+
 component PropertyPane {
     DockItem { Key: "properties"; Header: "\ue610  属性与绑定"; CanFloat: false; CanAutoHide: false; Style: "Side";
-        Grid PropertyGrid {
-            ColumnSpec: "*"; RowSpec: "2*,1,24,34,34,1,28,*"; Padding: "10 4 10 8"; Gap: 6; Style: "Side";
-            ItemsView Properties {
-                RowHeight: 30; SemanticName: "控件、属性与绑定"; Style: "Side";
-                ItemTemplate { Fallback: true; Component: "PropertyRow"; }
-            }
-            Border { Style: "Rule"; }
-            TextBlock Detail { Wrap: false; ScrollOnOverflow: true; Style: "Accent"; VerticalAlignment: "Center"; }
-            Grid {
-                ColumnSpec: "*"; RowSpec: "*";
-                TextBox Input { Grid.Row: 0; Grid.Column: 0; SemanticName: "属性值"; Padding: 6; Style: "Paper"; BorderWidth: 1; BorderColor: resource("dark") ? "#46526a" : "#a5b3ca"; CornerRadius: 5; }
-                ComboBox Boolean { Grid.Row: 0; Grid.Column: 0; SemanticName: "布尔值"; Visibility: "Collapsed"; Padding: 6; Style: "Paper"; BorderWidth: 1; CornerRadius: 5; }
-            }
-            Grid {
-                ColumnSpec: "*"; RowSpec: "*";
-                Button Apply {
-                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; Height: 34;
-                    Grid.Row: 0; Grid.Column: 0; SemanticName: "应用到草稿"; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus"; Disabled: "DisabledTool";
-                    ActionCaption { glyph: "\ue60c"; label: "应用到草稿"; }
+        Grid {
+            ColumnSpec: "*"; RowSpec: "*";
+            Grid SelectionGrid {
+                Grid.Row: 0; Grid.Column: 0; Visibility: "Collapsed"; ColumnSpec: "*"; RowSpec: "22,30,*,1,20,22,30,26"; Gap: 3; Padding: "10 4 10 1"; Style: "Side";
+                Grid { ColumnSpec: "*,46,46"; RowSpec: "*"; Gap: 4;
+                    TextBlock SelectionLabel { FontWeight: 600; VerticalAlignment: "Center"; Wrap: false; ScrollOnOverflow: true; }
+                    Button BindAttribute { SemanticName: "绑定字段与命令"; MinHeight: 0; MinWidth: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                        TextBlock { Text: "绑定"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
+                    }
+                    Button ThemeAttribute { SemanticName: "主题与资源"; MinHeight: 0; MinWidth: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                        TextBlock { Text: "主题"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
+                    }
                 }
-                Button Write {
-                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; Height: 34;
-                    Grid.Row: 0; Grid.Column: 0; SemanticName: "保存配置"; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus"; Disabled: "DisabledTool"; Visibility: "Collapsed";
-                    ActionCaption { glyph: "\ue60a"; label: "保存配置"; }
+                Grid {
+                    ColumnSpec: "78,32,*"; RowSpec: "*"; Gap: 5;
+                    ComboBox AttributeCategory { MinWidth: 0; MinHeight: 0; SemanticName: "属性分类"; Padding: 4; Style: "Paper"; BorderWidth: 1; CornerRadius: 4; }
+                    TextBlock { Text: "筛选"; Style: "Muted"; VerticalAlignment: "Center"; HorizontalAlignment: "Center"; Wrap: false; }
+                    TextBox AttributeSearch { MinWidth: 0; MinHeight: 0; SemanticName: "筛选属性名"; Padding: 4; Style: "Paper"; BorderWidth: 1; CornerRadius: 4; }
+                }
+                ItemsView Attributes {
+                    RowHeight: 28; SemanticName: "选区公共属性"; Style: "Side";
+                    ItemTemplate { Fallback: true; Component: "AttributeRow"; }
+                }
+                Border { Style: "Rule"; }
+                TextBlock AttributeLabel { Style: "Accent"; VerticalAlignment: "Center"; Wrap: false; ScrollOnOverflow: true; }
+                TextBlock AttributeStatus { Style: "Muted"; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: "Center"; }
+                Grid {
+                    ColumnSpec: "*,*"; RowSpec: "*"; Gap: 5;
+                    ColorPicker AttributeColor { Grid.Row: 0; Grid.Column: 0; Grid.ColumnSpan: 2; Visibility: "Collapsed"; MinWidth: 0; MinHeight: 0; SemanticName: "属性颜色"; Padding: 4; Style: "Paper"; BorderWidth: 1; CornerRadius: 4; }
+                    TextBox AttributeInput { Grid.Row: 0; Grid.Column: 0; MinWidth: 0; MinHeight: 0; SemanticName: "本地属性值"; Padding: 5; Style: "Paper"; BorderWidth: 1; CornerRadius: 4; }
+                    ComboBox AttributeChoices { Grid.Row: 0; Grid.Column: 1; MinWidth: 0; MinHeight: 0; SemanticName: "可选值与预设"; Padding: 4; Style: "Paper"; BorderWidth: 1; CornerRadius: 4; }
+                }
+                Grid {
+                    ColumnSpec: "50,50,*"; RowSpec: "*"; Gap: 5;
+                    Button TraceAttribute { SemanticName: "定位属性来源"; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                        TextBlock { Text: "定位"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
+                    }
+                    Button ResetAttribute { SemanticName: "移除本地覆盖"; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                        TextBlock { Text: "重置"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
+                    }
+                    Button ApplyAttribute { SemanticName: "应用到选区"; Flex: 1; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus"; Disabled: "DisabledTool";
+                        ActionCaption { glyph: "\ue60c"; label: "应用"; }
+                    }
                 }
             }
-            Border ReferenceRule { Style: "Rule"; }
-            Row ReferenceHeading {
-                Gap: 6;
-                Icon { Glyph: "\ue615"; FontFamily: "Studio Icons"; FontSize: 17; Width: 17; Height: 18; VerticalAlignment: "Center"; Style: "Accent"; }
-                TextBlock Count { Text: "项目引用"; FontWeight: 600; VerticalAlignment: "Center"; Wrap: false; Flex: 1; }
+            Grid PropertyGrid {
+                Grid.Row: 0; Grid.Column: 0;
+                ColumnSpec: "*"; RowSpec: "2*,1,24,34,34,1,28,*"; Padding: "10 4 10 8"; Gap: 6; Style: "Side";
+                ItemsView Properties {
+                    RowHeight: 30; SemanticName: "控件、属性与绑定"; Style: "Side";
+                    ItemTemplate { Fallback: true; Component: "PropertyRow"; }
+                }
+                Border { Style: "Rule"; }
+                TextBlock Detail { Wrap: false; ScrollOnOverflow: true; Style: "Accent"; VerticalAlignment: "Center"; }
+                Grid {
+                    ColumnSpec: "*"; RowSpec: "*";
+                    TextBox Input { Grid.Row: 0; Grid.Column: 0; SemanticName: "属性值"; Padding: 6; Style: "Paper"; BorderWidth: 1; BorderColor: resource("dark") ? "#46526a" : "#a5b3ca"; CornerRadius: 5; }
+                    ComboBox Boolean { Grid.Row: 0; Grid.Column: 0; SemanticName: "布尔值"; Visibility: "Collapsed"; Padding: 6; Style: "Paper"; BorderWidth: 1; CornerRadius: 5; }
+                }
+                Grid {
+                    ColumnSpec: "*"; RowSpec: "*";
+                    Button Apply {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; Height: 34;
+                        Grid.Row: 0; Grid.Column: 0; SemanticName: "应用到草稿"; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus"; Disabled: "DisabledTool";
+                        ActionCaption { glyph: "\ue60c"; label: "应用到草稿"; }
+                    }
+                    Button Write {
+                        MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; Height: 34;
+                        Grid.Row: 0; Grid.Column: 0; SemanticName: "保存配置"; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus"; Disabled: "DisabledTool"; Visibility: "Collapsed";
+                        ActionCaption { glyph: "\ue60a"; label: "保存配置"; }
+                    }
+                }
+                Border ReferenceRule { Style: "Rule"; }
+                Row ReferenceHeading {
+                    Gap: 6;
+                    Icon { Glyph: "\ue615"; FontFamily: "Studio Icons"; FontSize: 17; Width: 17; Height: 18; VerticalAlignment: "Center"; Style: "Accent"; }
+                    TextBlock Count { Text: "项目引用"; FontWeight: 600; VerticalAlignment: "Center"; Wrap: false; Flex: 1; }
+                }
+                ListBox References { TextField: 1; RowHeight: 30; SemanticName: "项目引用"; Style: "Side"; }
             }
-            ListBox References { TextField: 1; RowHeight: 30; SemanticName: "项目引用"; Style: "Side"; }
         }
     }
 }

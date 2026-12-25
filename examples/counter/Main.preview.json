@@ -1,0 +1,10 @@
+{
+  "width": 380,
+  "height": 300,
+  "sample": {},
+  "resources": {"script.count": 0, "script.phase": "Ready"},
+  "bindings": {
+    "fields": {"script.count": {"type": "number"}, "script.phase": {"type": "string"}},
+    "commands": {"increment": []}
+  }
+}

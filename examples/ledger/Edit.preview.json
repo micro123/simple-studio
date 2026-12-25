@@ -1,0 +1,100 @@
+{
+  "page": "Edit.gui",
+  "entry": "Main",
+  "width": 460,
+  "widths": [
+    360,
+    540
+  ],
+  "height": 260,
+  "language": "zh-CN",
+  "font_family": "Noto Sans CJK SC",
+  "font_size": 16,
+  "theme": "theme.json",
+  "languages": {
+    "en": {
+      "heading": "Income and expenses",
+      "add": "Add",
+      "remove": "Remove",
+      "amountLabel": "Amount · Enter to save",
+      "save": "Save",
+      "query": "Refresh",
+      "fail": "Test error",
+      "cancel": "Cancel"
+    },
+    "zh-CN": {
+      "heading": "收支明细",
+      "add": "新增",
+      "remove": "删除",
+      "amountLabel": "金额 · 回车保存",
+      "save": "保存",
+      "query": "刷新",
+      "fail": "模拟失败",
+      "cancel": "取消"
+    }
+  },
+  "sample": {
+    "items": [
+      {
+        "key": "1",
+        "title": "Salary    +3200"
+      },
+      {
+        "key": "2",
+        "title": "Groceries · 生鲜与家庭日用品采购    -78"
+      }
+    ]
+  },
+  "resources": {
+    "script.amount": "-78",
+    "script.message": "请输入整数金额 · Enter a whole number",
+    "script.filter": "Expenses only",
+    "script.loading": false
+  },
+  "checks": [
+    {
+      "node": "Heading"
+    },
+    {
+      "node": "Message"
+    }
+  ],
+  "bindings": {
+    "fields": {
+      "script.amount": {
+        "type": "string",
+        "writable": true,
+        "constraint": "整数，最多 9 个字符",
+        "setter": "save"
+      },
+      "script.message": {
+        "type": "string"
+      },
+      "script.filter": {
+        "type": "string"
+      },
+      "script.loading": {
+        "type": "bool"
+      },
+      "script.Items": {
+        "type": "items"
+      }
+    },
+    "commands": {
+      "add": [],
+      "query": [],
+      "cancel": [],
+      "fail": [],
+      "filter_expenses": [],
+      "edit": [
+        "string"
+      ],
+      "remove": [
+        "string"
+      ],
+      "save": [
+        "string"
+      ]
+    }
+  }
+}

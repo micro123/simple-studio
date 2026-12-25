@@ -35,6 +35,7 @@ endfunction()
 find_package(nlohmann_json 3.12 CONFIG REQUIRED)
 studio_executable(simple-studio src/main.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
                   src/workspace.cpp src/design.cpp src/design_input.cpp src/design_component.cpp src/design_model.cpp
+                  src/selection_properties.cpp src/selection_panel.cpp src/design_options.cpp
                   src/resources.cpp src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
 # profile.hpp returns JSON by value. Every caller in a binary must agree on its layout.
 target_compile_definitions(simple-studio PRIVATE JSON_DIAGNOSTIC_POSITIONS=1)
@@ -115,7 +116,7 @@ if(BUILD_TESTING)
   add_test(NAME studio_project_index
     COMMAND studio-project-tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/project"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/project")
-  studio_executable(studio-design-tests tests/design_tests.cpp src/design_model.cpp src/project_index.cpp)
+  studio_executable(studio-design-tests tests/design_tests.cpp src/selection_properties.cpp src/design_model.cpp src/project_index.cpp)
   target_link_libraries(studio-design-tests PRIVATE nlohmann_json::nlohmann_json)
   add_test(NAME studio_design_commands
     COMMAND studio-design-tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/designer"
@@ -206,4 +207,30 @@ if(WIN32 AND NOT STUDIO_LIBSIMPLE_SOURCE_DIR)
   set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
   set(CPACK_PACKAGE_CHECKSUM SHA256)
   include(CPack)
+endif()
+
+if(STUDIO_LIBSIMPLE_SOURCE_DIR AND TARGET libsimple_script_lua AND TARGET libsimple_script_python)
+  include("${STUDIO_LIBSIMPLE_SOURCE_DIR}/cmake/SimplePlugin.cmake")
+  simple_add_plugin(studio_counter_math ID studio.counter.math VERSION 1.0.0
+                    SOURCES examples/counter/increment.cpp LINK_LIBRARIES libsimple::script)
+  add_custom_target(studio-script-examples ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:libsimple_script_lua>" "$<TARGET_FILE:libsimple_script_python>"
+            "$<TARGET_FILE_DIR:libsimple_app_host>"
+    DEPENDS libsimple_app_host libsimple_script_lua libsimple_script_python studio_counter_math)
+endif()
+if(TARGET studio-script-examples AND TEST studio_design_x11)
+  add_test(NAME studio_script_x11
+    COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -noreset -dpi 96"
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/script_x11.py"
+            "$<TARGET_FILE:libsimple_app_host>" "$<TARGET_FILE:studio_counter_math>")
+  set_tests_properties(studio_script_x11 PROPERTIES RESOURCE_LOCK studio_x11 TIMEOUT 100)
+endif()
+if(TEST studio_design_x11)
+  add_test(NAME studio_theme_x11
+    COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -noreset -dpi 96"
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/theme_x11.py"
+            "$<TARGET_FILE:simple-studio>" "${CMAKE_CURRENT_SOURCE_DIR}/tools/preview_theme.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/ledger")
+  set_tests_properties(studio_theme_x11 PROPERTIES RESOURCE_LOCK studio_x11 TIMEOUT 140)
 endif()

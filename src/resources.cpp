@@ -205,6 +205,10 @@ namespace StudioProject
                 pending.push_back(
                     [this, site = targets.at(std::stoul(key))]
                     {
+                        if (designing)
+                        {
+                            toggle_design();
+                        }
                         open(site.file, site.range, true);
                         if (!inspecting || !properties->visible())
                         {

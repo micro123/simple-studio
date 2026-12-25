@@ -137,6 +137,76 @@ namespace StudioProject
         return result;
     }
 
+    static Result<Value>
+    scalar_value(NativeDesigner::SourceFile session, const Json &item, const str &group, const str &key)
+    {
+        const auto &text = session.document()->text();
+        if (item.is_structured() || item.is_null())
+        {
+            return invalid("只支持标量配置");
+        }
+        size_t begin = item.start_pos(), end = item.end_pos();
+        if (end > text.size() || begin >= end)
+        {
+            return invalid("无法定位配置值");
+        }
+        // Escaped strings can have more bytes on disk than in the decoded JSON value.
+        if (item.is_string())
+        {
+            begin = end - 1;
+            while (begin > 0)
+            {
+                if (text[--begin] != '"')
+                {
+                    continue;
+                }
+                size_t slash = begin;
+                while (slash && text[slash - 1] == '\\')
+                {
+                    --slash;
+                }
+                if ((begin - slash) % 2 == 0)
+                {
+                    break;
+                }
+            }
+        }
+        auto token = text.substr(begin, end - begin);
+        if (Json::parse(token, nullptr, false) != item)
+        {
+            return invalid("配置位置不匹配");
+        }
+        auto line = 1 + std::count(text.begin(), text.begin() + begin, '\n');
+        return Value {
+            std::format("{}:{}    {}.{}", session.path()->filename(), line, group, key),
+            token,
+            true,
+            std::move(session),
+            {begin, end},
+            group + "." + key
+        };
+    }
+
+    Result<Value> theme_value(const fs::path &root, const fs::path &relative, const str &group, const str &key)
+    {
+        auto path = local(root, relative);
+        if (!path)
+        {
+            return std::unexpected(path.error());
+        }
+        auto session = NativeDesigner::SourceFile::open(*path);
+        if (!session)
+        {
+            return std::unexpected(session.error());
+        }
+        auto data = parse(session->document()->text());
+        if (!data || !data->contains(group) || !data->at(group).contains(key))
+        {
+            return invalid("主题内容已变化");
+        }
+        return scalar_value(std::move(*session), data->at(group).at(key), group, key);
+    }
+
     Result<Value> lookup(const Index &index, const Field &field, const fs::path &root)
     {
         const auto &doc   = *index.files[field.site.file].session.document();
@@ -278,51 +348,7 @@ namespace StudioProject
         {
             return invalid("未配置 " + group + "." + key);
         }
-        const auto &item = config->at(group).at(key);
-        if (item.is_structured() || item.is_null())
-        {
-            return invalid("只支持标量配置");
-        }
-        size_t begin = item.start_pos(), end = item.end_pos();
-        if (end > text.size() || begin >= end)
-        {
-            return invalid("无法定位配置值");
-        }
-        // Escaped strings can have more bytes on disk than in the decoded JSON value.
-        if (item.is_string())
-        {
-            begin = end - 1;
-            while (begin > 0)
-            {
-                if (text[--begin] != '"')
-                {
-                    continue;
-                }
-                size_t slash = begin;
-                while (slash && text[slash - 1] == '\\')
-                {
-                    --slash;
-                }
-                if ((begin - slash) % 2 == 0)
-                {
-                    break;
-                }
-            }
-        }
-        auto token = text.substr(begin, end - begin);
-        if (Json::parse(token, nullptr, false) != item)
-        {
-            return invalid("配置位置不匹配");
-        }
-        auto line = 1 + std::count(text.begin(), text.begin() + begin, '\n');
-        return Value {
-            std::format("{}:{}    {}.{}", path->filename(), line, group, key),
-            token,
-            true,
-            std::move(*session),
-            {begin, end},
-            group + "." + key
-        };
+        return scalar_value(std::move(*session), config->at(group).at(key), group, key);
     }
 
     Status save_value(Value &value, const fs::path &root, str text)
@@ -339,6 +365,21 @@ namespace StudioProject
         if (scalar.is_discarded() || scalar.is_structured() || scalar.is_null())
         {
             return invalid("请输入一个 JSON 标量，字符串需加双引号");
+        }
+        if (value.caption.starts_with("assets."))
+        {
+            if (!scalar.is_string() || !local(root, scalar.get<fs::path>()))
+            {
+                return invalid("请指定项目内已有资源");
+            }
+        }
+        if (value.caption.starts_with("light.") || value.caption.starts_with("dark."))
+        {
+            auto old = Json::parse(value.text);
+            if (!(old.is_number() && scalar.is_number()) && old.type() != scalar.type())
+            {
+                return invalid("请保持主题值类型");
+            }
         }
         auto candidate = doc.text();
         candidate.replace(value.range.begin, value.range.end - value.range.begin, text);

@@ -1,0 +1,20 @@
+{
+  "files": [
+    {
+      "source": "app.json",
+      "path": "app.json"
+    },
+    {
+      "source": "Main.gui",
+      "path": "Main.gui"
+    },
+    {
+      "source": "Edit.gui",
+      "path": "Edit.gui"
+    },
+    {
+      "source": "ledger.py",
+      "path": "ledger.py"
+    }
+  ]
+}

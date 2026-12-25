@@ -1,0 +1,420 @@
+#include "workbench.hpp"
+#include "profile.hpp"
+#include <algorithm>
+#include <format>
+
+namespace StudioProject
+{
+    using namespace StudioUi;
+    using StudioProfile::Json;
+    namespace fs = std::filesystem;
+
+    void Workbench::design_options(bool theme)
+    {
+        if (!current_design())
+        {
+            return;
+        }
+        auto loaded = StudioProfile::read(root, entry);
+        if (!loaded)
+        {
+            note(loaded.error().message);
+            return;
+        }
+        auto                              &config = *loaded;
+        std::vector<PaletteCommand>        options;
+        std::vector<std::function<void()>> actions;
+        auto                               add = [&](str title, str detail, std::function<void()> action = {})
+        {
+            if (actions.size() == 4096 || title.size() > 4096 || detail.size() > 4096)
+            {
+                return;
+            }
+            options.push_back({std::to_string(actions.size()), std::move(title), std::move(detail), bool(action)});
+            actions.push_back(std::move(action));
+        };
+        auto title = theme ? str("主题与资源") : str("数据绑定");
+        if (theme)
+        {
+            auto night = preview_dark.value_or(config.value("dark", dark));
+            add(night ? "切换到浅色" : "切换到深色", "仅改变当前画布",
+                [this, night]
+                {
+                    preview_dark = !night;
+                    design_file.reset();
+                });
+            if (config.contains("languages"))
+            {
+                for (auto &[name, dict] : config.at("languages").items())
+                {
+                    add("语言    " + name, "预览译文",
+                        [this, name]
+                        {
+                            preview_language = name;
+                            design_file.reset();
+                        });
+                }
+            }
+            if (config.contains("theme"))
+            {
+                auto path    = config.at("theme").get<fs::path>();
+                auto catalog = StudioProfile::read_theme(root, path);
+                if (!catalog)
+                {
+                    note(catalog.error().message);
+                    return;
+                }
+                std::map<str, std::set<str>> pages;
+                auto                         collect = [&](const Index &source, const str &page)
+                {
+                    for (const auto &field : inspect(source).rows)
+                    {
+                        if (field.kind == Kind::Resource)
+                        {
+                            pages[field.key].insert(page);
+                        }
+                    }
+                };
+                collect(index, index.files.front().name);
+                bool incomplete = false;
+                if (catalog->contains("pages") && catalog->at("pages").is_array())
+                {
+                    for (const auto &page : catalog->at("pages"))
+                    {
+                        if (!page.is_string() || page == index.files.front().name)
+                        {
+                            continue;
+                        }
+                        auto other = read(root, page.get<fs::path>());
+                        if (other)
+                        {
+                            collect(*other, page.get<str>());
+                        }
+                        else
+                        {
+                            incomplete = true;
+                        }
+                    }
+                }
+                for (const str group : {night ? "dark" : "light", "assets"})
+                {
+                    for (auto &[key, item] : catalog->at(group).items())
+                    {
+                        str affected;
+                        for (const auto &page : pages[key])
+                        {
+                            affected += "  " + page;
+                        }
+                        if (affected.empty())
+                        {
+                            affected = "可能未使用 · 请复核动态引用";
+                        }
+                        if (incomplete)
+                        {
+                            affected += " · 索引不完整";
+                        }
+                        auto label = "主题    " + key;
+                        if (group == "assets")
+                        {
+                            const auto ext = item.get<fs::path>().extension();
+                            label          = (ext == ".ttf" || ext == ".otf" || ext == ".ttc" ? "字体    "
+                                              : ext == ".ico" || ext == ".svg"                ? "图标    "
+                                                                                              : "图片    ") +
+                                             key;
+                        }
+                        if (group == "assets" && !StudioProfile::local(root, item.get<fs::path>()))
+                        {
+                            label = "文件缺失    " + key;
+                        }
+                        add(label, item.dump() + "    " + affected,
+                            [this, path, group, key, affected]
+                            {
+                                auto edit = theme_value(root, path, group, key);
+                                if (!edit)
+                                {
+                                    note(edit.error().message);
+                                    return;
+                                }
+                                theme_edit       = std::move(*edit);
+                                auto       token = Json::parse(theme_edit->text);
+                                const bool color = token.is_string() && token.get_ref<const str &>().starts_with("#") &&
+                                                   bool(attribute_color->set_value(token.get<str>()));
+                                take(attribute_color->set_visibility(color ? Visibility::Visible
+                                                                           : Visibility::Collapsed));
+                                take(choices->set_visibility(Visibility::Collapsed));
+                                take(attribute_input->set_visibility(color ? Visibility::Collapsed
+                                                                           : Visibility::Visible));
+                                auto layout        = attribute_input->layout();
+                                layout.column_span = 2;
+                                take(attribute_input->set_layout(layout));
+                                take(attribute_input->set_read_only(false));
+                                take(attribute_input->set_text(theme_edit->text));
+                                take(attribute_label->set_text("主题    " + key));
+                                take(attribute_status->set_text(affected));
+                                take(apply_attribute->set_enabled(true));
+                                take(reset_attribute->set_enabled(true));
+                                take(trace_attribute->set_enabled(false));
+                                window.focus(color ? attribute_color->id() : attribute_input->id());
+                                take(attribute_input->select({0, theme_edit->text.size()}));
+                                note("编辑 " + group + "." + key + "    JSON 值 · 应用保存，重置取消    " + affected);
+                            });
+                    }
+                }
+            }
+            else
+            {
+                add("未关联共享主题", "在页面预览配置中指定 theme 文件");
+            }
+        }
+        else
+        {
+            if (config.contains("sample") && config.at("sample").contains("items"))
+            {
+                add(empty_items ? "恢复模拟列表" : "预览空列表", "不启动业务脚本",
+                    [this]
+                    {
+                        empty_items = !empty_items;
+                        design_file.reset();
+                    });
+            }
+            if (selected.size() != 1 || !attribute_list->selected_index())
+            {
+                note("请先选择一个控件和目标属性");
+                return;
+            }
+            const auto &field = attributes[filtered[*attribute_list->selected_index()]];
+            const auto &node  = index.files[*active].session.document()->snapshot()->nodes.at(design_node - 1);
+            title += "    ·    " + node.type + "." + field.name;
+            auto schema   = config.value("bindings", Json::object());
+            auto fields   = schema.value("fields", Json::object());
+            auto commands = schema.value("commands", Json::object());
+            if (!fields.is_object() || !commands.is_object() || (fields.empty() && commands.empty()))
+            {
+                note("缺少 bindings.fields 或 commands 静态描述    仍可查看源码");
+                return;
+            }
+            const auto id        = field.type ? field.type->id() : null_type_id();
+            const bool input     = node.type == "TextBox";
+            const bool button    = node.type == "Button";
+            auto       writeback = [&](const str &path, const Json &spec) -> str
+            {
+                if (!spec.value("writable", false))
+                {
+                    return {};
+                }
+                auto       setter = spec.value("setter", str {});
+                const bool script = path.starts_with("script.");
+                if (!setter.empty() && commands.contains(setter) && commands.at(setter) == Json::array({"string"}))
+                {
+                    return script ? "script.CallText(" + Json(setter).dump() + ", arg0)" : "model." + setter + "(arg0)";
+                }
+                if (script && setter.empty() && path.find('.', 7) == str::npos)
+                {
+                    return "script.SetText(" + Json(path.substr(7)).dump() + ", arg0)";
+                }
+                return {};
+            };
+            // Only replace an existing writeback if it matches the selected field and the generated action exactly.
+            std::vector<UiSourceReplacement> remove;
+            bool                             custom = false;
+            if (input && field.name == "Text")
+            {
+                auto literal = field.literal;
+                for (const auto &handler : node.events)
+                {
+                    if (handler.name != "Changed" && handler.name != "EditCompleted")
+                    {
+                        continue;
+                    }
+                    const auto range = handler.declaration;
+                    auto       source =
+                        index.files[*active].session.document()->text().substr(range.begin, range.end - range.begin);
+                    bool generated = false;
+                    for (const auto &[path, spec] : fields.items())
+                    {
+                        auto expression = path.starts_with("script.") ? "resource(" + Json(path).dump() + ")" : path;
+                        auto action     = writeback(path, spec);
+                        if (literal == expression && !action.empty() &&
+                            source == "on " + handler.name + " { " + action + " }")
+                        {
+                            remove.push_back({range, source, {}});
+                            generated = true;
+                            break;
+                        }
+                    }
+                    custom |= !generated;
+                }
+            }
+            auto mock =
+                StudioProfile::resources(root, config, preview_language.value_or(config.value("language", str("en"))),
+                                         preview_dark.value_or(config.value("dark", dark)));
+            if (!mock)
+            {
+                note(mock.error().message);
+                return;
+            }
+            for (auto &[path, spec] : fields.items())
+            {
+                if (!spec.is_object() || !spec.contains("type") || !spec.at("type").is_string())
+                {
+                    continue;
+                }
+                auto type   = spec.at("type").get<str>();
+                bool script = path.starts_with("script.");
+                if (script && type != "items")
+                {
+                    if (!mock->contains(path))
+                    {
+                        add(path, "未配置对应的模拟资源");
+                        continue;
+                    }
+                    auto &sample = mock->at(path);
+                    if ((type == "string" && !sample.is_string()) || (type == "number" && !sample.is_number()) ||
+                        (type == "bool" && !sample.is_boolean()))
+                    {
+                        add(path, "模拟资源与字段类型不匹配");
+                        continue;
+                    }
+                }
+                bool compatible = (type == "string" && id == get_type_id<str>()) ||
+                                  (type == "bool" && id == get_type_id<bool>()) ||
+                                  (type == "number" &&
+                                   (field.name == "Text" || id == get_type_id<float>() || id == get_type_id<double>()));
+                auto expression = script ? "resource(" + Json(path).dump() + ")" : path;
+                str  detail     = type + (spec.value("writable", false) ? " · 可写    " : " · 只读    ") +
+                                  spec.value("constraint", str {});
+                auto apply      = [this, expression, name = field.name, remove](str event, str action)
+                {
+                    auto   doc   = take(projection->candidate(index.files[*active]));
+                    auto   types = TypeDB::instance().snapshot();
+                    Status status;
+                    if (!remove.empty())
+                    {
+                        status = doc->apply(doc->revision(), remove);
+                    }
+                    if (status)
+                    {
+                        status = doc->set_expression(types, doc->revision(), design_node, name, expression, true);
+                    }
+                    if (status && event == "EditCompleted")
+                    {
+                        status =
+                            doc->set_expression(types, doc->revision(), design_node, "CompleteOnEnter", "true", true);
+                    }
+                    if (status && !event.empty())
+                    {
+                        status = doc->set_event(types, doc->revision(), design_node, event, action, true);
+                    }
+                    if (!status)
+                    {
+                        note(status.error().message);
+                        return;
+                    }
+                    commit_design(doc->text(), design_node);
+                    note("已配置绑定    " + name + "    " + expression + "    " + event);
+                };
+                if (!compatible)
+                {
+                    add(path, detail + " · 目标类型不匹配");
+                    continue;
+                }
+                if (custom)
+                {
+                    add(path, "已有自定义输入事件，请在源码核对写回逻辑");
+                    continue;
+                }
+                add("单向    " + path, detail,
+                    [apply]
+                    {
+                        apply({}, {});
+                    });
+                if (!input || field.name != "Text" || !spec.value("writable", false))
+                {
+                    continue;
+                }
+                auto action = writeback(path, spec);
+                if (action.empty())
+                {
+                    add("双向    " + path, "缺少单文本参数的写回命令");
+                    continue;
+                }
+                for (str event : {"EditCompleted", "Changed"})
+                {
+                    add("双向    " + path + (event == "Changed" ? "    输入时" : "    回车确认"),
+                        detail + "    " + event,
+                        [apply, event, action]
+                        {
+                            apply(event, action);
+                        });
+                }
+            }
+            for (auto &[name, args] : commands.items())
+            {
+                auto       event  = button ? "Click" : "EditCompleted";
+                const auto script = schema.value("root", str("script")) == "script";
+                if ((!input && !button) || (button && args != Json::array()) ||
+                    (input && args != Json::array({"string"})))
+                {
+                    add("命令    " + name, args.dump() + " · 事件参数不匹配");
+                    continue;
+                }
+                auto action = script ? (button ? "script.Call(" : "script.CallText(") + Json(name).dump() +
+                                           (button ? ")" : ", arg0)")
+                                     : "model." + name + (button ? "()" : "(arg0)");
+                add("命令    " + name, str(event) + "    " + action,
+                    [this, action, event, input]
+                    {
+                        auto   doc   = take(projection->candidate(index.files[*active]));
+                        auto   types = TypeDB::instance().snapshot();
+                        Status status;
+                        if (input)
+                        {
+                            status = doc->set_expression(types, doc->revision(), design_node, "CompleteOnEnter", "true",
+                                                         true);
+                        }
+                        if (status)
+                        {
+                            status = doc->set_event(types, doc->revision(), design_node, event, action, true);
+                        }
+                        if (!status)
+                        {
+                            note(status.error().message);
+                            return;
+                        }
+                        commit_design(doc->text(), design_node);
+                        note("已配置事件    " + action);
+                    });
+            }
+        }
+        if (options.empty())
+        {
+            note("没有可用描述");
+            return;
+        }
+        auto selection = design_node;
+        auto revision  = design_revision;
+        take(palette->set_source(
+            [options = std::move(options)]
+            {
+                return options;
+            },
+            [this, selection, revision, actions = std::move(actions)](const str &id) -> Status
+            {
+                auto action = actions.at(std::stoul(id));
+                pending.push_back(
+                    [this, selection, revision, action]
+                    {
+                        if (current_design() && design_node == selection && design_revision == revision && action)
+                        {
+                            action();
+                        }
+                    });
+                return {};
+            }));
+        take(palette_title->set_text(title));
+        take(palette->set_query(""));
+        take(suggestions->open_from(*popup_anchor));
+        window.focus(palette->query_box().id());
+        note(title);
+    }
+} // namespace StudioProject

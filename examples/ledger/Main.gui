@@ -1,0 +1,31 @@
+component Main {
+    Panel Root {
+        Padding: 20; Gap: resource("space"); Flex: 1; Background: resource("background");
+        FontFamily: resource("family"); Foreground: resource("ink");
+        TextBlock Heading { Text: resource("heading"); FontSize: 23; FontWeight: 600; Wrap: false; }
+        Row { Gap: 8; Height: 36;
+            Button Add { Text: resource("add"); Width: 112; Background: resource("accent"); Foreground: "#ffffff"; on Click { script.Call("add") } }
+            Button Filter { Text: resource("script.filter"); Flex: 1; on Click { script.Call("filter_expenses") } }
+        }
+        Scroll { Height: 170; Gap: 6;
+            repeat row in script.Items key row.key {
+                Grid { ColumnSpec: "*,82"; RowSpec: "*"; Height: 36; Gap: 6;
+                    Button Record { MinWidth: 0; on Click { script.CallText("edit", row.key) }
+                        TextBlock { Text: row.title; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: "Center"; IsHitTestVisible: false; }
+                    }
+                    Button Delete { Text: resource("remove"); Width: 82; on Click { script.CallText("remove", row.key) } }
+                }
+            }
+        }
+        TextBlock Label { Text: resource("amountLabel"); Wrap: false; }
+        TextBox Amount { Height: 38; Text: resource("script.amount"); CompleteOnEnter: true;
+            on EditCompleted { script.CallText("save", arg0) }
+        }
+        TextBlock Message { Text: resource("script.message"); Wrap: false; }
+        Row { Gap: 6; Height: 36;
+            Button { Text: resource("query"); Flex: 1; IsEnabled: !resource("script.loading"); on Click { script.Call("query") } }
+            Button { Text: resource("fail"); Flex: 1; IsEnabled: !resource("script.loading"); on Click { script.Call("fail") } }
+            Button { Text: resource("cancel"); Flex: 1; IsEnabled: resource("script.loading"); on Click { script.Call("cancel") } }
+        }
+    }
+}

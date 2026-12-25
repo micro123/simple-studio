@@ -1,0 +1,21 @@
+{
+  "light": {
+    "background": "#f3f6fb",
+    "ink": "#18304a",
+    "accent": "#2154ae",
+    "family": "Noto Sans CJK SC",
+    "space": 10
+  },
+  "dark": {
+    "background": "#162332",
+    "ink": "#eef4fa",
+    "accent": "#3264ba",
+    "family": "Noto Sans CJK SC",
+    "space": 10
+  },
+  "assets": {},
+  "pages": [
+    "Main.gui",
+    "Edit.gui"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "files": [
+    {"source": "app.json", "path": "app.json"},
+    {"source": "startup.xml", "path": "startup.xml"},
+    {"source": "Main.gui", "path": "Main.gui"},
+    {"source": "counter.lua", "path": "counter.lua"},
+    {"source": "counter.py", "path": "counter.py"}
+  ]
+}

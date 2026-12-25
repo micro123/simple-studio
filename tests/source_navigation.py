@@ -186,6 +186,7 @@ def exercise(args, project):
     assert source.read_bytes() == page(216)
     source.write_bytes(page("model.value"))
     with run():
+        expect("binding=Width at=3:")
         key("F4", "使用绑定")
     assert source.read_bytes() == page("model.value")
 

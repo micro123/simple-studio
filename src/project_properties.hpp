@@ -41,6 +41,8 @@ namespace StudioProject
     };
 
     Result<Value> lookup(const Index &index, const Field &field, const std::filesystem::path &root);
+    Result<Value> theme_value(const std::filesystem::path &root, const std::filesystem::path &relative,
+                              const str &group, const str &key);
     Status        save_value(Value &value, const std::filesystem::path &root, str text);
     Status        edit_property(UiSourceBuffer &doc, u64 revision, const Field &field, str expression);
 } // namespace StudioProject

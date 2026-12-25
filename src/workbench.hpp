@@ -1,6 +1,7 @@
 #pragma once
 #include "project_properties.hpp"
-#include "design_model.hpp"
+#include "selection_properties.hpp"
+#include <libsimple/native_gui/value_editors.hpp>
 #include "regression.hpp"
 #include <libsimple/core/execution/task_scope.hpp>
 #include "widgets.hpp"
@@ -210,15 +211,20 @@ namespace StudioProject
             ~ToolJob();
         } tool_job;
 
-        TextBlock      *palette_title {};
-        void            browse_resources();
-        void            compile_translations();
-        void            start_tool(str title, std::function<Result<str>(StopToken)> job,
-                                   std::function<void(Result<str>)> complete = {});
-        Popup          *suggestions {};
-        CommandPalette *palette {};
-        ComboBox       *boolean {};
-        void            suggest();
+        TextBlock           *palette_title {};
+        void                 browse_resources();
+        void                 design_options(bool theme);
+        bool                 empty_items {};
+        std::optional<bool>  preview_dark;
+        std::optional<str>   preview_language;
+        std::optional<Value> theme_edit;
+        void                 compile_translations();
+        void                 start_tool(str title, std::function<Result<str>(StopToken)> job,
+                                        std::function<void(Result<str>)> complete = {});
+        Popup               *suggestions {};
+        CommandPalette      *palette {};
+        ComboBox            *boolean {};
+        void                 suggest();
         enum class StructureEdit
         {
             Insert,
@@ -233,31 +239,48 @@ namespace StudioProject
             ApplyInput,
             Definition
         };
-        Container               *design_surface {}, *property_grid {};
-        Control                 *reference_rule {}, *reference_heading {};
-        std::vector<GridTrack>   property_tracks;
-        UiHost                  *canvas {};
-        TextBlock               *design_status {};
-        Button                  *design_button {}, *insert_node {}, *delete_node {}, *move_up {}, *move_down {};
-        ListBox                 *structure {};
-        ComboBox                *toolbox {};
-        std::optional<size_t>    design_file;
-        u64                      design_revision {};
-        size_t                   design_node {};
-        bool                     designing {}, canvas_ready {};
-        std::map<size_t, NodeId> mounted;
-        std::map<NodeId, size_t> hit_nodes;
-        std::vector<size_t>      selected;
-        std::vector<str>         clipboard;
-        std::set<str>            favorites;
-        ScrollView              *viewport {};
-        TextBox                 *extract_name {}, *component_value {};
-        TextArea                *changes {};
-        Container               *component_bar {};
-        ComboBox                *component_field {}, *edit_scope {};
-        TextBlock               *mount_message {}, *zoom_label {}, *favorite {}, *extract_label {};
-        Button                  *extract_button {}, *definition_button {};
-        class Guides            *guides {};
+        Container                     *design_surface {}, *property_grid {};
+        Container                     *selection_grid {};
+        ItemsView                     *attribute_list {};
+        ColorPicker                   *attribute_color {};
+        TextBox                       *search_attribute {}, *attribute_input {};
+        TextBlock                     *attribute_label {}, *attribute_status {}, *selection_label {};
+        ComboBox                      *category {}, *choices {};
+        Button                        *reset_attribute {}, *apply_attribute {}, *trace_attribute {};
+        std::vector<SelectionProperty> attributes;
+        std::vector<size_t>            filtered;
+        std::vector<size_t>            keep_selection;
+        str                            attribute_name;
+        std::optional<Position>        origin;
+        DiagnosticSnapshot             design_tree;
+        void                           refresh_attributes();
+        void                           filter_attributes();
+        void                           show_attribute();
+        void                           write_attribute(bool reset);
+        void                           show_origin(const SelectionProperty &field);
+        void                           follow_origin();
+        UiHost                        *canvas {};
+        TextBlock                     *design_status {};
+        Button                        *design_button {}, *insert_node {}, *delete_node {}, *move_up {}, *move_down {};
+        ListBox                       *structure {};
+        ComboBox                      *toolbox {};
+        std::optional<size_t>          design_file;
+        u64                            design_revision {};
+        size_t                         design_node {};
+        bool                           designing {}, canvas_ready {};
+        std::map<size_t, NodeId>       mounted;
+        std::map<NodeId, size_t>       hit_nodes;
+        std::vector<size_t>            selected;
+        std::vector<str>               clipboard;
+        std::set<str>                  favorites;
+        ScrollView                    *viewport {};
+        TextBox                       *extract_name {}, *component_value {};
+        TextArea                      *changes {};
+        Container                     *component_bar {};
+        ComboBox                      *component_field {}, *edit_scope {};
+        TextBlock                     *mount_message {}, *zoom_label {}, *favorite {}, *extract_label {};
+        Button                        *extract_button {}, *definition_button {};
+        class Guides                  *guides {};
 
         struct Gesture
         {
@@ -311,6 +334,7 @@ namespace StudioProject
         {
             checkpoint.cancel();
         }
+
         std::function<void(str, str, std::shared_ptr<InspectionClient>, std::optional<AutomationNode>)> inspect_run;
         std::function<void()>                                                                           close_inspector;
         str locate(const InspectionTree &live, const InspectionTree &original, const InspectionNode &node);

@@ -1,0 +1,7 @@
+{
+  "applicationId": "studio.counter",
+  "mode": "gui",
+  "assembly": "startup.xml",
+  "script": {"entry": "counter.lua"},
+  "windows": [{"id": "main", "page": "Main.gui", "title": "Studio Counter", "component": "Main", "width": 380, "height": 300}]
+}

@@ -517,6 +517,25 @@ namespace
             {
                 origin += std::format(":{}:{}", where.line, where.column);
             }
+            for (const auto &binding : node->bindings)
+            {
+                origin += std::format("\n{}   {}:{}   求值 {} 次", binding.property, binding.source.line,
+                                      binding.source.column, binding.state.evaluations);
+                if (binding.last_error)
+                {
+                    origin += "   绑定错误 " + std::to_string(unsigned(*binding.last_error));
+                }
+                if (binding.edit_blocked)
+                {
+                    origin += "   保留草稿";
+                }
+                if (verbose)
+                {
+                    std::cout << "binding=" << binding.property << " at=" << binding.source.line << ":"
+                              << binding.source.column << " evaluations=" << binding.state.evaluations
+                              << " error=" << binding.last_error.has_value() << std::endl;
+                }
+            }
             take(source->set_text(std::move(origin)));
             take(stamp->set_text(
                 std::format("场景 {}    快照 {}    提交帧 {}", sample.scene, sample.sequence, sample.submitted)));
@@ -1465,7 +1484,7 @@ try
     std::setlocale(LC_CTYPE, "");
     str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
     str     candidate, workspace_path;
-    bool    help {}, verbose {}, light {}, snapshot_only {};
+    bool    help {}, verbose {}, light {}, snapshot_only {}, empty_items {};
     Subtree subtree;
     CommandLineParser parser;
     take(parser.add_flag("help", help, 'h', "显示帮助"));
@@ -1476,6 +1495,7 @@ try
     take(parser.add_option("entry", entry, 'i', "PAGE.gui", "打开多文档项目工作台，路径相对于 --project"));
     take(parser.add_option("preview-host", preview_host, 0, "EXE", "为 F7 指定受信任的项目预览程序，需配合 --entry"));
     take(parser.add_option("candidate", candidate, 0, "PROFILE", "受信任的 CMake 候选文件，F11 调试，F2 回归"));
+    take(parser.add_flag("empty-list", empty_items, 0, "批量预览时将模拟列表置空"));
     take(parser.add_flag("snapshot-only", snapshot_only, 0, "写完快照后自动退出，需配合 --snapshot"));
     take(parser.add_option("snapshot", output, 'o', "DIR", "将预览结果、截图和差异图保存到新目录"));
     take(parser.add_option("baseline", baseline, 'b', "DIR", "将预览与已有快照比较，需配合 --snapshot"));
@@ -1519,7 +1539,7 @@ try
         }
     }
     if ((!candidate.empty() && (entry.empty() || !application.empty())) || (!preview_host.empty() && entry.empty()) ||
-        (snapshot_only && output.empty()) || (!output.empty() && preview.empty()) ||
+        (empty_items && preview.empty()) || (snapshot_only && output.empty()) || (!output.empty() && preview.empty()) ||
         (!baseline.empty() && output.empty()))
     {
         return 2;
@@ -1607,7 +1627,7 @@ try
         {
             return 2;
         }
-        return run_preview(preview, light, verbose, output, baseline, snapshot_only);
+        return run_preview(preview, light, verbose, output, baseline, snapshot_only, empty_items);
     }
     if (!project.empty())
     {

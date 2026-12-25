@@ -1,0 +1,7 @@
+<app>
+  <code><![CDATA[
+    func configure() { }
+    func start() { }
+    func stop() { }
+  ]]></code>
+</app>
