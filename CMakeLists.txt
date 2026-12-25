@@ -286,6 +286,7 @@ endif()
 
 if(WIN32 AND TARGET studio-script-examples)
   install(TARGETS studio-author studio-script-editor RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(FILES "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_python/simple.py" DESTINATION "${CMAKE_INSTALL_BINDIR}/tools")
   install(DIRECTORY ui/project DESTINATION "${CMAKE_INSTALL_BINDIR}/ui" PATTERN "__pycache__" EXCLUDE)
   install(DIRECTORY tools templates examples DESTINATION "${CMAKE_INSTALL_BINDIR}"
           PATTERN "__pycache__" EXCLUDE PATTERN "*.workspace" EXCLUDE)

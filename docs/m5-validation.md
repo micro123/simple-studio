@@ -102,3 +102,17 @@ xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -noreset' \
 RSS 取样本结束时的进程驻留量，包含运行库。帧时间不含后台计算等待，不能据此判断全链路速度。报告另列编译错误所在的 `native/service.cpp`、加载时缺失的模块，以及 `counter.math.increment` 在整数上界调用失败的回调。三项故障均只在临时工程注入。
 
 本轮范围为 Linux X11 源码联编。未验证 Windows、原生 Wayland、独立 SDK 或安装包、物理 GPU、Vulkan 驱动及远程设备部署。
+
+## M22 跨文件创作和 Python 动作调试
+
+组件调用内部按 Ctrl+J 可补全当前索引指向的定义中的输入和事件名，包括未保存的定义。F12 导航，项目中心的 references、rename 和整体撤销沿用 M4 工程事务。
+
+在可信 Python 工程的项目中心输入动作名、可选断点行、可选 JSON 参数数组，点「调试动作」。例如在 examples/ledger 输入 `add 36`，按「单步」「定位」「继续」。输入 `edit 45 ["missing"]` 后继续，可用「异常位置」打开抛错行。省略行号或填 0 会停在动作首行。调试会在工程目录启动单独的 Python 进程，执行入口及同步 @action，可能有实际文件等副作用。使用 libsimple 模型和只接收属性发布的测试宿主，显示入口文件中的标量局部变量和模型字段。每次创建新实例。没有附加到运行中窗口，不提供桌面服务、定时器、异步动作或 Lua 单步。
+
+Windows x64、150%、Studio 2b6b194 加本次改动、libsimple 753ccb9d。CTest 11 项通过，覆盖导入输入补全、定义草稿偏移、跨文件重命名及撤销、子进程断点和异常行。另执行以下命令。
+
+```powershell
+python -B tests/debug_win32.py build-m6 "$env:STUDIO_PYTHON_HOME/python.exe"
+```
+
+实看深色项目中心 36 行断点，单步到 37 行出现 key 为 3，继续正常完成。浅色错误报告显示 KeyError 和 missing，点击异常位置后脚本编辑器定位第 45 行。输入、键盘删除、鼠标、按钮启用状态、行号、焦点和报告可读性通过。截图在构建目录生成。

@@ -174,7 +174,22 @@ component Main {
                             Caption { label: "明暗"; }
                         }
                     }
-                    TextArea Report { Height: 270; MinHeight: 0; MinWidth: 0; Wrap: true; Text: script.report; IsReadOnly: true; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; FontSize: 14; }
+                    Row { Height: 32; Gap: 5;
+                        TextBlock { Text: "Python  动作名  断点行  [参数]"; VerticalAlignment: "Center"; Flex: 1; Style: "Muted"; Wrap: false; }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Width: 74; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_debug(state.query) }
+                            Caption { label: "调试动作"; }
+                        }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Width: 74; IsEnabled: script.paused; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_resume("step") }
+                            Caption { label: "单步"; }
+                        }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Width: 74; IsEnabled: script.paused; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_resume("continue") }
+                            Caption { label: "继续"; }
+                        }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Width: 74; IsEnabled: script.located; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_location() }
+                            Caption { label: "定位"; }
+                        }
+                    }
+                    TextArea Report { Height: 228; MinHeight: 0; MinWidth: 0; Wrap: true; Text: script.report; IsReadOnly: true; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; FontSize: 14; }
                     Row { Height: 36; Gap: 8;
                         Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 86; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_inspect("format") }
                             Caption { label: "格式化"; }

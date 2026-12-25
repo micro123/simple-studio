@@ -42,6 +42,8 @@ int main(int argc, char **argv)
     auto &part = *good->files[1].session.document();
     check(part.replace_view(part.revision(), {0, 0}, "", "// draft\n").has_value(), "component draft");
     good->rebuild();
+    const auto prefix = page.view().find("caption") + 3;
+    check(complete(*good, 0, {prefix, prefix}).candidates.contains("caption"), "complete imported input from draft");
     check(main[3].target ==
               Position {
                   1,

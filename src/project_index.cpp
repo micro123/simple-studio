@@ -148,6 +148,29 @@ namespace StudioProject
                         }
                     }
                 }
+                else
+                {
+                    for (const auto &symbol : index.files[file].symbols)
+                    {
+                        if (symbol.range != node.type_range || !symbol.target)
+                        {
+                            continue;
+                        }
+                        auto part      = index.files[symbol.target->file].session.document()->snapshot();
+                        auto component = std::ranges::find(part->components, node.type, &UiSourceComponent::name);
+                        if (component != part->components.end())
+                        {
+                            for (const auto &input : component->inputs)
+                            {
+                                add(input.name, node.type + " 输入");
+                            }
+                            for (const auto &event : component->emissions)
+                            {
+                                add(event.name, node.type + " 事件");
+                            }
+                        }
+                    }
+                }
                 break;
             }
         }

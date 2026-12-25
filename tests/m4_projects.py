@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import json
 import sys
+import subprocess
 import tempfile
 from types import SimpleNamespace
 
@@ -232,9 +233,55 @@ def publishing(root):
     assert "model.py" in values["report"] and not sentinel.exists()
 
 
+def debug_actions():
+    from diagnostics import Diagnostics
+
+    project = ROOT / "examples/ledger"
+    source = (project / "ledger.py").read_text()
+    for method, statement, args, code in (
+        ("add", "key = str(self.next_id)", "[]", 0),
+        ("edit", "name, amount = self.records[key]", '["missing"]', 1),
+    ):
+        line = source[: source.index(statement)].count("\n") + 1
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                ROOT / "tools/debug_action.py",
+                project,
+                method,
+                str(line),
+                args,
+            ],
+            input=b"step\ncontinue\n",
+            capture_output=True,
+            timeout=10,
+        )
+        assert result.returncode == code, result.stderr
+        first, rest = result.stdout.split(b"\n", 1)
+        trace = Diagnostics(project)
+        trace.debug_entry = "ledger.py"
+        trace.feed(first + b"\n")
+        assert trace.paused and f"ledger.py:{line}" in trace.command
+        trace.feed(rest, True)
+        if code:
+            assert (
+                "KeyError" in trace.command
+                and trace.positions["exception"][1]
+                == source.rindex("\n", 0, source.index(statement)) + 1
+            )
+        else:
+            assert (
+                trace.values["key"] == "'3'"
+                and f"ledger.py:{line + 1}" in trace.command
+            )
+            assert "动作完成" in trace.render(0)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
+        debug_actions()
         author(root)
         os.environ["PATH"] = str(projects.BUILD) + os.pathsep + os.environ["PATH"]
         projects.STATE = root / "state"

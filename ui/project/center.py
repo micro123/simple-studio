@@ -59,6 +59,8 @@ class Center(Model):
     ready = False
     binding = False
     exception = False
+    paused = False
+    located = False
     undoable = False
     busy = False
     idle = True
@@ -71,7 +73,7 @@ class Center(Model):
         self.engine = "python"
         self.layout = "blank"
         self.plan = self.reverse = self.process = self.log = None
-        self.page = os.environ["STUDIO_PAGE"]
+        self.page = os.environ.get("STUDIO_PAGE", "")
 
     def on_start(self):
         self.project = Path(os.environ["STUDIO_ROOT"])
@@ -100,6 +102,7 @@ class Center(Model):
         root = Path(path).expanduser().resolve()
         if not root.is_dir():
             raise ValueError("目录不存在")
+        self.paused = self.located = False
         self.project = root
         self.page = "Main.gui"
         self.plan = self.reverse = None
@@ -258,6 +261,58 @@ class Center(Model):
 
     @guarded
     def dispatch_run(self):
+        self.start_process(
+            [
+                os.environ["STUDIO_PYTHON"],
+                "-B",
+                projects.__file__,
+                "run",
+                self.project,
+                "--diagnostics",
+                "--observe",
+                os.environ.get("STUDIO_OBSERVE", ""),
+            ]
+        )
+
+    @guarded
+    def dispatch_debug(self, text):
+        parts = text.split(maxsplit=2)
+        if not parts or not parts[0].isidentifier():
+            raise ValueError("输入 Python 动作名、可选断点行和 JSON 参数数组")
+        line = int(parts[1]) if len(parts) > 1 else 0
+        args = json.loads(parts[2]) if len(parts) > 2 else []
+        if not isinstance(args, list) or line < 0:
+            raise ValueError('例如 edit 44 ["2"]')
+        entry = json.loads(Plan(self.project).read("app.json"))["script"]["entry"]
+        if not entry.endswith(".py"):
+            raise ValueError("动作调试需要 Python 模型")
+        self.start_process(
+            [
+                os.environ["STUDIO_PYTHON"],
+                "-B",
+                Path(projects.__file__).with_name("debug_action.py"),
+                self.project,
+                parts[0],
+                str(line),
+                json.dumps(args),
+            ],
+            entry,
+        )
+        self.status = "正在调试 Python 动作    " + parts[0]
+
+    @guarded
+    def dispatch_resume(self, command):
+        if self.paused:
+            self.process.stdin.write((command + "\n").encode())
+            self.process.stdin.flush()
+            self.paused = self.trace.paused = False
+            self.status = "动作执行中"
+
+    @guarded
+    def dispatch_location(self):
+        self.jump("debug")
+
+    def start_process(self, cmd, entry=""):
         polling = self.process is not None
         if polling and self.process.poll() is None:
             self.process.terminate()
@@ -272,19 +327,14 @@ class Center(Model):
         self.exception = False
         self.log = tempfile.NamedTemporaryFile(delete=False)
         self.reader = open(self.log.name, "rb")
+        self.paused = self.located = False
+        self.trace.debug_entry = entry
         self.process = sp.Popen(
-            [
-                os.environ["STUDIO_PYTHON"],
-                "-B",
-                projects.__file__,
-                "run",
-                self.project,
-                "--diagnostics",
-                "--observe",
-                os.environ.get("STUDIO_OBSERVE", ""),
-            ],
+            cmd,
+            stdin=sp.PIPE if entry else None,
             stdout=self.log,
             stderr=sp.STDOUT,
+            cwd=self.project if entry else None,
         )
         if not polling:
             self.after(250, self.poll)
@@ -307,6 +357,11 @@ class Center(Model):
             self.trace.feed(data, code is not None)
             if self.project == self.trace.root:
                 self.report = self.trace.render(code)
+                if self.trace.debug_entry:
+                    self.located = "debug" in self.trace.positions
+                    self.paused = self.trace.paused and code is None
+                    if self.paused:
+                        self.status = "已暂停    单步进入下一行，继续运行到下次断点"
                 for key in ("binding", "exception"):
                     setattr(self, key, key in self.trace.positions)
         if code is None:
