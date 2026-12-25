@@ -106,6 +106,23 @@ with tempfile.TemporaryDirectory(prefix="独立 工作台 ") as tmp:
         invoke("new", compact, kind, "blank")
         invoke("event", compact, "Another", "refresh")
         assert len(list(compact.iterdir())) == 3
+        if kind == "python":
+            debug = sp.run(
+                [
+                    binary / "python.exe",
+                    "-B",
+                    binary / "tools/debug_action.py",
+                    compact,
+                    "increment",
+                    "0",
+                    "[]",
+                ],
+                input=b"continue\n",
+                capture_output=True,
+                check=True,
+                timeout=10,
+            )
+            assert b"STUDIO_DEBUG " in debug.stdout and b"self.count" in debug.stdout
         script = compact / entry
         marker = parent / "executed"
         prefix = (

@@ -84,6 +84,11 @@ def main():
             "simple-studio-preview.exe",
             "simple-app-host.exe",
             "python.exe",
+            "studio-author.exe",
+            "studio-script-editor.exe",
+            "simple-assetpack.exe",
+            "tools/debug_action.py",
+            "tools/simple.py",
             "tools/release_panel.py",
             "tools/minimal_project.py",
             "examples/counter/host.cpp",
@@ -91,10 +96,21 @@ def main():
             "ui/project/Project.gui",
         ]:
             z.getinfo(prefix + entry)
-        for dll in ("native_gui.dll", "simple_platform.dll", "core.dll", "script.dll"):
+        sdk_dlls = {p.name: p for p in (args.sdk / "bin").glob("*.dll")}
+        shared = {name for name in sdk_dlls if prefix + name in z.namelist()}
+        required = {
+            "native_gui.dll",
+            "simple_platform.dll",
+            "core.dll",
+            "script.dll",
+            "reflection.dll",
+        }
+        if required - shared:
+            raise ValueError(f"Studio / SDK missing: {sorted(required - shared)}")
+        for dll in sorted(shared):
             with (
                 z.open(prefix + dll) as app,
-                (args.sdk / "bin" / dll).open("rb") as sdk,
+                sdk_dlls[dll].open("rb") as sdk,
             ):
                 if sha(app) != sha(sdk):
                     raise ValueError(f"Studio / SDK mismatch: {dll}")

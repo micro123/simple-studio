@@ -121,6 +121,15 @@ else:
 time.sleep(0.2)
 frame = capture(main)
 frame.save(out / "main.png")
+if meta["application"] == "studio.books":
+    # Both footer buttons must end above the bottom padding, even after import.
+    for x in (140, 420):
+        assert frame.getpixel(
+            (round(x * main.scale), frame.height - 2)
+        ) == frame.getpixel((3, 3))
+        assert frame.getpixel(
+            (round((x - 50) * main.scale), round(467 * main.scale))
+        ) == (220, 233, 251)
 if kind == "mixed":
     # Each sample is a separate blue bar above the chart baseline.
     pixels = [frame.getpixel((x, round(239 * main.scale))) for x in range(frame.width)]
