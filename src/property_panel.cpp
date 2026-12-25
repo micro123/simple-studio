@@ -250,7 +250,20 @@ namespace StudioProject
         {
             return;
         }
-        auto id     = *active;
+        auto        id   = *active;
+        const auto &file = index.files[id];
+        const auto &type = file.session.document()->snapshot()->nodes.at(node - 1).type_range;
+        if (std::ranges::any_of(file.symbols,
+                                [&](const auto &symbol)
+                                {
+                                    return symbol.range == type && symbol.target;
+                                }))
+        {
+            properties->clear_target();
+            grid_node.reset();
+            take(field_help->set_text("组件实例请在拆分视图编辑输入和事件"));
+            return;
+        }
         auto source = NativeDesigner::make_source_inspector(
             index.files[id].session.document(), TypeDB::instance().snapshot(), node,
             [this, id]

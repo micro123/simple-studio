@@ -182,16 +182,11 @@ namespace StudioProject
                 }
                 update_buttons();
                 recovery_blocked = false;
-                note("已恢复未保存草稿，保存前请核对");
             }
             catch (const std::exception &error)
             {
                 std::cerr << error.what() << '\n';
             }
-        }
-        if (recovery_blocked)
-        {
-            note("草稿恢复冲突，请核对工作区旁的 .recovery 文件，已暂停自动备份");
         }
         for (const auto &[id, tab] : tabs)
         {
@@ -204,6 +199,15 @@ namespace StudioProject
                     tab.editor->set_text_scroll(view->second.scroll);
                 }
             }
+        }
+        if (recovery_pending || recovery_blocked)
+        {
+            if (inspecting)
+            {
+                sync_properties(true);
+            }
+            note(recovery_blocked ? "草稿恢复冲突，请核对工作区旁的 .recovery 文件，已暂停自动备份"
+                                  : "已恢复未保存草稿，保存前请核对");
         }
     }
 

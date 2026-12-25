@@ -4,10 +4,14 @@ import ctypes
 import shutil
 import subprocess as sp
 import sys
-from pathlib import Path
 import time
+from pathlib import Path
+from types import SimpleNamespace
+
 import win32con as key
-from project_navigation_win32 import View, launch, capture
+import win32gui
+from project_navigation_win32 import View, capture, launch
+from project_preview_win32 import preview_window
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 studio, work = map(lambda x: Path(x).resolve(), sys.argv[1:])
@@ -25,16 +29,27 @@ with launch(work / "edit.log", args) as (proc, wait):
     time.sleep(0.45)
     view.click(417, 138)
     view.press(key.VK_HOME)
-    view.press(key.VK_RIGHT)
-    view.press(key.VK_RIGHT)
-    view.space()
+    view.press(key.VK_DOWN)
+    view.press(key.VK_DOWN)
+    view.press(key.VK_HOME)
+    for _ in range(len('    Background: resource("dark") ? "#')):
+        view.press(key.VK_RIGHT)
+    for _ in range(6):
+        view.press(key.VK_DELETE)
+    for ch in "174347":
+        win32gui.PostMessage(view.window, key.WM_CHAR, ord(ch), 1)
     wait("dirty=1")
+    time.sleep(0.5)
+    view.command("undo")
+    time.sleep(0.3)
+    view.command("redo")
+    time.sleep(0.3)
     view.command("save")
     wait("已保存")
     view.close()
     assert proc.wait(6) == 0
 saved = page.read_bytes()
-assert saved != original and saved.replace(b" ", b"") == original.replace(b" ", b"")
+assert saved == original.replace(b"#1c2029", b"#174347", 1)
 # Use the repository's exact UI staging commands without compiling another SDK.
 (root / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.24)
 project(shell NONE)
@@ -54,6 +69,10 @@ with launch(
     view = View(proc, "Simple Studio - Project")
     view.press(key.VK_F7)
     wait("预览已显示")
-    capture(view).save(work / "reopen.png")
+    time.sleep(0.45)
+    hwnd, _ = preview_window(work / "reopen.log", "Simple Studio - Project")
+    image = capture(SimpleNamespace(window=hwnd))
+    image.save(work / "reopen.png")
+    assert sum(n for n, c in image.getcolors(1000000) if c == (23, 67, 71)) > 2000
     view.close()
     assert proc.wait(6) == 0
