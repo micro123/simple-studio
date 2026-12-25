@@ -2,7 +2,9 @@
 
 import ctypes
 import re
+import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,8 +15,8 @@ from PIL import ImageChops
 from project_navigation_win32 import View, capture, launch
 
 
-def exercise(studio, root, host, output, page):
-    log = output / (page + ".log")
+def exercise(studio, root, host, output, page, baseline=None):
+    log = output / (page + ("-shared.log" if baseline is not None else ".log"))
     entry = root / (page + ".gui")
     saved = entry.read_bytes()
     args = [
@@ -50,6 +52,31 @@ def exercise(studio, root, host, output, page):
             return frame
 
         window = preview()
+        if baseline is not None:
+            changed = shot("shared")
+            # Only the shared group heading grows. The controls below stay put.
+            y = 42 if page == "Settings" else 120
+            title = tuple(round(v * window.scale) for v in (40, y - 13, 280, y + 16))
+            widths = []
+            for frame in (baseline, changed):
+                ink = (
+                    frame.crop(title)
+                    .getchannel("G")
+                    .point(lambda value: 255 if value > 128 else 0)
+                )
+                left, _, right, _ = ink.getbbox()
+                widths.append(right - left)
+            assert widths[1] > widths[0], (page, widths)
+            controls = tuple(round(v * window.scale) for v in (40, y + 18, 280, y + 45))
+            assert not ImageChops.difference(
+                baseline.crop(controls), changed.crop(controls)
+            ).getbbox()
+            print(page, "group title widths (px)", widths)
+            window.close()
+            wait("预览窗口已关闭")
+            view.close()
+            assert process.wait(timeout=5) == 0
+            return
         original = shot("A")
         if page == "Settings":
             window.click(563, 265)
@@ -136,11 +163,47 @@ def exercise(studio, root, host, output, page):
         view.close()
         assert process.wait(timeout=5) == 0
         print(page, "preview, input, draft restart, alternate and undo passed")
+        return original
 
 
 if __name__ == "__main__":
     ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     studio, root, host, output = (Path(v).resolve() for v in sys.argv[1:])
     output.mkdir(parents=True, exist_ok=True)
-    for page in ("Settings", "Processing"):
-        exercise(studio, root, host, output, page)
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
+        copy = shutil.copytree(root, Path(tmp) / "native")
+        baselines = {
+            page: exercise(studio, copy, host, output, page)
+            for page in ("Settings", "Processing")
+        }
+        parts = copy / "SettingsParts.gui"
+        original = parts.read_bytes()
+        token = b"FontSize: 13;"
+        prefix = original[: original.index(token) + len(b"FontSize: 1")]
+        with launch(
+            output / "shared.log",
+            [studio, "--project", copy, "--entry", parts.name, "--verbose"],
+        ) as (process, wait):
+            wait("file=" + parts.name)
+            view = View(process, "Simple Studio - Project")
+            time.sleep(0.4)
+            view.click(461, 138)
+            view.press(key.VK_HOME)
+            for _ in range(prefix.count(b"\n")):
+                view.press(key.VK_DOWN)
+            view.press(key.VK_HOME)
+            for _ in range(len(prefix.splitlines()[-1])):
+                view.press(key.VK_RIGHT)
+            view.press(key.VK_DELETE)
+            win32gui.PostMessage(view.window, key.WM_CHAR, ord("9"), 1)
+            wait("dirty=1")
+            time.sleep(0.35)
+            view.command("save")
+            wait("已保存")
+            view.close()
+            assert process.wait(6) == 0
+        assert parts.read_bytes() == original.replace(token, b"FontSize: 19;", 1)
+        for page, baseline in baselines.items():
+            exercise(studio, copy, host, output, page, baseline)
+        assert (root / parts.name).read_bytes() == original
+        print("Shared title edit verified in both music previews")
