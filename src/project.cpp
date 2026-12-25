@@ -944,7 +944,10 @@ namespace StudioProject
                     }
                     if (designing)
                     {
-                        std::cout << " design=" << design_node << " " << design_status->text()
+                        std::cout << " design=" << design_node << " " << design_status->text() << " nodes="
+                                  << (active && index.files[*active].session.document()->snapshot()
+                                          ? index.files[*active].session.document()->snapshot()->nodes.size()
+                                          : 0)
                                   << " multi=" << selected.size() << " zoom=" << viewport->zoom()
                                   << " view=" << viewport->scroll().x << "," << viewport->scroll().y;
                     }
@@ -1020,13 +1023,29 @@ namespace StudioProject
             }
         }
         SubProcessOptions options;
-        options.executable  = Path {STUDIO_PYTHON};
-        options.arguments   = {"-B",       STUDIO_PROJECT_TOOL,
-                               "center",   root.string(),
+        auto              directory = take(current_module_path()).parent();
+        auto              tool      = str {STUDIO_PROJECT_TOOL};
+        options.executable          = Path {STUDIO_PYTHON};
+#ifdef _WIN32
+        if (!fs::exists(fs::u8path(directory.path()) / "StudioSource.cmake"))
+        {
+            options.executable = directory / "python.exe";
+            tool               = (directory / "tools" / "studio_project.py").path();
+            if (!fs::exists(fs::u8path(tool)) || !fs::exists(fs::u8path(options.executable.path())))
+            {
+                note("安装目录缺少 python.exe 或 tools/studio_project.py");
+                return;
+            }
+        }
+#endif
+        options.arguments   = {"-X",       "utf8",
+                               "-B",       tool,
+                               "center",   Path {root.native()}.path(),
                                "--page",   active ? index.files[*active].name : entry.string(),
                                "--button", button};
         options.environment = {
-            {"STUDIO_BUILD", take(current_module_path()).parent().path()}
+            {"STUDIO_BUILD", directory.path()},
+            {"PYTHONUTF8",   "1"             }
         };
         SubProcess child;
         if (auto result = child.start(std::move(options)); !result)

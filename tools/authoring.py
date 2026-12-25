@@ -10,7 +10,17 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = Path(os.environ.get("STUDIO_BUILD", ROOT / "build")).resolve()
+INSTALLED = (ROOT / "simple-studio.exe").is_file()
+BUILD = (
+    ROOT
+    if INSTALLED
+    else Path(os.environ.get("STUDIO_BUILD", ROOT / "build")).resolve()
+)
+if INSTALLED:
+    os.environ.update(
+        STUDIO_BUILD=str(ROOT), STUDIO_PYTHON_HOME=str(ROOT), PYTHONUTF8="1"
+    )
+    os.environ["PATH"] = str(ROOT) + os.pathsep + os.environ["PATH"]
 STATE = (
     Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
     / "simple-studio"

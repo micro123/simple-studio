@@ -13,6 +13,7 @@ from pathlib import Path
 
 from authoring import (
     BUILD,
+    INSTALLED,
     ROOT,
     STATE,
     Plan,
@@ -32,7 +33,7 @@ MODULE = "studio.counter.math-1.0.0.lsplugin"
 HOST = BUILD / "_deps/libsimple/tools/simple-app-host/simple-app-host"
 HOST_OPTIONS = ["--renderer", "software"]
 if os.name == "nt":
-    HOST = HOST.with_suffix(".exe")
+    HOST = BUILD / "simple-app-host.exe" if INSTALLED else HOST.with_suffix(".exe")
 else:
     HOST_OPTIONS += ["--backend", "x11"]
 STYLES = ("blank", "settings", "dashboard")
@@ -46,7 +47,7 @@ def settings(kind, pages):
         "pages": pages,
         "page": pages[0],
         "configuration": "Release",
-        "sdk": "source",
+        "sdk": "installed" if INSTALLED else "source",
         "host": "",
         "preview_host": "",
         "target": "application",
@@ -71,6 +72,10 @@ def load(plan):
     for page in data["pages"]:
         if not plan.read(page):
             raise ValueError("缺少页面 " + page)
+    if data["sdk"] == "installed":
+        data["sdk"] = os.environ.get(
+            "STUDIO_SDK", str(BUILD.parent / "sdk/lib/cmake/libsimple")
+        )
     return data
 
 

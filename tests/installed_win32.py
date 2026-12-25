@@ -23,11 +23,18 @@ def verify(package, sdk, fixture, output):
         studio = binary / "simple-studio.exe"
         integration = binary.parent / "share/simple-studio"
         check = integration / "cmake/InstallRuntime.cmake"
-        assert {x.name for x in binary.glob("*.exe")} == {
-            "simple-studio.exe",
-            "simple-studio-preview.exe",
-            "simple-i18n.exe",
-        }
+        programs = {"simple-studio.exe", "simple-studio-preview.exe", "simple-i18n.exe"}
+        if (binary / "tools/studio_project.py").exists():
+            programs.update(
+                {
+                    "python.exe",
+                    "studio-author.exe",
+                    "studio-script-editor.exe",
+                    "simple-app-host.exe",
+                    "simple-assetpack.exe",
+                }
+            )
+        assert {x.name for x in binary.glob("*.exe")} == programs
         for group in ("runtime", "crypto", "host-tools"):
             assert (
                 binary.parent / "share/simple-studio/licenses" / group / "NOTICE.txt"

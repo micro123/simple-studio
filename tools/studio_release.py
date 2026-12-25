@@ -14,11 +14,15 @@ import time
 import zipfile
 from pathlib import Path
 
-from authoring import BUILD, Plan, dump, local
+from authoring import BUILD, INSTALLED, Plan, dump, local
 from studio_ci import name
 from studio_project import MODULE, build, check, load
 
-PACK = BUILD / "_deps/libsimple/tools/simple-assetpack/simple-assetpack.exe"
+PACK = (
+    BUILD / "simple-assetpack.exe"
+    if INSTALLED
+    else BUILD / "_deps/libsimple/tools/simple-assetpack/simple-assetpack.exe"
+)
 SYSTEM = Path(os.environ["SystemRoot"]) / "System32"
 
 
@@ -104,7 +108,11 @@ def package(root, profile, folder):
         search.extend(
             (Path(os.environ["VCToolsRedistDir"]) / "x64").glob("Microsoft.VC*.CRT")
         )
-    licenses = BUILD / "_deps/libsimple/licenses"
+    licenses = (
+        BUILD.parent / "share/simple-studio/licenses"
+        if INSTALLED
+        else BUILD / "_deps/libsimple/licenses"
+    )
     shutil.copytree(licenses / "runtime", folder / "licenses/runtime")
     if binary:
         roots.append(binary)

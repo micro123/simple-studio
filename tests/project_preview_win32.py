@@ -109,8 +109,9 @@ def exercise(exe, root, font):
         wait("1 处待核对")
         view = View(process, "Simple Studio - Project")
         view.press(key.VK_F7)
-        wait("预览失败    Meter.gui:2:5")
+        wait("预览失败")
         wait("LevelStrip")
+        wait("Meter.gui:2:5")
         # The built-in host must be able to retry a repaired project, too.
         part = root / "Meter.gui"
         part.write_bytes(original[part].replace(b"LevelStrip", b"Slider"))
@@ -133,7 +134,7 @@ def exercise(exe, root, font):
         wait("预览已显示    Main  520 × 288 dp  zh-CN")
         window, pid = preview_window(log)
         assert pid != process.pid and win32gui.IsWindowVisible(window)
-        assert not list(root.glob("studio-preview-*"))
+        assert len(list(root.glob("studio-preview-*"))) == 1
         # Select the second file, then use the outline to edit the custom type.
         view.click(98, 166)
         wait("file=Meter.gui range=0-0")
@@ -143,10 +144,11 @@ def exercise(exe, root, font):
         view.press(key.VK_RIGHT)
         view.press(key.VK_BACK)
         wait("Meter.gui    未保存")
-        wait("源码有变化")
+        wait("等待更新")
         view.press(key.VK_F7)
-        wait("预览失败    Meter.gui:2:5")
+        wait("预览失败")
         wait("LevelStri ")
+        wait("Meter.gui:2:5")
         assert not win32gui.IsWindow(window)
         view.command("undo")
         wait("Meter.gui    与保存版本一致")

@@ -135,6 +135,11 @@ def books(root):
     model.save("Bonus, 500")
     model.theme()
     export = root / "out.csv"
+    for choose in (model.export_csv, model.load_csv):
+        rows = list(values["rows"])
+        choose()
+        model.file_selected("")
+        assert rows == values["rows"] and not export.exists() and not model.pending
     model.export_csv()
     model.file_selected(str(export))
     assert "Bonus,500" in export.read_text()

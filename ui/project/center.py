@@ -160,7 +160,7 @@ class Center:
             pages = pages_of(p)
             if op == "references":
                 hits = [
-                    f"{path}    第 {pages[path].encode()[:a].count(bytes([10]))+1} 行"
+                    f"{path}    第 {pages[path].encode()[:a].count(bytes([10])) + 1} 行"
                     for path, a, _ in references(parse(pages), args[0])
                 ]
             else:
@@ -241,12 +241,15 @@ class Center:
             self.process.terminate()
             self.process.wait(timeout=6)
         if self.log:
+            self.reader.close()
             self.log.close()
+            Path(self.log.name).unlink()
         self.trace = Diagnostics(self.root)
         self.offset = 0
         self.set("binding", False)
         self.set("exception", False)
-        self.log = tempfile.TemporaryFile()
+        self.log = tempfile.NamedTemporaryFile(delete=False)
+        self.reader = open(self.log.name, "rb")
         self.process = sp.Popen(
             [
                 os.environ["STUDIO_PYTHON"],
@@ -275,7 +278,8 @@ class Center:
             self.offset = size - 262144
             self.trace.partial = b""
             self.trace.lines.appendleft("输出过长，已跳过较早的日志")
-        data = os.pread(self.log.fileno(), 262144, self.offset)
+        self.reader.seek(self.offset)
+        data = self.reader.read(262144)
         self.offset += len(data)
         if data or code is not None:
             self.trace.feed(data, code is not None)
@@ -286,7 +290,10 @@ class Center:
         if code is None:
             self.host.timers.after(300, "poll")
             return
+        self.reader.close()
         self.log.close()
+        Path(self.log.name).unlink()
+        self.log = None
         self.set("status", f"运行目标退出    {code}")
         self.process = None
 
@@ -295,7 +302,9 @@ class Center:
             self.process.terminate()
             self.process.wait(timeout=6)
         if self.log:
+            self.reader.close()
             self.log.close()
+            Path(self.log.name).unlink()
 
 
 def guarded(method):
