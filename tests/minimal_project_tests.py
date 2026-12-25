@@ -1,6 +1,8 @@
 from pathlib import Path
+import sys
 import tempfile
-from tools.minimal_project import create, inspect
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from minimal_project import create, inspect
 
 with tempfile.TemporaryDirectory() as path:
     root = Path(path)
