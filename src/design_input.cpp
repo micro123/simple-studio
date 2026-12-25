@@ -79,7 +79,7 @@ namespace StudioProject
         take(guides->set_style({.border = colors.secondary_text, .accent = colors.focus}));
         take(toolbox->set_editable(true));
         take(toolbox->set_item_height(29));
-        for (auto *combo : {toolbox, component_field, edit_scope, category, choices})
+        for (auto *combo : {toolbox, component_field, edit_scope, category})
         {
             take(combo->set_item_factory(
                 [](const LookupEntry &entry) -> Result<std::unique_ptr<Control>>

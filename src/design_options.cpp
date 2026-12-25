@@ -141,7 +141,7 @@ namespace StudioProject
                                                    bool(attribute_color->set_value(token.get<str>()));
                                 take(attribute_color->set_visibility(color ? Visibility::Visible
                                                                            : Visibility::Collapsed));
-                                take(choices->set_visibility(Visibility::Collapsed));
+                                take(theme_value_row->set_visibility(Visibility::Visible));
                                 take(attribute_input->set_visibility(color ? Visibility::Collapsed
                                                                            : Visibility::Visible));
                                 auto layout        = attribute_input->layout();
@@ -177,12 +177,12 @@ namespace StudioProject
                         design_file.reset();
                     });
             }
-            if (selected.size() != 1 || !attribute_list->selected_index())
+            if (selected.size() != 1 || !attribute_index)
             {
                 note("请先选择一个控件和目标属性");
                 return;
             }
-            const auto &field = attributes[filtered[*attribute_list->selected_index()]];
+            const auto &field = attributes[*attribute_index];
             const auto &node  = index.files[*active].session.document()->snapshot()->nodes.at(design_node - 1);
             title += "    ·    " + node.type + "." + field.name;
             auto schema   = config.value("bindings", Json::object());

@@ -1,5 +1,5 @@
 #include "workbench.hpp"
-#include <libsimple/reflection/refl/constant.hpp>
+#include <libsimple/native_gui/source_inspector.hpp>
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -17,11 +17,10 @@ namespace StudioProject
 
     void Workbench::filter_attributes()
     {
-        auto             query = search_attribute->buffer().text();
-        const str        group = category->selection().empty() ? "全部" : category->selection().front().key;
-        std::vector<str> labels;
-        filtered.clear();
-        size_t best = 0;
+        auto      query = search_attribute->buffer().text();
+        const str group = category->selection().empty() ? "全部" : category->selection().front().key;
+        attribute_index.reset();
+        std::map<str, str> groups;
         for (size_t i = 0; i < attributes.size(); ++i)
         {
             const auto &field = attributes[i];
@@ -29,18 +28,60 @@ namespace StudioProject
             {
                 continue;
             }
-            if (field.name == attribute_name)
+            if (!attribute_index || field.name == attribute_name)
             {
-                best = filtered.size();
+                attribute_index = i;
             }
-            filtered.push_back(i);
-            labels.push_back(field.name);
+            groups.emplace(field.name, field.local ? "本地" : field.group);
         }
-        populate(*attribute_list, std::move(labels));
-        if (!filtered.empty())
+        if (!attribute_index)
         {
-            take(attribute_list->set_selected_key(std::to_string(best)));
-            take(attribute_list->reveal(best));
+            properties->clear_target();
+        }
+        else
+        {
+            auto                           &file = index.files[*active];
+            auto                            doc  = std::shared_ptr<UiSourceBuffer>(take(projection->candidate(file)));
+            NativeDesigner::SourceSelection selection;
+            selection.others.assign(selected.begin() + 1, selected.end());
+            selection.include = [&](const str &name)
+            {
+                return groups.contains(name);
+            };
+            selection.mixed_label = "混合值";
+            selection.read_only   = !file.session.path();
+            const auto live       = mounted.contains(design_node) ? mounted.at(design_node) : NodeId {};
+            auto       source     = take(NativeDesigner::make_source_inspector(
+                doc, TypeDB::instance().snapshot(), design_node,
+                [this, doc]
+                {
+                    if (!current_design())
+                    {
+                        return;
+                    }
+                    commit_design(doc->text(), design_node);
+                    if (edited)
+                    {
+                        keep_selection = selected;
+                    }
+                    note(std::format("已应用 {} · {} 个控件", attribute_name, selected.size()));
+                },
+                [this, live](const UiPropertyInfo &info) -> Result<Any>
+                {
+                    if (auto control = window.find(live))
+                    {
+                        return info.read(*control);
+                    }
+                    return std::unexpected(Error {ErrorKind::NotFound, "studio.design", 0, "没有当前实例"});
+                },
+                false, std::move(selection)));
+            properties->set_table_view(
+                [groups = std::move(groups)](const str &path)
+                {
+                    auto it = groups.find(path);
+                    return it == groups.end() ? str {} : it->second;
+                });
+            take(properties->set_source(std::move(source), {.max_children = 256}));
         }
         str title = "未选中控件";
         if (!selected.empty() && active)
@@ -57,148 +98,31 @@ namespace StudioProject
 
     void Workbench::show_attribute()
     {
-        auto row = attribute_list->selected_index();
         theme_edit.reset();
         origin.reset();
         attribute_color->close_palette();
         attribute_color->cancel_edit();
-        take(attribute_color->set_visibility(Visibility::Collapsed));
+        take(theme_value_row->set_visibility(Visibility::Collapsed));
         take(trace_attribute->set_enabled(false));
         report = true;
-        if (!row)
+        if (!attribute_index)
         {
             take(attribute_label->set_text(attributes.empty() ? "无可编辑的公共属性" : "没有匹配的属性"));
             take(attribute_status->set_text(""));
-            take(choices->set_visibility(Visibility::Collapsed));
-            take(attribute_input->set_visibility(Visibility::Visible));
-            take(attribute_input->set_text(""));
-            take(attribute_input->set_read_only(true));
             take(apply_attribute->set_enabled(false));
             take(reset_attribute->set_enabled(false));
             return;
         }
-        const auto &field   = attributes[filtered[*row]];
-        attribute_name      = field.name;
+        const auto &field = attributes[*attribute_index];
+        attribute_name    = field.name;
+        properties->select_path(attribute_name);
         const bool editable = !field.locked && index.files[*active].session.path();
         take(apply_attribute->set_enabled(editable));
         take(reset_attribute->set_enabled(editable && field.local));
-        take(attribute_input->set_read_only(!editable));
-        take(attribute_input->set_text(field.locked ? "" : field.literal));
-        LookupSpec options;
-        auto       add_option = [&](str literal, str label)
-        {
-            options.entries.push_back({literal, literal, label});
-        };
-        bool fixed = false;
-        str  kind  = field.group;
-        auto id    = field.type ? field.type->id() : null_type_id();
-        if (id == get_type_id<bool>())
-        {
-            fixed = true;
-            add_option("true", "true");
-            add_option("false", "false");
-        }
-        else if (field.type && field.type->is_enum())
-        {
-            for (auto &constant : field.type->constants())
-            {
-                str name = constant->name().c_str();
-                add_option("\"" + name + "\"", name);
-            }
-            if (options.entries.size() > 256)
-            {
-                options.entries.clear();
-            }
-            fixed = !options.entries.empty();
-        }
-        else if (id == get_type_id<Color>())
-        {
-            kind      = "颜色";
-            auto text = field.literal;
-            if (text.size() >= 2 && text.front() == '"' && text.back() == '"')
-            {
-                text = text.substr(1, text.size() - 2);
-            }
-            if (editable && attribute_color->set_value(text))
-            {
-                take(attribute_color->set_visibility(Visibility::Visible));
-            }
-        }
-        else if (id == get_type_id<Thickness>())
-        {
-            kind = "左 上 右 下";
-            for (str v : {"0", "4", "8", "12", "16", "8 4", "12 6", "16 8"})
-            {
-                add_option("\"" + v + "\"", v);
-            }
-        }
-        else if (field.name == "FontFamily")
-        {
-            kind = "字体族";
-            for (str v : {"sans-serif", "serif", "monospace", "Noto Sans CJK SC"})
-            {
-                add_option("\"" + v + "\"", v);
-            }
-        }
-        else if (field.name == "FontWeight")
-        {
-            for (str v : {"300", "400", "500", "600", "700", "800", "900"})
-            {
-                add_option(v, v);
-            }
-        }
-        else if (id == get_type_id<float>() || field.name == "Width" || field.name == "Height" ||
-                 field.name == "MaxWidth" || field.name == "MaxHeight" || id == get_type_id<int>())
-        {
-            kind = "数值";
-            for (str v : {"0", "1", "2", "4", "8", "12", "14", "16", "20", "24", "32", "48", "64"})
-            {
-                add_option(v, v);
-            }
-        }
-        if (field.locked)
-        {
-            kind = "只读";
-        }
-        else if (field.mixed)
-        {
-            kind = "混合值";
-        }
-        take(attribute_label->set_text(field.name + "   ·   " + kind));
-        const bool show = editable && !options.entries.empty();
-        take(choices->set_visibility(show ? Visibility::Visible : Visibility::Collapsed));
-        take(attribute_input->set_visibility((show && fixed) || attribute_color->visible() ? Visibility::Collapsed
-                                                                                           : Visibility::Visible));
-        auto edit_layout        = attribute_input->layout();
-        edit_layout.column_span = show ? 1 : 2;
-        take(attribute_input->set_layout(edit_layout));
-        auto choice_layout        = choices->layout();
-        choice_layout.column      = fixed ? 0 : 1;
-        choice_layout.column_span = fixed ? 2 : 1;
-        take(choices->set_layout(choice_layout));
-        if (show)
-        {
-            auto match = std::ranges::find(options.entries, field.literal, &LookupEntry::stable_key);
-            bool known = match != options.entries.end();
-            if (!fixed)
-            {
-                options.entries.insert(options.entries.begin(), LookupEntry {"preset", str("preset"), "预设", false});
-            }
-            take(choices->set_selection({}));
-            take(choices->set_options(std::move(options)));
-            if (!fixed)
-            {
-                take(choices->set_selection({
-                    {"preset", str("preset")}
-                }));
-            }
-            else if (known)
-            {
-                take(choices->set_selection({
-                    {field.literal, field.literal}
-                }));
-            }
-        }
+        take(attribute_label->set_text(field.name + "   ·   " +
+                                       (field.locked  ? "只读"
+                                        : field.mixed ? "混合值"
+                                                      : field.group)));
         show_origin(field);
     }
 
@@ -260,10 +184,6 @@ namespace StudioProject
                     {
                         if (auto color = std::get_if<Color>(&part.value))
                         {
-                            if (!field.local && attribute_color->visible())
-                            {
-                                take(attribute_color->set_color(*color));
-                            }
                             chain += " #";
                             for (float c : *color)
                             {
@@ -381,7 +301,7 @@ namespace StudioProject
 
     void Workbench::write_attribute(bool reset)
     {
-        auto row = attribute_list->selected_index();
+        auto row = attribute_index;
         if (!current_design() || !row || !index.files[*active].session.path())
         {
             return;
@@ -418,42 +338,21 @@ namespace StudioProject
             }
             return;
         }
-        const auto &field = attributes[filtered[*row]];
+        const auto &field = attributes[*row];
         if (field.locked)
         {
             return;
         }
-        std::optional<str> literal;
         if (!reset)
         {
-            if (attribute_color->visible())
+            if (auto result = properties->finish_edits(); !result)
             {
-                if (!attribute_color->commit_edit() || attribute_color->value().empty())
-                {
-                    note("请输入十六进制颜色或从色板选择");
-                    return;
-                }
-                literal = "\"" + attribute_color->value() + "\"";
+                note(result.error().message);
             }
-            else
-            {
-                literal = attribute_input->visible()     ? str(attribute_input->buffer().text())
-                          : choices->selection().empty() ? str {}
-                                                         : choices->selection().front().key;
-            }
-            if (literal->empty())
-            {
-                note("请输入或选择属性值");
-                return;
-            }
-            if (!field.mixed && *literal == field.literal)
-            {
-                note("值没有变化");
-                return;
-            }
+            return;
         }
         auto doc    = take(projection->candidate(index.files[*active]));
-        auto status = change_literals(*doc, doc->revision(), selected, field.name, literal);
+        auto status = change_literals(*doc, doc->revision(), selected, field.name, std::nullopt);
         if (!status)
         {
             note("属性值无效    " + status.error().message);
@@ -464,6 +363,6 @@ namespace StudioProject
         {
             keep_selection = selected;
         }
-        note(std::format("{} {} · {} 个控件", reset ? "已重置" : "已应用", field.name, selected.size()));
+        note(std::format("已重置 {} · {} 个控件", field.name, selected.size()));
     }
 } // namespace StudioProject

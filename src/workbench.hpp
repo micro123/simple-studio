@@ -255,16 +255,15 @@ namespace StudioProject
             ApplyInput,
             Definition
         };
-        Container                     *design_surface {}, *property_grid {};
-        Container                     *selection_grid {};
-        ItemsView                     *attribute_list {};
+        Container *design_surface {}, *source_header {}, *source_footer {}, *selection_header {}, *selection_footer {},
+            *theme_value_row {};
         ColorPicker                   *attribute_color {};
         TextBox                       *search_attribute {}, *attribute_input {};
         TextBlock                     *attribute_label {}, *attribute_status {}, *selection_label {};
-        ComboBox                      *category {}, *choices {};
+        ComboBox                      *category {};
         Button                        *reset_attribute {}, *apply_attribute {}, *trace_attribute {};
         std::vector<SelectionProperty> attributes;
-        std::vector<size_t>            filtered;
+        std::optional<size_t>          attribute_index;
         std::vector<size_t>            keep_selection;
         str                            attribute_name;
         std::optional<Position>        origin;

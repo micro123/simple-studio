@@ -48,8 +48,20 @@ namespace StudioProject
             }
         }
         designing = !designing;
-        take(property_grid->set_visibility(designing ? Visibility::Collapsed : Visibility::Visible));
-        take(selection_grid->set_visibility(designing ? Visibility::Visible : Visibility::Collapsed));
+        properties->clear_target();
+        grid_node.reset();
+        for (auto *part : {source_header, source_footer})
+        {
+            take(part->set_visibility(designing ? Visibility::Collapsed : Visibility::Visible));
+        }
+        for (auto *part : {selection_header, selection_footer})
+        {
+            take(part->set_visibility(designing ? Visibility::Visible : Visibility::Collapsed));
+        }
+        if (!designing)
+        {
+            update_property_view();
+        }
         inspected.reset();
         design_tree = {};
         design_file.reset();
@@ -302,6 +314,16 @@ namespace StudioProject
             }
             design_node = current;
             decorate();
+        }
+        const auto path = properties->focused_path();
+        if (!path.empty() && path != attribute_name)
+        {
+            auto it = std::ranges::find(attributes, path, &SelectionProperty::name);
+            if (it != attributes.end())
+            {
+                attribute_index = it - attributes.begin();
+                show_attribute();
+            }
         }
         const auto stamp = window.preview_stamp();
         if (metrics_pending && canvas_ready && !gesture && stamp.frame && stamp.revision == design_revision &&

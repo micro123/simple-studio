@@ -199,8 +199,11 @@ namespace StudioProject
             take(target->set_row_colors({.hover = colors.hover, .selection = colors.info_surface}));
         };
         named(design_surface, "DesignSurface");
-        named(property_grid, "PropertyGrid");
-        named(selection_grid, "SelectionGrid");
+        named(source_header, "SourceHeader");
+        named(source_footer, "SourceFooter");
+        named(selection_header, "SelectionHeader");
+        named(selection_footer, "SelectionFooter");
+        named(theme_value_row, "ThemeValue");
         named(search_attribute, "AttributeSearch");
         named(attribute_input, "AttributeInput");
         named(attribute_color, "AttributeColor");
@@ -208,8 +211,6 @@ namespace StudioProject
         named(attribute_status, "AttributeStatus");
         named(selection_label, "SelectionLabel");
         named(category, "AttributeCategory");
-        named(choices, "AttributeChoices");
-        list(attribute_list, "Attributes");
         LookupSpec categories;
         for (str group : {"全部", "本地", "布局", "样式", "附加", "常规"})
         {
@@ -229,55 +230,6 @@ namespace StudioProject
             {
                 filter_attributes();
             })));
-        take(links.add(attribute_list->changed.connect(
-            [this](const str &)
-            {
-                show_attribute();
-            })));
-        take(links.add(attribute_list->activated.connect(
-            [this](const str &)
-            {
-                if (attribute_color->visible())
-                {
-                    window.focus(attribute_color->id());
-                    if (auto status = attribute_color->open_palette(); !status)
-                    {
-                        note(status.error().message);
-                    }
-                }
-                else if (attribute_input->visible())
-                {
-                    window.focus(attribute_input->id());
-                    take(attribute_input->select({0, attribute_input->buffer().text().size()}));
-                }
-                else if (choices->visible())
-                {
-                    window.focus(choices->id());
-                    take(choices->open_choices());
-                }
-            })));
-        take(links.add(choices->selection_changed.connect(
-            [this](const auto &)
-            {
-                if (attribute_input->visible() && !choices->selection().empty() &&
-                    choices->selection().front().key != "preset")
-                {
-                    take(attribute_input->set_text(choices->selection().front().key));
-                }
-            })));
-        take(attribute_list->set_item_context(
-            [this](const Any &, const ItemContext &row, Ref<const ISequenceSnapshot>) -> Result<ItemScope>
-            {
-                const auto &field = attributes.at(filtered.at(row.index));
-                ItemScope   scope;
-                auto        text = field.locked  ? str("表达式")
-                                   : field.mixed ? str("混合值")
-                                   : field.local ? field.literal
-                                                 : str("—");
-                scope.roots.emplace("summary", Any {std::move(text)}.as_const());
-                scope.roots.emplace("local", Any {field.local != 0}.as_const());
-                return scope;
-            }));
         named(design_status, "DesignStatus");
         named(toolbox, "Toolbox");
         named(viewport, "Artboard");
@@ -927,15 +879,14 @@ namespace StudioProject
                  {
                      if (inspecting && designing && dock->item("properties")->visible())
                      {
-                         window.focus(
-                             search_attribute->focused() ? attribute_list->id()
-                             : attribute_list->focused() ? (attribute_color->visible()   ? attribute_color->id()
-                                                            : attribute_input->visible() ? attribute_input->id()
-                                                                                         : choices->id())
-                             : (attribute_input->focused() || attribute_color->focused() || choices->focused()) &&
-                                     active
-                                 ? tabs.at(*active).editor->id()
-                                 : search_attribute->id());
+                         if (search_attribute->focused() && attribute_index)
+                         {
+                             properties->focus_editor(attribute_name);
+                         }
+                         else
+                         {
+                             window.focus(search_attribute->id());
+                         }
                          return;
                      }
                      if (inspecting && properties->visible())
@@ -1355,13 +1306,12 @@ namespace StudioProject
 
     void Workbench::populate(ListBox &box, std::vector<str> rows)
     {
-        auto source = take(make_reflected_sequence_view(
-            Any {std::move(rows)}, {71, ++revision},
-            {.mode       = (&box == attribute_list) ? SequencePublishMode::Items : SequencePublishMode::Fields,
-             .stable_key = [](const Any &, u64 row) -> Result<str>
-             {
-                 return std::to_string(row);
-             }}));
+        auto source = take(make_reflected_sequence_view(Any {std::move(rows)}, {71, ++revision},
+                                                        {.mode       = SequencePublishMode::Fields,
+                                                         .stable_key = [](const Any &, u64 row) -> Result<str>
+                                                         {
+                                                             return std::to_string(row);
+                                                         }}));
         take(box.set_source(std::move(source)));
         take(box.set_selected_key({}));
         take(box.scroll_to(0));
