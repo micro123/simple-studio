@@ -36,7 +36,6 @@ class Books(Model):
         super().__init__(host, args)
         self.mode = ""
         self.key = None
-        self.pending = ""
         self.version = 0
 
     def on_start(self):
@@ -186,23 +185,16 @@ class Books(Model):
         self.publish("已删除")
 
     @action
-    def load_csv(self):
-        if not self.mode and not self.pending:
-            self.pending = "open"
-            self.fileDialog = self.pending
+    async def load_csv(self):
+        if not self.mode:
+            self.transfer("open", await self.files.open())
 
     @action
-    def export_csv(self):
-        if not self.mode and not self.pending:
-            self.pending = "save"
-            self.fileDialog = self.pending
+    async def export_csv(self):
+        if not self.mode:
+            self.transfer("save", await self.files.save())
 
-    @action
-    def file_selected(self, path: str):
-        request, self.pending = self.pending, ""
-        self.fileDialog = ""
-        if not request:
-            return
+    def transfer(self, request, path):
         if not path:
             self.message = "选取已取消或系统文件选择器不可用"
             return

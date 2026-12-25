@@ -1,5 +1,6 @@
 """Validate project transactions and persistence with disposable inputs."""
 
+import asyncio
 import importlib.util
 import os
 from pathlib import Path
@@ -151,22 +152,27 @@ def books(root):
     model.save()
     model.theme()
     export = root / "out.csv"
+
+    async def select(action, path=""):
+        task = asyncio.create_task(action())
+        await asyncio.sleep(0)
+        assert model.files.pending and model.fileDialog in ("open", "save")
+        model._file_selected(str(path))
+        await task
+        assert not model.files.pending and not model.fileDialog
+
     for choose in (model.export_csv, model.load_csv):
         rows = list(values["rows"])
-        choose()
-        model.file_selected("")
-        assert rows == values["rows"] and not export.exists() and not model.pending
-    model.export_csv()
-    model.file_selected(str(export))
+        asyncio.run(select(choose))
+        assert rows == values["rows"] and not export.exists()
+    asyncio.run(select(model.export_csv, export))
     assert "Bonus,500" in export.read_text()
     model.remove("3")
     model.confirm()
-    model.load_csv()
-    model.file_selected(str(export))
+    asyncio.run(select(model.load_csv, export))
     assert len(values["rows"]) == 5
     export.write_text("category,amount\nA,1\nB,broken\n")
-    model.load_csv()
-    model.file_selected(str(export))
+    asyncio.run(select(model.load_csv, export))
     model.on_stop()
     model = module.Books(host, None)
     model.on_start()

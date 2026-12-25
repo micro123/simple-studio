@@ -1,32 +1,27 @@
-return {
-  abi = 1,
-  descriptor = {
-    module_id = "studio.mixed",
-    properties = {
-      {name = "count", kind = "i64", default = 0},
-      {name = "phase", kind = "string", default = "Starting"},
-    },
-    methods = {{name = "increment", callback = "increment"}},
-  },
-  create = function(host)
-    local self = { count = 0 }
-    function self:on_start()
-      assert(host.native:create("counter.math", nil, "created"))
-    end
-    function self:created(id, outcome)
-      assert(outcome.ok)
-      self.math = outcome.value
-      assert(host.properties:set("phase", "C++ ready"))
-    end
-    function self:increment()
-      assert(host.native:call(self.math, "increment", self.count, "updated"))
-    end
-    function self:updated(id, outcome)
-      assert(outcome.ok)
-      self.count = outcome.value
-      assert(host.properties:set("count", self.count))
-      assert(host.properties:set("phase", "C++ result"))
-    end
-    return self
-  end,
-}
+local Counter = simple.model { count = 0, phase = "Starting" }
+
+function Counter:on_start()
+  self:connect("counter.math", self.created)
+end
+
+function Counter:created(service)
+  self.math = service
+  self.phase = "C++ ready"
+end
+
+function Counter.actions:increment()
+  self:call(self.math, "increment", self.count, self.updated)
+end
+
+function Counter:updated(value)
+  self:batch(function()
+    self.count = value
+    self.phase = "C++ result"
+  end)
+end
+
+function Counter:on_stop()
+  if self.math then self:release(self.math) end
+end
+
+return Counter

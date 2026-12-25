@@ -10,6 +10,7 @@ from pathlib import Path
 
 import win32con
 import win32gui
+from picker_win32 import choose_file
 from project_navigation_win32 import View, capture, launch
 
 ctypes.windll.user32.SetProcessDPIAware()
@@ -54,6 +55,34 @@ with tempfile.TemporaryDirectory(dir=build) as temp:
             rows = db.execute("select category, amount from records").fetchall()
             db.close()
             assert ("新分类", -1234) in rows, rows
+            if run:
+
+                def until(test):
+                    for _ in range(100):
+                        if test(None):
+                            return
+                        time.sleep(0.06)
+                    raise AssertionError(log.read_text()[-1400:])
+
+                for x in [140, 420]:
+                    choose_file(main, proc, until, x)
+                csv = Path(temp) / "账本 导出.csv"
+                choose_file(main, proc, until, 420, csv)
+                until(
+                    lambda _: (
+                        csv.exists()
+                        and "新分类,-1234" in csv.read_text(encoding="utf-8-sig")
+                    )
+                )
+                choose_file(main, proc, until, 140, csv)
+                with sqlite3.connect(Path(temp) / "studio.books/books.sqlite") as db:
+                    until(
+                        lambda _: (
+                            db.execute("select count(*) from records").fetchone()[0]
+                            == 6
+                        )
+                    )
+                db.close()
             print(run, rows)
             main.close()
             assert proc.wait(timeout=5) == 0

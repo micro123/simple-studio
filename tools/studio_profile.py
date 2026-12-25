@@ -110,7 +110,7 @@ def observe(command, log, env, fail=False):
                     if (
                         e["kind"] == "callback"
                         and e["failed"]
-                        and e["name"] in ("created", "received")
+                        and e["name"] in ("sample", "_completed")
                         and "increment overflow probe" in data
                     ):
                         return dict(
@@ -213,9 +213,9 @@ def benchmark(out):
         source = lua.read_text()
         lua.write_text(
             source.replace(
-                'self.pending = assert(host.native:call(self.source, "sample", self.sequence, "received"))',
-                """host.log:info("increment overflow probe")
-      self.pending = assert(host.native:call(self.source, "increment", 9223372036854775807, "received"))""",
+                'self.pending = self:call(self.source, "sample", self.sequence, self.received)',
+                """self.log:info("increment overflow probe")
+      self.pending = self:call(self.source, "increment", 9223372036854775807, self.received)""",
             )
         )
         service_failure = observe(host, out / "service.log", env, True)

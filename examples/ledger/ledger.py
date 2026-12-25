@@ -103,5 +103,5 @@ class Ledger(Model):
     @action
     def cancel(self):
         if self.pending is not None:
-            self._host.timers.cancel(self.pending)
+            self.cancel_timer(self.pending)
             self.finish("Cancelled")
