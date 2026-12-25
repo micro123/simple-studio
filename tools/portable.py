@@ -26,7 +26,7 @@ crt = next((Path(os.environ["VCToolsRedistDir"]) / "x64").glob("Microsoft.VC*.CR
 for file in [
     host / "simple-app-host.exe",
     *host.glob("*.lsplugin"),
-    *host.glob("*.dll"),
+    *(dll for dll in host.glob("*.dll") if not (bin_dir / dll.name).exists()),
     deps / "tools/simple-assetpack/simple-assetpack.exe",
     *crt.glob("*.dll"),
     home / "python.exe",

@@ -162,9 +162,54 @@ def books(root):
     model.on_stop()
 
 
+def publishing(root):
+    projects.STATE = root.parent / "state"
+    os.environ.update(
+        STUDIO_TOOLS=str(ROOT / "tools"),
+        STUDIO_PAGE="",
+        STUDIO_PYTHON=sys.executable,
+        STUDIO_ROOT=str(root),
+        STUDIO_PYTHON_HOME=sys.base_prefix,
+    )
+    spec = importlib.util.spec_from_file_location(
+        "center", ROOT / "ui/project/center.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    projects.change(Plan(root), "new", ["python", "dashboard"]).apply()
+    sentinel = root / "executed"
+    (root / "model.py").write_text(
+        "from pathlib import Path\nPath(" + repr(str(sentinel)) + ").touch()"
+    )
+    values = {}
+    center = module.Center(
+        SimpleNamespace(properties=SimpleNamespace(set=values.__setitem__)), None
+    )
+    center.on_start()
+    center.dispatch_profile()
+    assert "windows-x64" in values["report"] and not sentinel.exists()
+    center.dispatch_inspect("release version 1.2.3")
+    center.dispatch_pack()
+    assert "windows-x64.json" in values["status"] and center.task is None
+    center.dispatch_apply()
+    profile = root / "windows-x64.json"
+    assert json.loads(profile.read_bytes())["version"] == "1.2.3"
+    center.dispatch_inspect("release output 输出 目录")
+    center.dispatch_apply()
+    center.dispatch_profile()
+    assert "输出 目录" in values["report"]
+    center.dispatch_undo()
+    assert "output" not in json.loads(profile.read_bytes())
+    (root / "model.py").unlink()
+    center.dispatch_profile()
+    assert "model.py" in values["report"] and not sentinel.exists()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         author(root)
         templates(root)
         books(root)
+        if os.name == "nt":
+            publishing(root / "发布")

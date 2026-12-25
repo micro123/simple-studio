@@ -39,14 +39,7 @@ studio_executable(simple-studio src/main.cpp src/frame_panel.cpp src/trace_panel
                   src/resources.cpp src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
 # profile.hpp returns JSON by value. Every caller in a binary must agree on its layout.
 target_compile_definitions(simple-studio PRIVATE JSON_DIAGNOSTIC_POSITIONS=1)
-set(studio_shell
-  "${CMAKE_CURRENT_SOURCE_DIR}/ui/Workbench.gui"
-  "${CMAKE_CURRENT_SOURCE_DIR}/ui/Studio.png"
-  "${CMAKE_CURRENT_SOURCE_DIR}/ui/StudioIcons.ttf")
-add_custom_target(studio-ui
-  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:simple-studio>/ui"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${studio_shell} "$<TARGET_FILE_DIR:simple-studio>/ui"
-  SOURCES ${studio_shell} VERBATIM)
+include(cmake/StudioShell.cmake)
 add_dependencies(simple-studio studio-ui)
 install(FILES ${studio_shell} DESTINATION "${CMAKE_INSTALL_BINDIR}/ui")
 add_subdirectory(preview_host)

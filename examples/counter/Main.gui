@@ -1,9 +1,9 @@
 component Main {
     Panel Root {
-        Padding: 24; Gap: 12; Flex: 1;
+        Background: "#f3f6fc"; Foreground: "#192e50"; Padding: 24; Gap: 12; Flex: 1;
         TextBlock { Text: "Counter"; FontSize: 18; }
         TextBlock Count { Text: resource("script.count"); FontSize: 32; }
-        Button Increment { Text: "Increment"; Height: 40; IsEnabled: !script.Busy; on Click { script.Call("increment") } }
+        Button Increment { CornerRadius: 7; BorderWidth: 0; Background: "#285dc4"; Foreground: "#ffffff"; Height: 40; IsEnabled: !script.Busy; on Click { script.Call("increment") } TextBlock { Text: "Increment"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         TextBlock Phase { Text: resource("script.phase"); }
         TextBlock { Text: script.Status; }
     }

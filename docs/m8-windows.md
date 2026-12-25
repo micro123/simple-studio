@@ -18,6 +18,6 @@ python -B tests/installed_win32.py build-m6/M8.zip $env:SDK_PREFIX build-m6/stud
 
 Windows x64 Release，CTest 5/5，包括 12 组模板、冲突、跨文件重命名和撤销、事件生成、账本导入导出及取消回调。源码版用 tests 下的 project_navigation、editing、design、properties 和 preview 的 Win32 脚本复跑，覆盖双主题选择、保存、重开、F8、F9、F10、自身页面预览、错误恢复及预览进程退出。验证时更新了旧的设计器命中坐标、实时预览快照生命周期与诊断格式断言。
 
-搬移到含中文和空格的目录，STUDIO_BUILD 指向不存在的位置，使用随包 Python 和独立 SDK 创建并打包四种仪表盘。源码仍在开发机。全新系统、系统文件对话框实窗和跨文件画布提取撤销需要单列验收，不能由回调及文本事务测试推断。
+搬移到含中文和空格的目录，STUDIO_BUILD 指向不存在的位置，使用随包 Python 和独立 SDK 创建并打包四种仪表盘。源码仍在开发机。[M10](m10-windows.md) 已补测系统文件对话框、跨文件画布提取撤销和中断恢复。全新系统单列验收。
 
 S12 安装测试通过，覆盖 ZIP 摘要、依赖缺项、受限 PATH、项目重开、编辑、设计、资源、帧检查与候选构建回归。

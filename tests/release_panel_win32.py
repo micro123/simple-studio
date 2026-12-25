@@ -15,6 +15,7 @@ from project_navigation_win32 import View, capture
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 bin_dir, work = map(lambda x: Path(x).resolve(), sys.argv[1:3])
 work.mkdir(parents=True, exist_ok=True)
+os.environ["XDG_STATE_HOME"] = str(work / "state")
 tests = Path(__file__).resolve().parent
 python = bin_dir / "python.exe"
 for kind in sys.argv[3:] or ["lua", "python", "native", "mixed", "books"]:

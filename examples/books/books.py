@@ -14,6 +14,7 @@ fields = dict(
     message="",
     summary="",
     bars="",
+    card="#ffffff",
     paper="#f4f7fb",
     ink="#18304a",
     prompt="",
@@ -105,6 +106,7 @@ class Books:
 
     def palette(self):
         self.set("preferences", "dark" if self.dark else "light")
+        self.set("card", "#223752" if self.dark else "#ffffff")
         self.set("paper", "#152336" if self.dark else "#f4f7fb")
         self.set("ink", "#f1f6ff" if self.dark else "#18304a")
 
@@ -129,7 +131,7 @@ class Books:
         width = round(20 * income / max(1, income + expense))
         self.set(
             "summary",
-            f"收入   {income:,}       支出   {expense:,}       结余   {income-expense:,}",
+            f"收入   {income:,}       支出   {expense:,}       结余   {income - expense:,}",
         )
         self.set(
             "bars",

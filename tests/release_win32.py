@@ -12,6 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import win32api
+import win32con
+import win32gui
 import win32process
 from project_navigation_win32 import View, capture
 
@@ -78,6 +80,64 @@ elif meta["application"] == "studio.books":
             wait(lambda _: saved() == 1)
         else:
             assert saved() == 1
+
+            def choose(x, path=None):
+                main.click(x, 467)
+                dialogs = []
+                edits = []
+
+                def opened(_):
+                    hwnd = 0
+                    while hwnd := win32gui.FindWindowEx(0, hwnd, "#32770", None):
+                        if (
+                            not win32gui.IsWindowVisible(hwnd)
+                            or win32process.GetWindowThreadProcessId(hwnd)[1]
+                            != process.pid
+                        ):
+                            continue
+
+                        def edit(child, _):
+                            if (
+                                win32gui.IsWindowVisible(child)
+                                and win32gui.GetClassName(child) == "Edit"
+                            ):
+                                edits.append(child)
+
+                        win32gui.EnumChildWindows(hwnd, edit, None)
+                        if edits:
+                            dialogs.append(hwnd)
+                            return True
+                    return False
+
+                wait(opened)
+                dialog = dialogs[0]
+                time.sleep(0.35)
+                if path:
+                    win32gui.SendMessage(edits[0], win32con.WM_SETTEXT, 0, str(path))
+                win32gui.PostMessage(
+                    dialog,
+                    win32con.WM_COMMAND,
+                    win32con.IDOK if path else win32con.IDCANCEL,
+                    0,
+                )
+                wait(lambda _: not win32gui.IsWindow(dialog))
+                time.sleep(0.35)
+
+            before = db.execute("select * from records order by id").fetchall()
+            for x in (140, 420):
+                choose(x)
+                assert (
+                    db.execute("select * from records order by id").fetchall() == before
+                )
+            csv = out / "账本 导出.csv"
+            choose(420, csv.resolve())
+            wait(
+                lambda _: (
+                    csv.exists() and "新分类,-1" in csv.read_text(encoding="utf-8-sig")
+                )
+            )
+            choose(140, csv.resolve())
+            wait(lambda _: saved() == 2)
 elif kind == "mixed":
     main = View(process, "Studio Scope")
     wait(

@@ -115,7 +115,7 @@ def exercise(studio, root, host, output, page):
                 view.press(key.VK_RIGHT)
         view.press(key.VK_DELETE)
         wait("dirty=1")
-        wait("源码有变化")
+        wait("等待更新")
         old = window.window
         window = preview()
         assert not win32gui.IsWindow(old)

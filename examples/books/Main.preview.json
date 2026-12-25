@@ -10,6 +10,7 @@
     ]
   },
   "resources": {
+    "script.card": "#ffffff",
     "script.paper": "#f4f7fb",
     "script.ink": "#18304a",
     "script.draft": "日用品, -78",

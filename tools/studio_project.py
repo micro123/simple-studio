@@ -109,29 +109,38 @@ def new(plan, kind, style):
             "dashboard": "Dashboard",
         }[layout]
         content = {
-            "settings": 'TextBlock { Text: "Profile name"; }\n        TextBox User { Text: "Guest"; Height: 40; }',
+            "settings": 'TextBlock { Text: "Profile name"; }\n        TextBox User { Text: "Guest"; Height: 40; Background: "#ffffff"; Foreground: "#192e50"; BorderColor: "#bfd1e6"; }',
             "blank": "",
-            "dashboard": 'Row { Gap: 12; Height: 40; TextBlock { Text: "Sessions     24"; Flex: 1; } TextBlock { Text: "Tasks     12"; Flex: 1; } }',
+            "dashboard": """Row { Gap: 12; Height: 48;
+            Row { Flex: 1; Background: "#dfeaff"; CornerRadius: 8; Padding: 12;
+                TextBlock { Text: "Sessions"; Flex: 1; Foreground: "#284e99"; }
+                TextBlock { Text: "24"; FontWeight: 600; FontSize: 18; Foreground: "#173c82"; }
+            }
+            Row { Flex: 1; Background: "#d8f3ee"; CornerRadius: 8; Padding: 12;
+                TextBlock { Text: "Tasks"; Flex: 1; Foreground: "#146459"; }
+                TextBlock { Text: "12"; FontWeight: 600; FontSize: 18; Foreground: "#11594f"; }
+            }
+        }""",
         }[layout]
-        action = 'Button Action { Text: "Continue"; Height: 38; }'
+        action = 'Button Action { CornerRadius: 7; BorderWidth: 0; Background: "#285dc4"; Foreground: "#ffffff"; Height: 40; TextBlock { Text: "Continue"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; } }'
         profile = {"width": 480, "height": 340}
         if kind != "native":
             profile = json.loads((COUNTER / "Main.preview.json").read_text())
             profile.update(width=480, height=340)
             action = """Row { Gap: 16; Height: 44;
-            Button Action { Text: "Increment"; Width: 140; on Click { script.Call("increment") } }
-            TextBlock Count { Text: resource("script.count"); FontSize: 26; }
+            Button Action { CornerRadius: 7; BorderWidth: 0; Background: "#285dc4"; Foreground: "#ffffff"; Width: 140; on Click { script.Call("increment") } TextBlock { Text: "Increment"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            TextBlock Count { Text: resource("script.count"); FontSize: 26; FontWeight: 600; Foreground: "#2256af"; VerticalAlignment: "Center"; }
         }
         TextBlock { Text: resource("script.phase"); }
-        Button Another { Text: "New command"; Height: 36; }"""
+        Button Another { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Height: 40; TextBlock { Text: "New command"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; } }"""
         plan.put(
             page,
             '''component Main {
     Panel Root {
-        Padding: 24; Gap: 12; Flex: 1;
+        Padding: 24; Gap: 12; Flex: 1; Background: "#f3f6fc"; Foreground: "#192e50";
         TextBlock Heading { Text: "'''
             + title
-            + """"; FontSize: 24; }
+            + """"; FontSize: 24; FontWeight: 600; }
         """
             + content
             + """

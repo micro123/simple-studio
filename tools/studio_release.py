@@ -292,6 +292,8 @@ def deploy(archive, version, out, plan, observe, restart, report):
     report.update(application=meta["application"], version=version, runs=[])
     data = out / "data"
     data.mkdir()
+    for folder_name in ("Desktop", "Documents", "Downloads"):
+        (data / folder_name).mkdir()
     for index in range(1, 3 if restart else 2):
         run = out / f"run-{index}"
         run.mkdir()

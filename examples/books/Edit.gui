@@ -6,8 +6,8 @@ component Main {
         TextBox Draft { Text: state.draft; on Changed { state.set("draft", arg0) } Height: 40; CompleteOnEnter: true; on EditCompleted { script.CallText("save", arg0) } }
         TextBlock { Text: resource("script.message"); Height: 24; Wrap: false; ScrollOnOverflow: true; }
         Row { Height: 38; Gap: 10;
-            Button { Text: "取消"; Flex: 1; on Click { script.Call("dismiss") } }
-            Button { Text: "保存"; Flex: 1; Background: "#2360ba"; Foreground: "#ffffff"; on Click { script.CallText("save", state.draft) } }
+            Button { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.Call("dismiss") } TextBlock { Text: "取消"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            Button { CornerRadius: 7; BorderWidth: 0; Flex: 1; Background: "#2360ba"; Foreground: "#ffffff"; on Click { script.CallText("save", state.draft) } TextBlock { Text: "保存"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         }
     }
 }
