@@ -33,7 +33,7 @@ function(studio_executable name)
 endfunction()
 
 find_package(nlohmann_json 3.12 CONFIG REQUIRED)
-studio_executable(simple-studio src/main.cpp src/frame_panel.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
+studio_executable(simple-studio src/main.cpp src/frame_panel.cpp src/trace_panel.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
                   src/workspace.cpp src/design.cpp src/design_input.cpp src/design_component.cpp src/design_model.cpp
                   src/selection_properties.cpp src/selection_panel.cpp src/design_options.cpp
                   src/resources.cpp src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
@@ -123,6 +123,9 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/project")
   studio_executable(studio-layout-tests tests/layout_tests.cpp)
   add_test(NAME studio_layout_values COMMAND studio-layout-tests)
+  studio_executable(studio-trace-panel-tests tests/trace_panel_tests.cpp src/trace_panel.cpp)
+  target_link_libraries(studio-trace-panel-tests PRIVATE libsimple::image)
+  add_test(NAME studio_trace_panels COMMAND studio-trace-panel-tests)
   studio_executable(studio-target tests/target.cpp)
   studio_executable(studio-frame-target tests/frame_target.cpp)
   studio_executable(studio-source-target tests/source_target.cpp)
@@ -145,13 +148,15 @@ if(BUILD_TESTING)
               "$<TARGET_FILE:simple-studio>")
     set_tests_properties(studio_project_x11 studio_design_x11 PROPERTIES RESOURCE_LOCK studio_x11 TIMEOUT 180)
   endif()
-  if(STUDIO_LIBSIMPLE_SOURCE_DIR AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LIBSIMPLE_PLATFORM_X11 AND NOT CMAKE_CROSSCOMPILING)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  if(STUDIO_LIBSIMPLE_SOURCE_DIR AND (WIN32 OR LIBSIMPLE_PLATFORM_X11))
     studio_executable(studio-layout-target tests/layout_target.cpp)
     studio_executable(studio-input-target tests/input_target.cpp)
-    studio_executable(studio-record-target tests/record_target.cpp)
     target_compile_definitions(studio-layout-target PRIVATE
       STUDIO_FIXTURE_FONT="${STUDIO_LIBSIMPLE_SOURCE_DIR}/tests/fixtures/fonts/LatoLatin-Regular.ttf")
+  endif()
+  if(STUDIO_LIBSIMPLE_SOURCE_DIR AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LIBSIMPLE_PLATFORM_X11 AND NOT CMAKE_CROSSCOMPILING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    studio_executable(studio-record-target tests/record_target.cpp)
     add_dependencies(studio-layout-target libsimple_native_devtools)
     add_test(NAME studio_session
       COMMAND xvfb-run -a -s "-screen 0 1500x1000x24 -dpi 96"

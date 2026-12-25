@@ -15,6 +15,7 @@
 #include "input.hpp"
 #include "frame_export.hpp"
 #include "frame_panel.hpp"
+#include "trace_panel.hpp"
 #include <algorithm>
 #include <charconv>
 #include <deque>
@@ -207,9 +208,9 @@ namespace
         std::unique_ptr<FramePanel>          frame_panel;
         Button                              *input_button {};
         Button                              *trace_button {};
-        Container                           *trace_panel {};
-        TextBlock                           *trace_title {}, *trace_summary {}, *trace_metrics {}, *trace_steps {};
-        std::vector<NodeId>                  history;
+        std::unique_ptr<TracePanel>          trace_panel;
+
+        std::vector<NodeId> history;
 
         struct Step
         {
@@ -329,22 +330,12 @@ namespace
                     },
                     workbench != nullptr);
             }
-            trace_panel = add<Container>(*details, {.padding = 10, .gap = 8});
-            take(trace_panel->set_style({.background = colors.canvas}));
-            trace_title   = label(*trace_panel, "", colors.accent, 15, 600);
-            trace_summary = label(*trace_panel, "", colors.text, 15, 600);
-            trace_metrics = label(*trace_panel, "", colors.secondary_text, 14);
-            frame_panel   = std::make_unique<FramePanel>(*details, colors,
-                                                         [this](size_t index)
-                                                         {
+            trace_panel  = std::make_unique<TracePanel>(*details, colors, verbose);
+            frame_panel  = std::make_unique<FramePanel>(*details, colors,
+                                                        [this](size_t index)
+                                                        {
                                                            show_frame(index);
-                                                         });
-            trace_steps   = label(*trace_panel, "", colors.text, 14);
-            for (auto *line : {trace_title, trace_summary, trace_metrics, trace_steps})
-            {
-                line->set_wrap(true);
-            }
-            label(*trace_panel, "以下为追踪前的快照，按 F5 更新", colors.accent, 14);
+                                                        });
             auto section = [&](str name, str note)
             {
                 auto *row = add<Container>(*details, {.height = 34, .gap = 6}, Flow::Row);
@@ -458,10 +449,10 @@ namespace
             {
                 source_panel->reset(node);
             }
-            take(trace_panel->set_visibility(Visibility::Collapsed));
             current.frames.reset();
             current.input.reset();
             frame_panel->hide();
+            trace_panel->hide();
             take(frame_button->set_enabled(node && !task && !current.input_session));
             take(input_button->set_enabled(node && !task && !current.frame_session));
             take(trace_button->set_enabled(node && !task && !current.input_session && !current.frame_session));
@@ -677,20 +668,11 @@ namespace
             }
         }
 
-        void show_input(const InputTraceSnapshot &sample)
+        void show_input(InputTraceSnapshot sample)
         {
-            const auto report = StudioLayout::input_report(sample, *current.tree, selected()->id);
-            take(trace_title->set_text(report.title));
-            take(trace_summary->set_text(report.summary));
-            take(trace_metrics->set_text(report.note));
-            take(trace_steps->set_text(report.routes));
-            take(trace_panel->set_visibility(Visibility::Visible));
+            trace_panel->input(std::move(sample), *current.tree, selected()->id);
             details->set_scroll({});
             host_window.focus(details->id());
-            if (verbose)
-            {
-                std::cout << report.title << " " << report.summary << "\n" << report.routes << std::endl;
-            }
             feedback("已停止输入采集。按 F5 返回最新快照。");
         }
 
@@ -699,6 +681,7 @@ namespace
             auto summary_text = StudioLayout::trace_summary(result);
             if (result.state != LayoutTraceState::Accepted)
             {
+                trace_panel->message("布局追踪", summary_text);
                 feedback(summary_text);
                 return;
             }
@@ -717,17 +700,14 @@ namespace
                     std::format("采集 {} 段文字{}", result.runs.size(), result.runs_truncated ? " · 后续已截断" : "");
             }
             const auto geometry = StudioLayout::trace_geometry(result);
-            take(trace_title->set_text(heading));
-            take(trace_summary->set_text(summary_text));
-            take(trace_metrics->set_text(metrics + "\n" + geometry));
-            take(trace_steps->set_text("排版与布局（单位 dp）\n" + StudioLayout::trace_steps(result)));
-            take(trace_panel->set_visibility(Visibility::Visible));
+            trace_panel->layout(result, *current.tree);
             details->set_scroll({});
             host_window.focus(details->id());
             if (verbose)
             {
                 std::cout << "trace=" << result.request << " node=" << result.node << " frame=" << result.submitted
-                          << " " << metrics << " " << summary_text << " " << geometry << std::endl;
+                          << " " << metrics << " " << summary_text << " " << geometry << "\n"
+                          << StudioLayout::trace_steps(result) << std::endl;
             }
             feedback(heading + "。按 F5 返回最新快照。");
         }
@@ -810,10 +790,11 @@ namespace
                 {
                     if (result->input)
                     {
-                        show_input(*result->input);
+                        show_input(std::move(*result->input));
                     }
                     else
                     {
+                        trace_panel->message("输入追踪", "正在采集目标窗口输入  ·  按 F9 停止");
                         feedback(current.highlighted
                                      ? "正在记录目标窗口输入。蓝色为裁剪范围，橙色为超出边界。按 F9 停止。"
                                      : "正在记录目标窗口输入。未启用描边，按 F9 停止。");
@@ -828,13 +809,16 @@ namespace
             }
             if (was_tracing)
             {
+                trace_panel->hide();
+                if (cancelled || (result && !result->trace))
+                {
+                    trace_panel->message("布局追踪", "已取消追踪，保留原快照。");
+                    feedback("已取消追踪，保留原快照。");
+                    return;
+                }
                 if (result)
                 {
-                    if (cancelled || !result->trace)
-                    {
-                        feedback("已取消追踪，保留原快照。");
-                    }
-                    else if (selected() && selected()->id == result->trace->node)
+                    if (selected() && selected()->id == result->trace->node)
                     {
                         show_trace(*result->trace);
                     }
@@ -1156,24 +1140,23 @@ namespace
             current.frames.reset();
             current.input.reset();
             frame_panel->hide();
+            trace_panel->hide();
             if (frames)
             {
                 frame_pending = true;
-                take(trace_panel->set_visibility(Visibility::Collapsed));
                 feedback(current.frame_session ? "正在读取帧记录…" : "正在启动帧采集…");
                 return;
             }
             if (input)
             {
                 input_pending = true;
-                take(trace_panel->set_visibility(Visibility::Collapsed));
                 feedback(current.input_session ? "正在停止并读取输入记录…" : "正在启动输入采集…");
                 return;
             }
             tracing = target.has_value();
             if (tracing)
             {
-                take(trace_panel->set_visibility(Visibility::Collapsed));
+                trace_panel->message("布局追踪", "等待下一次布局  ·  再按 F8 取消");
                 feedback("等待下一次布局，请在 10 秒内调整目标窗口大小或滚动内容。再按 F8 或点击取消。");
                 return;
             }
@@ -1381,12 +1364,26 @@ namespace
             shortcut("Alt+Left",
                      [this]
                      {
-                         frame_panel->step(-1);
+                         if (current.frames)
+                         {
+                             frame_panel->step(-1);
+                         }
+                         else
+                         {
+                             trace_panel->step(-1);
+                         }
                      });
             shortcut("Alt+Right",
                      [this]
                      {
-                         frame_panel->step(1);
+                         if (current.frames)
+                         {
+                             frame_panel->step(1);
+                         }
+                         else
+                         {
+                             trace_panel->step(1);
+                         }
                      });
             shortcut("F9",
                      [this]

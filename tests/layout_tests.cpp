@@ -83,22 +83,28 @@ int main()
     check(trace_summary(trace).contains("未提交"), "discarded");
     using K = InputEvent::Kind;
     InputTraceSnapshot input {.session = 2};
-    check(input_report(input, tree, 3).summary.contains("没有记录"), "no delivery");
+    check(input_report(input, tree, 3, input_routes(input)).summary.contains("没有记录"), "no delivery");
     input.records = {
         {.sequence = 1, .target = 3, .receiver = 3, .route = 1, .kind = K::Wheel, .consumed = true},
         {.sequence = 2, .target = 3, .receiver = 3, .route = 2, .kind = K::Wheel},
         {.sequence = 3, .target = 9, .receiver = 9, .route = 3, .kind = K::Focus},
         {.sequence = 4, .target = 3, .receiver = 1, .route = 2, .kind = K::Wheel, .consumed = true}
     };
-    auto report = input_report(input, tree, 3);
-    check(report.summary.contains("#1 接手") && report.note.contains("3 / 3"), "nested route and repeated wheels");
+    auto routes = input_routes(input);
+    check(routes.size() == 3 && routes.back().size() == 2 && routes.back()[0]->sequence == 2 &&
+              routes.back()[1]->sequence == 4 && routes.front().front()->kind == K::Focus,
+          "group nested deliveries in entry order, latest operation first in reverse view");
+    auto report = input_report(input, tree, 3, input_routes(input));
+    check(report.initial == 1 && report.summary.contains("#1 接手") && report.note.contains("3 / 3"),
+          "nested route and repeated wheels");
     input.records.erase(input.records.begin(), input.records.begin() + 2);
     input.dropped = 2;
-    report        = input_report(input, tree, 3);
+    report        = input_report(input, tree, 3, input_routes(input));
     check(report.title.contains("不完整") && report.routes.contains("起始缺失"), "trace gap");
     input.records.push_back(
         {.sequence = 5, .target = 17, .receiver = 17, .route = 5, .overlay = 11, .kind = K::Click, .consumed = true});
-    check(input_report(input, tree, 3).summary.contains("浮层 #11"), "overlay not in initial sample");
+    check(input_report(input, tree, 3, input_routes(input)).summary.contains("浮层 #11"),
+          "overlay not in initial sample");
     FrameTraceSnapshot sample {.renderer = RenderApi::Software};
     check(frame_report(sample, tree, 0).summary.contains("没有成功提交帧"), "empty frame history");
     sample.frames = {

@@ -55,14 +55,17 @@ namespace StudioLayout
 
     struct InputReport
     {
-        str title, summary, note, routes;
+        str    title, summary, note, routes;
+        size_t initial {};
     };
 
-    inline InputReport input_report(const InputTraceSnapshot &sample, const InspectionTree &tree, NodeId selected)
+    using InputRoutes = std::vector<std::vector<const InputTraceRecord *>>;
+
+    inline InputRoutes input_routes(const InputTraceSnapshot &sample)
     {
         using K = InputEvent::Kind;
-        std::vector<std::vector<const InputTraceRecord *>> routes;
-        std::unordered_map<u64, size_t>                    index;
+        InputRoutes                     routes;
+        std::unordered_map<u64, size_t> index;
         for (const auto &r : sample.records)
         {
             auto [it, added] = index.try_emplace(r.route, routes.size());
@@ -72,6 +75,22 @@ namespace StudioLayout
             }
             routes[it->second].push_back(&r);
         }
+        // Keep consecutive wheels distinct, even when they share a frame and have no operation ID.
+        const auto primary = [](const auto &route)
+        {
+            const auto kind = route.front()->kind;
+            return kind != K::Focus && kind != K::Blur && kind != K::Move && kind != K::TouchMove &&
+                   kind != K::PointerEnter && kind != K::PointerLeave;
+        };
+        std::stable_partition(routes.rbegin(), routes.rend(), primary);
+        return routes;
+    }
+
+    inline InputReport input_report(const InputTraceSnapshot &sample, const InspectionTree &tree, NodeId selected,
+                                    const InputRoutes &routes, bool verbose = true)
+    {
+        using K = InputEvent::Kind;
+
         const auto node = [&](NodeId id) -> str
         {
             if (!id)
@@ -87,27 +106,22 @@ namespace StudioLayout
         {
             report.title += std::format("  ·  不完整，丢失 {} 条", sample.dropped);
         }
-        report.summary     = sample.records.empty() ? "没有记录到控件交付" : "按路由查看输入交付";
-        // Keep consecutive wheels distinct, even when they share a frame and have no operation ID.
-        const auto primary = [](const auto &route)
-        {
-            const auto kind = route.front()->kind;
-            return kind != K::Focus && kind != K::Blur && kind != K::Move && kind != K::TouchMove &&
-                   kind != K::PointerEnter && kind != K::PointerLeave;
-        };
-        std::stable_partition(routes.rbegin(), routes.rend(), primary);
+        report.summary = sample.records.empty() ? "没有记录到控件交付" : "按路由查看输入交付";
         size_t shown {};
         bool   summarized {};
-        for (auto it = routes.rbegin(); it != routes.rend() && shown < 32; ++it)
+        size_t deliveries {};
+        for (auto it = routes.rbegin(); it != routes.rend(); ++it)
         {
             const auto &first   = *it->front();
             const auto &last    = *it->back();
             const auto  kind    = input_kind(first.kind);
             const bool  partial = first.route != first.sequence;
+            deliveries += it->size();
             if (!summarized && (first.kind == K::Click || first.kind == K::Down || first.kind == K::Wheel ||
                                 first.kind == K::Key || first.kind == K::TouchDown))
             {
-                summarized = true;
+                summarized     = true;
+                report.initial = deliveries - 1;
                 if (first.overlay && first.target != selected)
                 {
                     report.summary = first.overlay == first.target
@@ -123,6 +137,14 @@ namespace StudioLayout
                     report.summary = last.consumed ? std::format("{}由目标 #{} 消费", kind, first.target)
                                                    : std::format("{}未被消费，目标 #{}", kind, first.target);
                 }
+            }
+            if (!verbose || shown == 32)
+            {
+                if (summarized)
+                {
+                    break;
+                }
+                continue;
             }
             if (shown++)
             {

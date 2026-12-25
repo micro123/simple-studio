@@ -89,10 +89,15 @@ def exercise(studio, fixture, output, light):
                 )
             ), report
             shot("slow")
-            ui.click(640, 345)
+            ui.click(640, 345)  # Time line
             wait("帧分析  ·  ")
             wait("提交前输入")
-            ui.click(789, 345)
+            ui.click(927, 390)  # Next
+            wait("帧分析  ·  ")
+            ui.click(650, 390)  # Previous
+            wait("帧分析  ·  ")
+            wait("提交前输入")
+            ui.click(785, 390)
             wait(f"帧 #{slow[0]} ")
             wait("已消费")
             after = batch(3)
