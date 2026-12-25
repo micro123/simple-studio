@@ -78,7 +78,7 @@ try
             size_t id = 0;
             for (auto &node : snapshot->nodes)
             {
-                if (node.type == "Button" && node.name == request.at("button") && !node.dynamic)
+                if (node.type == "Button" && node.name == request.at("button").get<str>() && !node.dynamic)
                 {
                     if (id)
                     {

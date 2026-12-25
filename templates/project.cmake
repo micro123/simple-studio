@@ -13,3 +13,6 @@ else()
   simple_add_plugin(application ID studio.counter.math VERSION 1.0.0
     SOURCES service.cpp LINK_LIBRARIES libsimple::script libsimple::runtime libsimple::reflection libsimple::core)
 endif()
+if(MSVC)
+  target_compile_options(application PRIVATE /utf-8 /Zc:preprocessor /Zc:__cplusplus)
+endif()

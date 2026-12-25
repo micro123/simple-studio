@@ -1,0 +1,13 @@
+{
+  "projects": {
+    "deployed": {
+      "main": [
+        {
+          "id": "interaction",
+          "stage": "interaction",
+          "command": ["{python}", "-B", "release_win32.py"]
+        }
+      ]
+    }
+  }
+}

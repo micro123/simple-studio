@@ -239,13 +239,18 @@ endif()
 studio_executable(studio-author src/author.cpp)
 target_link_libraries(studio-author PRIVATE nlohmann_json::nlohmann_json)
 add_dependencies(simple-studio studio-author)
-if(STUDIO_LIBSIMPLE_SOURCE_DIR AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(STUDIO_LIBSIMPLE_SOURCE_DIR AND (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
   # Export the actual build tree locations for the standalone example builds.
   set(studio_source_targets "")
-  foreach(part core reflection plugin runtime script platform native_gui)
+  foreach(part core reflection plugin runtime script script_backend platform native_gui)
     string(APPEND studio_source_targets
       "add_library(libsimple::${part} SHARED IMPORTED)\nset_target_properties(libsimple::${part} PROPERTIES IMPORTED_LOCATION \"$<TARGET_FILE:libsimple::${part}>\" INTERFACE_INCLUDE_DIRECTORIES \"$<TARGET_PROPERTY:libsimple::${part},INTERFACE_INCLUDE_DIRECTORIES>\")\n")
+    if(WIN32)
+      string(APPEND studio_source_targets
+        "set_property(TARGET libsimple::${part} PROPERTY IMPORTED_IMPLIB \"$<TARGET_LINKER_FILE:libsimple::${part}>\")\n")
+    endif()
   endforeach()
+  string(APPEND studio_source_targets "target_link_libraries(libsimple::script INTERFACE libsimple::script_backend)\n")
   file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/StudioSource.cmake"
     CONTENT "${studio_source_targets}include(\"${STUDIO_LIBSIMPLE_SOURCE_DIR}/cmake/SimplePlugin.cmake\")\n")
 endif()

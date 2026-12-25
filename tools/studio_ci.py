@@ -49,11 +49,15 @@ def execute(cmd, env, log, cwd, timeout):
             env=env,
             stdout=stream,
             stderr=sp.STDOUT,
-            start_new_session=True,
+            start_new_session=os.name != "nt",
         )
         try:
             code = proc.wait(timeout=timeout)
         except sp.TimeoutExpired:
+            if os.name == "nt":
+                sp.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], check=False)
+                proc.wait(timeout=4)
+                raise
             os.killpg(proc.pid, signal.SIGTERM)
             try:
                 proc.wait(timeout=4)
@@ -91,10 +95,11 @@ def run_case(root, key, case, param, out, base):
                 XDG_STATE_HOME=work,
                 XDG_CACHE_HOME=work,
                 XMODIFIERS="@im=none",
-                LIBSIMPLE_PLATFORM_BACKEND="x11",
                 STUDIO_ARTIFACTS=str(folder),
                 STUDIO_BUILD=str(BUILD),
             )
+            if os.name != "nt":
+                env["LIBSIMPLE_PLATFORM_BACKEND"] = "x11"
             for k in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "PYTHONOPTIMIZE"):
                 env.pop(k, None)
             if stage not in ("visual", "model", "interaction"):
@@ -139,7 +144,7 @@ def run_case(root, key, case, param, out, base):
                         diff=r.get("diff"),
                         ready=r["ready"],
                         locations=[
-                            f'{c["file"]}:{c["line"]}'
+                            f"{c['file']}:{c['line']}"
                             for c in r["checks"]
                             if c.get("line")
                         ],
@@ -198,7 +203,7 @@ a{color:#9ccbff}.pass{color:#83e3ba}.fail,.error{color:#ffada7}pre{white-space:p
             html.append(f'<img src="{escape(str(shot.relative_to(out)))}">')
         for row in r["samples"]:
             caption = (
-                f'{row["preset"]}　{row["state"]}　{row["pixels"] if row["pixels"] is not None else "—"} px　'
+                f"{row['preset']}　{row['state']}　{row['pixels'] if row['pixels'] is not None else '—'} px　"
                 + ", ".join(row["locations"])
             )
             html.append(

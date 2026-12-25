@@ -30,6 +30,11 @@ COUNTER = ROOT / "examples/counter"
 TEMPLATES = ROOT / "templates"
 MODULE = "studio.counter.math-1.0.0.lsplugin"
 HOST = BUILD / "_deps/libsimple/tools/simple-app-host/simple-app-host"
+HOST_OPTIONS = ["--renderer", "software"]
+if os.name == "nt":
+    HOST = HOST.with_suffix(".exe")
+else:
+    HOST_OPTIONS += ["--backend", "x11"]
 STYLES = ("blank", "settings", "dashboard")
 KINDS = ("python", "lua", "native", "mixed")
 
@@ -140,7 +145,7 @@ def new(plan, kind, style):
             plan.put(script, (TEMPLATES / "scope.lua").read_text())
             app["windows"][0].update(width=600, height=320, title="Studio Scope")
             bars = "\n".join(
-                f'            Panel {{ Flex: 1; Height: 125; Border {{ Flex: 1; }} Border {{ Height: resource("script.wave[{i-1}]"); Background: "#69adff"; CornerRadius: 2; }} }}'
+                f'            Panel {{ Flex: 1; Height: 125; Border {{ Flex: 1; }} Border {{ Height: resource("script.wave[{i - 1}]"); Background: "#69adff"; CornerRadius: 2; }} }}'
                 for i in range(1, 33)
             )
             plan.put(
@@ -157,7 +162,9 @@ def new(plan, kind, style):
                         resources={
                             "script.stats": "Sample    32 points",
                             "script.action": "Start",
-                            **{f"script.wave[{i-1}]": 8 + i * 3 for i in range(1, 33)},
+                            **{
+                                f"script.wave[{i - 1}]": 8 + i * 3 for i in range(1, 33)
+                            },
                         },
                         bindings=dict(
                             fields={"script.stats": {"type": "string"}},
@@ -325,7 +332,8 @@ def build(root, cfg):
         check=True,
     )
     sp.run(["cmake", "--build", out, "--target", "application"], check=True)
-    return out / ("application" if cfg["kind"] == "native" else MODULE)
+    executable = "application.exe" if os.name == "nt" else "application"
+    return out / (executable if cfg["kind"] == "native" else MODULE)
 
 
 def run_child(cmd, root):
@@ -397,7 +405,7 @@ def launch(plan, op, frames=0, diagnostics=False, observe=""):
                     binary if row["path"] == MODULE else local(root, name), target
                 )
         (dest / "assets.json").write_text(dump(assets))
-        cmd = [host, dest, "--backend", "x11", "--renderer", "software"]
+        cmd = [host, dest, *HOST_OPTIONS]
         if diagnostics:
             cmd.append("--diagnostics")
             if observe:
@@ -456,7 +464,7 @@ def main():
             STUDIO_TOOLS=str(ROOT / "tools"),
         )
         return sp.call(
-            [HOST, ROOT / "ui/project", "--backend", "x11", "--renderer", "software"],
+            [HOST, ROOT / "ui/project", *HOST_OPTIONS],
             env=env,
         )
     if op == "recent":

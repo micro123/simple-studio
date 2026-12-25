@@ -1,0 +1,435 @@
+"""Build, deploy and exercise trusted Studio projects on Windows x64."""
+
+import argparse
+import ast
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+from authoring import BUILD, Plan, dump, local
+from studio_ci import name
+from studio_project import MODULE, build, check, load
+
+PACK = BUILD / "_deps/libsimple/tools/simple-assetpack/simple-assetpack.exe"
+SYSTEM = Path(os.environ["SystemRoot"]) / "System32"
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def collect(folder, roots, search):
+    import pefile
+
+    pending = list(roots)
+    seen = set()
+    while pending:
+        source = pending.pop()
+        if source in seen:
+            continue
+        seen.add(source)
+        try:
+            pe = pefile.PE(str(source), fast_load=True)
+        except pefile.PEFormatError as exc:
+            raise ValueError(f"无效 PE 文件 {source}") from exc
+        with pe:
+            if pe.FILE_HEADER.Machine != 0x8664:
+                raise ValueError(f"需要 x64 文件 {source}")
+            pe.parse_data_directories(directories=[1])
+            for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []):
+                dll = entry.dll.decode("ascii").lower()
+                if dll.startswith(("api-ms-", "ext-ms-")):
+                    continue
+                found = next(
+                    (d / dll for d in [source.parent, *search] if (d / dll).is_file()),
+                    None,
+                )
+                if not found:
+                    if (SYSTEM / dll).is_file() and not dll.startswith(
+                        ("msvcp14", "vcruntime14", "concrt14")
+                    ):
+                        continue
+                    raise ValueError(f"{source.name} 缺少 {dll}")
+                target = folder / dll
+                if target.exists():
+                    if not found.samefile(target) and digest(found) != digest(target):
+                        raise ValueError("依赖版本冲突 " + dll)
+                else:
+                    shutil.copyfile(found, target)
+                pending.append(target)
+
+
+def package(root, profile, folder):
+    plan = Plan(root)
+    cfg = load(plan)
+    if profile["target"] != "windows-x64" or cfg["configuration"] != "Release":
+        raise ValueError("仅支持 windows-x64 Release")
+    version = name(profile["version"])
+    host = check(plan, cfg)
+    binary = build(root, cfg)
+    app = json.loads(plan.read("app.json"))
+    files = json.loads(plan.read("assets.json"))["files"]
+    app["windows"][0]["page"] = cfg["page"]
+    required = {"app.json", *(w["page"] for w in app["windows"])}
+    if app.get("assembly"):
+        required.add(app["assembly"])
+    kind = cfg["kind"]
+    if kind != "native":
+        script = app["script"]["entry"]
+        required.add(script)
+    if ("module" in app) != (kind == "mixed"):
+        raise ValueError("项目类型与应用模块不一致")
+    if kind == "mixed":
+        if app["module"]["file"] != MODULE:
+            raise ValueError("应用模块版本不一致")
+        required.add(MODULE)
+    missing = required - {item["path"] for item in files}
+    if missing:
+        raise ValueError("资源清单缺少 " + ", ".join(sorted(missing)))
+    roots = []
+    search = [folder, host.parent, BUILD]
+    search.extend(
+        Path(os.path.expandvars(d)).resolve() for d in profile.get("runtime", [])
+    )
+    if "VCToolsRedistDir" in os.environ:
+        search.extend(
+            (Path(os.environ["VCToolsRedistDir"]) / "x64").glob("Microsoft.VC*.CRT")
+        )
+    licenses = BUILD / "_deps/libsimple/licenses"
+    shutil.copytree(licenses / "runtime", folder / "licenses/runtime")
+    if binary:
+        roots.append(binary)
+        search.insert(1, binary.parent)
+    exe = binary if kind == "native" else host
+    shutil.copyfile(exe, folder / exe.name)
+    args = [exe.name]
+    env = []
+    if kind == "native":
+        args.append(cfg["page"])
+    else:
+        roots.append(host)
+        args += ["application.assets", "--renderer", "software"]
+        language = "python" if script.endswith(".py") else "lua"
+        if language == "lua":
+            shutil.copytree(licenses / "script", folder / "licenses/script")
+        candidates = list(host.parent.glob(f"libsimple.script.{language}-*.lsplugin"))
+        if len(candidates) != 1:
+            raise ValueError(f"需要唯一的 {language} 插件，找到 {len(candidates)} 个")
+        plugin = candidates[0]
+        shutil.copyfile(plugin, folder / plugin.name)
+        roots.append(plugin)
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = folder if kind == "native" else Path(tmp)
+        manifest = []
+        for item in files:
+            key = item["path"]
+            dest = local(stage, key)
+            dest.parent.mkdir(exist_ok=True, parents=True)
+            if dest.exists():
+                raise ValueError("重复资源 " + key)
+            if key == "app.json":
+                dest.write_text(dump(app), encoding="utf8")
+            else:
+                src = binary if key == MODULE else local(root, item["source"])
+                shutil.copyfile(src, dest)
+            manifest.append({"path": key, "source": key})
+        if kind != "native":
+            assets = stage / "assets.json"
+            assets.write_text(dump({"files": manifest}), encoding="utf8")
+            sp.run(
+                [
+                    PACK,
+                    "build",
+                    "--manifest",
+                    assets,
+                    "--output",
+                    folder / "application.assets",
+                ],
+                check=True,
+            )
+            if language == "python":
+                home = Path(os.path.expandvars(profile.get("python", sys.base_prefix)))
+                shutil.copytree(
+                    home / "Lib",
+                    folder / "Lib",
+                    ignore=shutil.ignore_patterns(
+                        "__pycache__",
+                        "site-packages",
+                        "test",
+                        "tests",
+                        "idlelib",
+                        "tkinter",
+                        "turtledemo",
+                    ),
+                )
+                shutil.copytree(
+                    home / "DLLs",
+                    folder / "DLLs",
+                    ignore=shutil.ignore_patterns(
+                        "_test*", "_tkinter*", "tk*.dll", "tcl*.dll", "*.pdb"
+                    ),
+                )
+                for f in ["python.exe", "python3.dll", "LICENSE.txt"]:
+                    shutil.copyfile(home / f, folder / f)
+                roots.append(folder / "python.exe")
+                if "packages" in profile:
+                    shutil.copytree(
+                        local(root, profile["packages"]),
+                        folder / "Lib/site-packages",
+                        ignore=shutil.ignore_patterns("__pycache__"),
+                    )
+                search.extend([home, folder / "DLLs"])
+                roots.extend(folder.rglob("*.pyd"))
+                roots.extend((folder / "Lib").rglob("*.dll"))
+                imports = set(profile.get("imports", []))
+                for node in ast.walk(ast.parse(local(stage, script).read_bytes())):
+                    if isinstance(node, ast.Import):
+                        imports.update(alias.name for alias in node.names)
+                    elif isinstance(node, ast.ImportFrom) and node.module:
+                        imports.add(node.module)
+                env = [
+                    'set "PYTHONHOME=%~dp0"',
+                    'set "PYTHONPATH="',
+                    'set "PYTHONNOUSERSITE=1"',
+                    'set "PYTHONDONTWRITEBYTECODE=1"',
+                ]
+    collect(folder, roots, search)
+    if env:
+        runtimes = list(folder.glob("python3??.dll"))
+        if len(runtimes) != 1:
+            raise ValueError("Python 插件与解释器版本冲突")
+        probe = sp.run(
+            [
+                folder / "python.exe",
+                "-I",
+                "-B",
+                "-c",
+                "import importlib,sys; [importlib.import_module(m) for m in sys.argv[1:]]",
+                *sorted(imports),
+            ],
+            cwd=folder,
+            env=clean_env(folder),
+            check=False,
+            stderr=sp.PIPE,
+        )
+        if probe.returncode:
+            raise ValueError(
+                "随包 Python 导入失败 " + probe.stderr.decode(errors="replace")[-1200:]
+            )
+    if kind == "native" and not re.fullmatch(r"[\w ./-]+", cfg["page"]):
+        raise ValueError("启动页面名称包含不支持的字符")
+    lines = [
+        "@echo off",
+        "setlocal DisableDelayedExpansion",
+        "chcp 65001 >nul",
+        'cd /d "%~dp0"',
+        'set "PATH=%SystemRoot%\\System32"',
+        *env,
+        sp.list2cmdline(args),
+    ]
+    (folder / "start.cmd").write_text("\n".join(lines) + "\n", encoding="utf8")
+    meta = {
+        "application": app["applicationId"],
+        "version": version,
+        "target": profile["target"],
+        "kind": kind,
+        "args": args,
+        "files": {
+            p.relative_to(folder).as_posix(): digest(p)
+            for p in folder.rglob("*")
+            if p.is_file()
+        },
+    }
+    (folder / "release.json").write_text(dump(meta), encoding="utf8")
+    return meta
+
+
+def clean_env(folder):
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("PYTHON", "LIBSIMPLE_", "STUDIO_"))
+    }
+    env.update(PATH=str(SYSTEM), PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1")
+    if (folder / "python.exe").exists():
+        env["PYTHONHOME"] = str(folder)
+    return env
+
+
+def deploy(archive, version, out, plan, observe, restart, report):
+    folder = out / "app"
+    report["sha256"] = digest(archive)
+    with zipfile.ZipFile(archive) as bundle:
+        bundle.extractall(folder)
+    report["stage"] = "version"
+    meta = json.loads((folder / "release.json").read_bytes())
+    if meta["version"] != version or meta["target"] != "windows-x64":
+        raise ValueError("发布版本或架构不匹配")
+    actual = {
+        p.relative_to(folder).as_posix(): digest(p)
+        for p in folder.rglob("*")
+        if p.is_file() and p != folder / "release.json"
+    }
+    if actual != meta["files"]:
+        raise ValueError("发布文件校验失败")
+    report.update(application=meta["application"], version=version, runs=[])
+    data = out / "data"
+    data.mkdir()
+    for index in range(1, 3 if restart else 2):
+        run = out / f"run-{index}"
+        run.mkdir()
+        report.update(stage="start", attempt=index)
+        launch(folder, meta, run, data, plan, observe, report)
+    report.update(status="pass", stage="complete")
+
+
+def launch(folder, meta, out, data, plan, observe, report):
+    import win32api
+    import win32gui
+    import win32process
+
+    args = list(meta["args"])
+    exe = local(folder, args[0])
+    args[0] = str(exe)
+    if observe:
+        args += ["--diagnostics", "--observe", observe]
+    env = clean_env(folder)
+    env.update(
+        XDG_DATA_HOME=str(data), XDG_CONFIG_HOME=str(data), USERPROFILE=str(data)
+    )
+    log = out / "startup.log"
+    with (
+        log.open("wb") as stream,
+        sp.Popen(
+            args,
+            cwd=folder,
+            env=env,
+            stdout=stream,
+            stderr=sp.STDOUT,
+            creationflags=sp.CREATE_NO_WINDOW,
+        ) as proc,
+    ):
+        windows = []
+
+        def visit(hwnd, _):
+            if (
+                win32gui.IsWindowVisible(hwnd)
+                and win32process.GetWindowThreadProcessId(hwnd)[1] == proc.pid
+            ):
+                windows.append(hwnd)
+            return True
+
+        try:
+            deadline = time.monotonic() + 20
+            while not windows:
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError(
+                        f"启动失败 {proc.poll()} "
+                        + log.read_text(encoding="utf8", errors="replace")[-800:]
+                    )
+                time.sleep(0.1)
+                win32gui.EnumWindows(visit, None)
+            handle = win32api.OpenProcess(0x410, False, proc.pid)
+            try:
+                image = Path(win32process.GetModuleFileNameEx(handle, 0))
+            finally:
+                handle.Close()
+            if not image.samefile(exe) or digest(image) != meta["files"][exe.name]:
+                raise RuntimeError("实际运行文件不一致")
+            identity = {"pid": proc.pid, "image": image.name, "sha256": digest(image)}
+            if "application.assets" in meta["files"]:
+                identity["assets"] = meta["files"]["application.assets"]
+            report["runs"].append(identity)
+            if plan:
+                report["stage"] = "regression"
+                sp.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        Path(__file__).with_name("studio_ci.py"),
+                        "run",
+                        plan,
+                        "--out",
+                        out / "results",
+                    ],
+                    env=dict(
+                        os.environ, STUDIO_DEPLOY=str(out), STUDIO_PID=str(proc.pid)
+                    ),
+                    check=True,
+                )
+            else:
+                time.sleep(1)
+            if proc.poll() is not None:
+                raise RuntimeError(f"应用提前退出 {proc.returncode}")
+        finally:
+            windows.clear()
+            win32gui.EnumWindows(visit, None)
+            for hwnd in windows:
+                win32gui.PostMessage(hwnd, 0x10, 0, 0)
+            try:
+                proc.wait(timeout=6)
+            except sp.TimeoutExpired:
+                proc.kill()
+                raise
+    if proc.returncode:
+        raise RuntimeError(f"应用关闭失败 {proc.returncode}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    pack = commands.add_parser("pack")
+    pack.add_argument("project", type=Path)
+    pack.add_argument("profile", type=Path)
+    run = commands.add_parser("deploy")
+    run.add_argument("archive", type=Path)
+    run.add_argument("--version", required=True)
+    run.add_argument("--plan", type=Path)
+    run.add_argument("--restart", action="store_true")
+    run.add_argument("--observe", default="")
+    for sub in [pack, run]:
+        sub.add_argument("--out", type=Path, required=True)
+    a = parser.parse_args()
+    out = a.out.resolve()
+    out.mkdir(parents=True)
+    report = {"status": "error", "stage": "build" if a.action == "pack" else "transfer"}
+    try:
+        if a.action == "pack":
+            profile = json.loads(a.profile.read_bytes())
+            with tempfile.TemporaryDirectory() as tmp:
+                meta = package(a.project.resolve(), profile, Path(tmp))
+                archive = shutil.make_archive(str(out / "application"), "zip", tmp)
+                report.update(
+                    status="pass", version=meta["version"], sha256=digest(Path(archive))
+                )
+        else:
+            deploy(a.archive, a.version, out, a.plan, a.observe, a.restart, report)
+    except (
+        OSError,
+        ImportError,
+        SyntaxError,
+        RuntimeError,
+        ValueError,
+        KeyError,
+        TypeError,
+        sp.SubprocessError,
+        zipfile.BadZipFile,
+    ) as error:
+        report["message"] = str(error)
+    finally:
+        (out / "status.json").write_text(dump(report), encoding="utf8")
+        print(dump(report))
+    return int(report["status"] != "pass")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
