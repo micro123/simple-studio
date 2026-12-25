@@ -119,7 +119,7 @@ namespace StudioProject
             SteadyTimePoint       deadline;
             str                   output;
             std::set<str>         controls;
-            bool                  ready {}, stale {}, alternate {}, live {}, in_flight {};
+            bool                  ready {}, stale {}, alternate {}, canvas_state {}, live {}, in_flight {};
             u64                   source {1}, displayed {}, sent {};
             SteadyTimePoint       due {};
             std::map<std::filesystem::path, std::filesystem::file_time_type> watched;
@@ -134,7 +134,7 @@ namespace StudioProject
         TextBlock               *preview_status {};
         Button                  *stop_preview_button {};
         void                     preview_changed(bool resources = false);
-        void                     start_preview(bool alternate = false);
+        void                     start_preview(bool alternate = false, bool canvas_state = false);
         PropertyGrid            *properties {};
         ComboBox                *field_selector {};
         Container               *binding_editor {};

@@ -342,7 +342,7 @@ namespace StudioProject
                                                                        : "项目引用",
                                         uses.size(), fields.incomplete ? "  ·  部分" : "");
         take(count->set_text(str(expanded_uses ? "▾  " : "▸  ") + reference_caption));
-        auto found = lookup(index, field, root);
+        auto found = lookup(index, field, root, preview_dark, preview_language, dark);
         value.reset();
         if (found)
         {
@@ -379,7 +379,8 @@ namespace StudioProject
             {"BorderWidth",  "控件边框的宽度，单位为 dp。"                             }
         };
         auto description = help.find(field.title);
-        take(field_help->set_text(config                        ? "修改并保存预览配置中的 JSON 值。"
+        take(field_help->set_text(field.kind == Kind::Resource && value && !editable ? value->text
+                                  : config                      ? "修改并保存预览配置中的 JSON 值。"
                                   : expression                  ? "此值由表达式提供。转到源码可查看绑定。"
                                   : field.kind == Kind::Control ? "选择属性查看说明，或展开下方引用。"
                                   : description != help.end()   ? description->second

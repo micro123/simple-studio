@@ -302,7 +302,7 @@ namespace StudioProject
     void Workbench::write_attribute(bool reset)
     {
         auto row = attribute_index;
-        if (!current_design() || !row || !index.files[*active].session.path())
+        if (!current_design() || (!row && !theme_edit) || !index.files[*active].session.path())
         {
             return;
         }

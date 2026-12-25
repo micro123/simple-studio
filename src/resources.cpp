@@ -174,7 +174,7 @@ namespace StudioProject
             {
                 continue;
             }
-            auto result = lookup(index, field, root);
+            auto result = lookup(index, field, root, preview_dark, preview_language, dark);
             str  detail = result ? (field.kind == Kind::Resource ? result->text : result->caption)
                                  : "待核对    " + result.error().message;
             auto label  = (field.kind == Kind::Translation ? "译文    " : "资源    ") + key;

@@ -48,7 +48,7 @@ namespace StudioProject
         preview_note(std::move(message));
     }
 
-    void Workbench::start_preview(bool alternate)
+    void Workbench::start_preview(bool alternate, bool canvas_state)
     {
         using namespace std::chrono_literals;
         if (window.has_text_composition())
@@ -70,17 +70,34 @@ namespace StudioProject
             preview_note("预览失败，无法创建临时目录");
             return;
         }
-        session->snapshot  = dir;
-        session->alternate = alternate;
-        session->live      = settings.host.empty();
-        auto watch         = [&](fs::path file)
+        session->snapshot     = dir;
+        session->alternate    = alternate;
+        session->canvas_state = canvas_state;
+        session->live         = settings.host.empty();
+        auto watch            = [&](fs::path file)
         {
             session->watched[file] = fs::last_write_time(file, ec);
         };
+        SubProcessOptions options;
+        options.arguments = {"--snapshot", Path {dir.native()}.path(), "--project", Path {root.native()}.path(),
+                             "--entry",    index.files.front().name};
         watch(fs::path(preview_host.path()));
         watch(root / fs::path(entry).replace_extension(".preview.json"));
         if (auto cfg = StudioProfile::read(root, entry))
         {
+            if (canvas_state && session->live)
+            {
+                options.arguments.push_back(preview_dark.value_or(cfg->value("dark", dark)) ? "--dark" : "--light");
+                if (preview_language)
+                {
+                    options.arguments.push_back("--language");
+                    options.arguments.push_back(*preview_language);
+                }
+                if (empty_items)
+                {
+                    options.arguments.push_back("--empty-items");
+                }
+            }
             for (auto key : {"theme", "definitions", "catalog", "font_file"})
             {
                 if (cfg->contains(key) && cfg->at(key).is_string())
@@ -129,10 +146,8 @@ namespace StudioProject
                 return;
             }
         }
-        SubProcessOptions options;
         options.executable = preview_host;
-        options.arguments  = {"--snapshot", Path {dir.native()}.path(), "--project", Path {root.native()}.path(),
-                              "--entry",    index.files.front().name};
+
         if (alternate)
         {
             options.arguments.push_back("--alternate");
@@ -218,7 +233,7 @@ namespace StudioProject
             }
             if (!session.live)
             {
-                return start_preview(session.alternate);
+                return start_preview(session.alternate, session.canvas_state);
             }
             auto next = session.snapshot / "next";
             fs::remove_all(next, ec);

@@ -29,7 +29,7 @@ namespace StudioProfile
         return Path {path.native()};
     }
 
-    inline Result<Json> parse(std::string_view text)
+    inline Result<Json> parse_object(std::string_view text)
     {
         std::vector<std::set<str>> objects;
         bool                       duplicate = false;
@@ -57,6 +57,17 @@ namespace StudioProfile
         {
             return invalid("预览配置需要有效的 JSON 对象，键名不能重复");
         }
+        return config;
+    }
+
+    inline Result<Json> parse(std::string_view text)
+    {
+        auto parsed = parse_object(text);
+        if (!parsed)
+        {
+            return parsed;
+        }
+        auto &config = *parsed;
         for (auto key : {"resources", "sample", "alternate", "bindings", "languages"})
         {
             if (config.contains(key) && !config[key].is_object())
@@ -64,7 +75,11 @@ namespace StudioProfile
                 return invalid(str(key) + " 需要 JSON 对象");
             }
         }
-        for (auto key : {"definitions", "catalog", "context", "translation_project", "theme"})
+        if (config.contains("dark") && !config["dark"].is_boolean())
+        {
+            return invalid("dark 需要布尔值");
+        }
+        for (auto key : {"language", "definitions", "catalog", "context", "translation_project", "theme"})
         {
             if (config.contains(key) && (!config[key].is_string() || config[key].get_ref<const str &>().contains('\0')))
             {
@@ -135,7 +150,7 @@ namespace StudioProfile
         {
             return invalid("翻译目录需要 definitions");
         }
-        return config;
+        return parsed;
     }
 
     inline fs::path compiled_path(fs::path entry)
@@ -205,7 +220,7 @@ namespace StudioProfile
         {
             return std::unexpected(file.error());
         }
-        auto theme = parse(file->text);
+        auto theme = parse_object(file->text);
         if (!theme)
         {
             return theme;

@@ -40,7 +40,9 @@ namespace StudioProject
         str                                       caption;
     };
 
-    Result<Value> lookup(const Index &index, const Field &field, const std::filesystem::path &root);
+    Result<Value> lookup(const Index &index, const Field &field, const std::filesystem::path &root,
+                         std::optional<bool> night = {}, const std::optional<str> &language = {},
+                         bool default_dark = false);
     Result<Value> theme_value(const std::filesystem::path &root, const std::filesystem::path &relative,
                               const str &group, const str &key);
     Status        save_value(Value &value, const std::filesystem::path &root, str text);

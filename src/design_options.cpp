@@ -43,6 +43,14 @@ namespace StudioProject
                     preview_dark = !night;
                     design_file.reset();
                 });
+            if (settings.host.empty())
+            {
+                add("交互状态预览", "沿用画布主题和语言，在独立窗口悬停、按下或按 Tab 切换焦点",
+                    [this]
+                    {
+                        start_preview(false, true);
+                    });
+            }
             if (config.contains("languages"))
             {
                 for (auto &[name, dict] : config.at("languages").items())
@@ -76,6 +84,22 @@ namespace StudioProject
                     }
                 };
                 collect(index, index.files.front().name);
+                for (const auto &field : inspect(index).rows)
+                {
+                    if (field.kind != Kind::Resource)
+                    {
+                        continue;
+                    }
+                    const auto &file = index.files[field.site.file];
+                    auto prefix = std::string_view(file.session.document()->text()).substr(0, field.site.range.begin);
+                    add("引用    " + field.key,
+                        std::format("{}    第 {} 行", file.name, 1 + std::ranges::count(prefix, '\n')),
+                        [this, site = field.site]
+                        {
+                            toggle_design();
+                            open(site.file, site.range, true);
+                        });
+                }
                 bool incomplete = false;
                 if (catalog->contains("pages") && catalog->at("pages").is_array())
                 {

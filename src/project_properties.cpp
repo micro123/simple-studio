@@ -137,8 +137,8 @@ namespace StudioProject
         return result;
     }
 
-    static Result<Value>
-    scalar_value(NativeDesigner::SourceFile session, const Json &item, const str &group, const str &key)
+    static Result<Value> scalar_value(NativeDesigner::SourceFile session, const Json &item, const str &group,
+                                      const str &key)
     {
         const auto &text = session.document()->text();
         if (item.is_structured() || item.is_null())
@@ -199,7 +199,7 @@ namespace StudioProject
         {
             return std::unexpected(session.error());
         }
-        auto data = parse(session->document()->text());
+        auto data = parse_object(session->document()->text());
         if (!data || !data->contains(group) || !data->at(group).contains(key))
         {
             return invalid("主题内容已变化");
@@ -207,7 +207,8 @@ namespace StudioProject
         return scalar_value(std::move(*session), data->at(group).at(key), group, key);
     }
 
-    Result<Value> lookup(const Index &index, const Field &field, const fs::path &root)
+    Result<Value> lookup(const Index &index, const Field &field, const fs::path &root, std::optional<bool> night,
+                         const std::optional<str> &language, bool default_dark)
     {
         const auto &doc   = *index.files[field.site.file].session.document();
         const auto  range = field.site.range;
@@ -346,6 +347,21 @@ namespace StudioProject
         auto      key   = field.kind == Kind::Model ? field.key.substr(6) : field.key;
         if (!config->contains(group) || !config->at(group).contains(key))
         {
+            if (field.kind == Kind::Resource)
+            {
+                const auto locale   = language.value_or(config->value("language", str("en")));
+                const bool dark     = night.value_or(config->value("dark", default_dark));
+                auto       resolved = resources(root, *config, locale, dark);
+                if (!resolved)
+                {
+                    return std::unexpected(resolved.error());
+                }
+                if (resolved->contains(key))
+                {
+                    auto caption = key + (dark ? " · 深色 · " : " · 浅色 · ") + locale;
+                    return Value {caption, resolved->at(key).dump(), false};
+                }
+            }
             return invalid("未配置 " + group + "." + key);
         }
         return scalar_value(std::move(*session), config->at(group).at(key), group, key);
@@ -387,7 +403,7 @@ namespace StudioProject
         {
             return invalid("预览配置超过 128 KiB");
         }
-        auto config = parse(candidate);
+        auto config = parse_object(candidate);
         if (!config)
         {
             return std::unexpected(config.error());

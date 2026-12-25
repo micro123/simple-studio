@@ -136,6 +136,23 @@ int main(int argc, char **argv)
     check(unicode && unicode->problems.empty() && unicode->files.size() == 2 && unicode->files[1].name == "部件.gui",
           "escaped UTF-8 import");
     check(inspect(*issues).incomplete, "missing imports leave a partial reference list");
+    const auto ledger = fs::canonical(argv[1]).parent_path() / "ledger";
+    auto       books  = read(ledger, "Main.gui");
+    if (!books)
+    {
+        return 1;
+    }
+    auto rows   = inspect(*books).rows;
+    auto shared = std::ranges::find(rows, "accent", &StudioProject::Field::key);
+    if (shared == rows.end())
+    {
+        return 1;
+    }
+    auto light = lookup(*books, *shared, ledger, false);
+    auto night = lookup(*books, *shared, ledger, true);
+    check(light && night && !light->writable && !night->writable && light->text == R"("#2154ae")" &&
+              night->text == R"("#3264ba")",
+          "resolve both theme groups from source");
     const auto monitor = fs::canonical(argv[1]).parent_path() / "properties";
     auto       project = read(monitor, "Main.gui");
     if (!project)
