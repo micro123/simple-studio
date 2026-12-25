@@ -1,28 +1,20 @@
-LIBSIMPLE_ABI = 1
-descriptor = {
-    "module_id": "studio.counter",
-    "properties": [
-        {"name": "count", "kind": "i64", "default": 0},
-        {"name": "phase", "kind": "string", "default": "Starting"},
-    ],
-    "methods": [{"name": "increment", "callback": "increment", "result": "void"}],
-}
+from simple_model import Model, action, descriptor
 
 
-class Counter:
-    def __init__(self, host, args):
-        self.host = host
-        self.count = 0
+class Counter(Model):
+    count: int = 0
+    phase: str = "Starting"
 
     def on_start(self):
-        self.host.timers.after(600, "on_ready")
+        self.after(600, self.on_ready)
 
     def on_ready(self, event):
-        self.host.properties.set("phase", "Ready")
+        self.phase = "Ready"
 
+    @action
     def increment(self):
         self.count += 1
-        self.host.properties.set("count", self.count)
 
 
+descriptor = descriptor("studio.counter", Counter)
 create = Counter

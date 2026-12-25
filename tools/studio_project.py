@@ -93,6 +93,9 @@ def new(plan, kind, style):
     app.update(applicationId="studio.example")
     app["windows"][0].update(title="Studio Application", width=480, height=340)
     files = ["app.json", "startup.xml", *pages]
+    if kind == "python":
+        plan.put("simple_model.py", (ROOT / "tools/simple_model.py").read_text())
+        files.append("simple_model.py")
     plan.put("startup.xml", (COUNTER / "startup.xml").read_text())
     if kind == "native":
         del app["script"]
