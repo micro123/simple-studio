@@ -1,21 +1,21 @@
 # Simple Studio
 
-Windows 可直接运行 [S12 安装包](docs/s12-install.md) 中的 `bin/simple-studio.exe`，也可以使用独立 SDK 构建。
-
-使用[工作区与菜单](docs/workbench.md)可保存和恢复项目、工具配置、文档与停靠布局。
-
 Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编辑多文件 `.gui` 项目、检查属性和引用、预览未保存的修改，也可以从运行中的控件回到源码，构建指定目标并执行回归测试。
 
 | 想完成的工作 | 从这里开始 |
 | --- | --- |
+| 从 Windows ZIP 启动、用安装 SDK 构建或检查 DLL | [安装与发布](docs/s12-install.md) |
 | 调整停靠面板、查看快捷键、预览工作台自身 | [项目工作台界面](docs/workbench.md) |
 | 第一次打开项目、预览、运行和定位 | [快速入门](docs/getting-started.md) |
+| 补全属性、修改控件结构 | [编辑与诊断](docs/s7-editing.md)、[静态设计画布](docs/s8-design.md) |
+| 定位资源、编译译文、切换语言 | [资源与译文](docs/s9-resources.md) |
+| 复跑失败步骤、比较截图、分析慢帧 | [测试管理](docs/s10-results.md)、[运行时分析](docs/s11-frames.md) |
 | 给已有应用配置预览、检查器和测试 | [项目接入](docs/project-integration.md) |
 | 用播放器验证预览、滚轮、源码定位与持久化 | [S5 真实项目联调](docs/s5-integration.md) |
 | 了解框架、Studio 和目标进程的职责 | [架构与数据流](docs/architecture.md) |
 | 区分现有能力、验收范围和下一阶段计划 | [产品路线图](docs/simple-studio-roadmap.md) |
 
-项目工作台以本地页面入口为起点。检查器、布局与输入追踪、帧分析、批量预览和语义录制也可以独立使用。拖放设计画布、完整项目配置界面和发布管理仍在规划中。
+项目工作台以本地页面入口为起点。检查器、布局与输入追踪、帧分析、批量预览和语义录制也可以独立使用。静态设计画布支持添加、删除和同级移动。动态结构和跨容器拖放尚未支持。
 
 ## 从源码构建
 
@@ -41,9 +41,9 @@ ctest --test-dir build --output-on-failure
 ./build/simple-studio --project examples/project --entry Main.gui
 ```
 
-选择第 8 行的第二个 Heading 引用，按 **F12** 或点击 **转到定义**。右侧会打开 Parts.gui 并选中组件名。按 **Alt+B** 返回刚才的引用。也可在源码中点选类型名或导入路径后按 F12。**F6** 在文件、声明和源码间切换，**F8** 跨文件循环查看待核对项，**F5** 从磁盘重读入口并清空跳转历史。入口重读失败时保留上次快照。
+选择第 8 行的第二个 Heading 引用，按 **F12** 或点击 **转到定义**。编辑区会打开 Parts.gui 并选中组件名。按 **Alt+B** 返回刚才的引用。也可在源码中点选类型名或导入路径后按 F12。**F6** 在文件、声明和源码间切换，**F8** 跨文件循环查看待核对项，**F5** 从磁盘重读入口并清空跳转历史。入口重读失败时保留上次快照。
 
-每个文件只有一份草稿。单击页签或文件名切换，保留选区、阅读位置和撤销历史。星号表示未保存。**Ctrl+Z** 和重做按钮操作当前文档，**Ctrl+S** 只保存当前文件。**Ctrl+W** 关闭页签，**Ctrl+Q** 退出。遇到关闭提示，先取消可以回到草稿继续编辑或保存。
+每个文件只有一份草稿。单击页签或文件名切换，保留选区、阅读位置和撤销历史。页签上的圆点表示有未保存的修改。**Ctrl+Z** 和重做按钮操作当前文档，**Ctrl+S** 只保存当前文件。**Ctrl+W** 关闭页签，**Ctrl+Q** 退出。遇到关闭提示，先取消可以回到草稿继续编辑或保存。
 
 工作台仅加载入口能到达的本地 `.gui` 文件。浏览、编辑本身不启动项目代码。未注册的自定义控件会提示核对。语法错误需修复后再保存。修改导入后，保存并按 **F5** 重建依赖。刷新会关闭现有页签并重开入口，有草稿时会停止。遇到外部修改时会保留本地草稿，请先复制需要留下的改动，再放弃冲突草稿并刷新。
 
@@ -57,13 +57,13 @@ ctest --test-dir build --output-on-failure
 
 ## F7 预览项目草稿
 
-打开项目后按 **F7** 或点击右下角的预览按钮。Studio 会在单独的窗口中预览当前入口，包含尚未保存的入口及依赖编辑。修改后再按 F7 重新预览。**Shift+F7** 或停止按钮关闭预览。启动失败、窗口关闭和重启均保留工作台中的草稿和撤销历史。
+打开项目后按 **F7** 或点击标题栏右侧的预览按钮。Studio 会在单独的窗口中预览当前入口，包含尚未保存的入口及依赖编辑。修改后再按 F7 重新预览。**Shift+F7** 或停止按钮关闭预览。启动失败、窗口关闭和重启均保留工作台中的草稿和撤销历史。
 
 普通页面使用随 Studio 构建的 `simple-studio-preview`。含自定义控件的项目可通过 `--preview-host` 指定自己编译的可信程序。以下示例需要 `BUILD_TESTING=ON`，使用 Windows PowerShell，从仓库根目录运行。
 
 ```powershell
-cmake --build build-s1 --target simple-studio studio-level-preview
-./build-s1/simple-studio.exe --project examples/preview-project --entry Main.gui --preview-host ./build-s1/studio-level-preview.exe
+cmake --build build --target simple-studio studio-level-preview
+./build/simple-studio.exe --project examples/preview-project --entry Main.gui --preview-host ./build/studio-level-preview.exe
 ```
 
 按 F7 后可以拖动示例的输入电平，或用方向键调节。打开 [示例配置](examples/preview-project/Main.preview.json) 修改 `sample.value`，保存配置并再次按 F7。自定义程序拥有当前用户的权限，只应运行可信程序。配置文件不能指定执行程序。详见 [S2 项目预览与验收](docs/s2-project-preview.md)。
@@ -71,14 +71,14 @@ cmake --build build-s1 --target simple-studio studio-level-preview
 ## F9 属性、绑定与资源
 
 ```powershell
-./build-s1/simple-studio.exe --project examples/properties --entry Main.gui
+./build/simple-studio.exe --project examples/properties --entry Main.gui
 ```
 
-把光标放到控件或属性上，按 **F9** 切换左栏。选择一行定位源码，按 **Enter** 选中输入框内容，**F6** 循环切换焦点。选择下方的引用可跨文件跳转，用 **Alt+B** 返回。
+把光标放到控件或属性上，按 **F9** 切换「属性与绑定」面板，默认在编辑器右侧。选择一行定位源码，按 **Enter** 选中输入框内容，**F6** 循环切换焦点。选择下方的引用可跨文件跳转，用 **Alt+B** 返回。
 
 - **应用到草稿** 修改当前文档，支持撤销。按 **Ctrl+S** 保存。
 - **保存配置** 直接写入入口旁的 `Main.preview.json`。例如选择资源 `paper`，输入带引号的 `"#e4efff"`。若要保留仓库样例，请在副本练习。
-- **F7** 运行 A 组，**F10** 运行 B 组。两个窗口依次启动，共用资源和样例。未提供编译目录时翻译回退到原文。带中文译文的示例准备命令见 [S3 操作与验收](docs/s3-properties.md)。
+- **F7** 运行 A 组，**F10** 运行 B 组。两个窗口依次启动，共用资源和样例。示例首次打开时可按 **Ctrl+F10** 严格编译译文，完成后按 **F7** 查看中文，按 **F10** 查看英文。使用 **Ctrl+R** 反查资源与译文。详见 [资源与译文](docs/s9-resources.md)。
 
 ## 从工作台构建、调试和回归
 
@@ -144,7 +144,7 @@ Linux X11 测试构建还会生成 `studio-layout-target`。在两个终端分�
 
 ## 检查点击和滚轮
 
-在两个终端分别启动目标与 Studio。样例与工具须使用同一版框架重建。
+以下 `studio-input-target` 样例由 Linux X11 源码联编测试构建生成。在两个终端分别启动目标与 Studio，样例与工具须使用同一版框架重建。
 
 ```sh
 ./build/studio-input-target
@@ -199,6 +199,8 @@ F10 采集整个目标窗口，并按相邻成功提交关联输入交付。点�
 
 ## 录制语义回归测试
 
+以下 `studio-record-target` 样例由 Linux X11 源码联编测试构建生成。
+
 ```sh
 ./build/studio-record-target &
 ./build/simple-studio -a studio.record.fixture --record build/settings.py
@@ -231,5 +233,12 @@ F10 采集整个目标窗口，并按相邻成功提交关联输入交付。点�
 - [S3 属性、模型与资源](docs/s3-properties.md)
 - [S4 构建、运行和回归](docs/s4-run.md)
 - [S5 真实应用集成](docs/s5-integration.md)
+- [S6 统一工作台](docs/workbench.md)
+- [S7 编辑与属性](docs/s7-editing.md)
+- [S8 静态设计画布](docs/s8-design.md)
+- [S9 资源与译文](docs/s9-resources.md)
+- [S10 测试管理](docs/s10-results.md)
+- [S11 运行时分析](docs/s11-frames.md)
+- [S12 安装与发布](docs/s12-install.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)

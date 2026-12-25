@@ -21,10 +21,15 @@ cmake --build build --target simple-studio
 | --- | --- |
 | 标题栏 | 拖动左侧标题或空白处移动窗口，双击最大化或还原。圆点标记当前文档有未保存的修改。右侧 F7、F10 预览两组配置，Shift+F7 停止。传入候选文件后出现调试 F11、回归 F2 和结束 Shift+F11。 |
 | 路径和工具栏 | F5 重新读取项目，F12 转到定义，Alt+B 返回。Ctrl+S 保存当前文档，Ctrl+W 关闭当前页签。关闭有修改的文档或退出时可取消或放弃修改。 |
-| 活动栏 | Ctrl+B 切换项目文件，点击「大纲」切换当前文档的结构，F9 切换属性与绑定。点击「问题」或按 F8 跳到下一处待核对引用。F6 在当前可用的列表、输入框和编辑器之间切换焦点。 |
+| 活动栏 | Ctrl+B 切换项目文件，点击「大纲」切换当前文档的结构，F9 切换属性与绑定。点击「问题」或按 F8 跳到下一处问题，包括属性类型错误和待核对引用。F6 在当前可用的列表、输入框和编辑器之间切换焦点。 |
 | 属性与绑定 | 方块图标标出控件，竖线下缩进列出属性，右侧显示短值。箭头标出模型、资源和翻译来源。点击整行或用方向键选择，Enter 聚焦值框。控件标题只读，选中后可以跳到同类型控件。 |
 | 停靠区 | 拖动页签到引导标记，中央合并为一组，边缘分割。拖动分隔线调节尺寸。点工具页签的 × 收起，点左侧对应入口重新打开。关闭文档仍经过草稿检查。 |
+| 编辑与设计 | Ctrl+J 打开[源码补全](s7-editing.md)。Shift+F9 切换[静态设计画布](s8-design.md)，结构编辑和源码共用撤销历史。 |
+| 资源与译文 | Ctrl+R 搜索引用，Ctrl+F10 严格编译。完成后重新预览才能看到变化。见[翻译配置](s9-resources.md)。 |
+| 测试结果 | 指定候选后，Ctrl+F2 展开或收起[测试结果](s10-results.md)。F2 运行语义用例。配置视觉计划并创建基线后，Shift+F2 比较截图。 |
 | 编辑器和状态栏 | 编辑器按源码词法标记着色。底部显示项目统计、当前提示、行列和编码。预览、运行及定位消息按需显示。 |
+
+快捷键随当前窗口变化。独立控件检查器中，F8 追踪布局，F9 追踪输入，F10 开始或停止[帧分析](s11-frames.md)。要操作项目预览或属性面板，先切回工作台。
 
 ## 实现边界
 
@@ -35,8 +40,8 @@ cmake --build build --target simple-studio
 文件、视图和运行菜单与工具栏共用操作。菜单快捷键由 NativeGui 处理。视图菜单可还原默认布局，运行菜单在配置候选后显示调试与回归。检查器保持独立窗口。
 
 ```powershell
-./build-s1/simple-studio.exe --project examples/properties --entry Main.gui --workspace build-s1/example.workspace
-./build-s1/simple-studio.exe --workspace build-s1/example.workspace
+./build/simple-studio.exe --project examples/properties --entry Main.gui --workspace build/example.workspace
+./build/simple-studio.exe --workspace build/example.workspace
 ```
 
 首次指定不存在的工作区文件，可以同时传入 `--preview-host` 和 `--candidate`。退出时用 Core 原子写入器保存项目路径、入口、主题、工具路径、已打开文档、活动页签和 DockWorkspace 快照。文件包含本机路径，放在本地构建目录，不随项目提交。重开只指定可信工作区，启动工具仍需显式操作。未指定工作区时会话只在进程内保留。页签用项目相对文件名的摘要标识，重新解析后缺失的依赖由布局恢复接口剔除。草稿按关闭确认处理，不把未保存的正文写入工作区。
@@ -53,11 +58,12 @@ S6 的基线是 Studio `4038e1f` 和 libsimple `3b423e42`。深浅主题分别�
 - 用鼠标拖动分隔线，检查停靠引导，将大纲合并到项目组并用活动栏切回项目。复核页签关闭与重新打开、Tab 焦点、F6 切换、大纲和编辑器滚动、属性编辑与撤销、禁用、悬停和按下状态、标题栏图标和系统窗口图标。
 - 属性脚本在首帧立即点击时偶发未移动光标。保留原字段断言，检查系统大小图标并在点击前等待 200 ms。调整后重复启动并定位模型绑定 36 次，完整深浅主题属性脚本连续通过 3 次。该等待只用于桌面测试。
 - 图标更新后复查深浅主题的标题栏、命令、停靠页签、文件和大纲列表、属性、关闭确认及状态栏。收窄到 920 dp 时，标题栏隐藏重复的文件名，预览 B、停止和窗口按钮仍可见。
-- 项目窗口、F7 和 F10 预览均通过自定义标题栏检查。验证安装目录内的页面和图标能加载，在依赖 DLL 目录已加入 `PATH` 的环境下启动并预览。安装目录不包含全部外部 DLL。
+- 项目窗口、F7 和 F10 预览均通过自定义标题栏检查。验证安装目录内的页面和图标能加载，在依赖 DLL 目录已加入 `PATH` 的环境下启动并预览。当时的 S6 安装目录未包含全部外部 DLL。当前 Windows ZIP 的依赖检查与干净目录复跑见 [S12 安装验收](s12-install.md)。
 
 从已配置依赖的开发终端复跑，按[快速入门](getting-started.md)准备目标和测试输入。两项 CTest 及下列桌面脚本覆盖索引、布局、导航、预览、属性、调试和回归。两组播放器桌面脚本见 [S5 联调](s5-integration.md)。仅在 Windows 验证。
 
 ```powershell
+cmake --build build --target studio-project-tests studio-layout-tests
 ctest --test-dir build --output-on-failure
 python -B tests/project_navigation_win32.py build/simple-studio.exe
 python -B tests/project_preview_win32.py build/simple-studio.exe $env:STUDIO_TEST_FONT

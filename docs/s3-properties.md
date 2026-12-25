@@ -22,19 +22,15 @@
 
 ## 两组预览
 
-从 Studio 根目录用 PowerShell 7 运行，先按 README 构建。将 `simple-i18n` 加入 PATH。以下命令在构建目录准备独立副本，复跑会重置副本中的样例修改。
+从 Studio 根目录用 PowerShell 7 运行，先按 README 构建。以下命令创建独立副本，避免保存配置时改动仓库样例。
 
 ```powershell
-$demo = "build-s1/s3-example"
-New-Item -ItemType Directory -Force -Path $demo | Out-Null
-Copy-Item -Path examples/properties/* -Destination $demo -Recurse -Force
-simple-i18n compile --strict --project "$demo/translations/i18n.project.json" --out "$demo/output"
-if ($LASTEXITCODE) { throw "翻译编译失败" }
-$config = Get-Content -Raw -LiteralPath "$demo/Main.preview.json" | ConvertFrom-Json
-$config | Add-Member -NotePropertyName catalog -NotePropertyValue "output/catalogs/studio.monitor/zh-CN.json"
-$config | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$demo/Main.preview.json" -Encoding utf8
-./build-s1/simple-studio.exe --project $demo --entry Main.gui
+$demo = Join-Path build ("s3-example-" + [guid]::NewGuid())
+Copy-Item -Path examples/properties -Destination $demo -Recurse
+./build/simple-studio.exe --project $demo --entry Main.gui
 ```
+
+按 **Ctrl+F10** 编译译文，看到成功提示后再继续。Windows 安装版自带编译器。其他部署可以用 `STUDIO_I18N` 指向可信的可执行文件。详见 [S9 编译与目录选择](s9-resources.md)。
 
 1. 在 Main.gui 的 `model.name` 上按 F9，确认样例值为 `"Studio A"`。选择 `Section / FontSize`，修改数值并撤销。查看翻译 `Monitor` 的中文「监听」。
 2. 选择资源 `accent`，跳到 Detail.gui 再返回。选择资源 `paper`，输入 `"#e4efff"` 并点「保存配置」。
@@ -42,18 +38,18 @@ $config | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$demo/Main.preview
 
 两个快捷键依次重启同一套 S2 宿主，重新读取配置和当前草稿。B 组在 A 组基础上用 `alternate` 覆盖 `width`、`height`、`font_size`、`language`、`dark` 中的一项或多项。缺少 B 组时给出提示。资源和模型由两组共享。自定义宿主要同步重建。
 
-入口配置的 `definitions` 指向项目内基础清单，`catalog` 可指定一份由工具编译的语言目录文件，`context` 是可选的原文上下文。路径均相对项目根。示例源码直接打开时使用基础原文。目录未包含译文时使用框架回退规则。配置限 128 KiB，面板定位所读单个翻译文件限 1 MiB。提取更新请用 `simple-i18n scan --sources examples/properties/sources.json --project examples/properties/translations/i18n.project.json --out build-s1/updated`，复核后再编译。
+入口配置的 `definitions` 指向项目内基础清单，`catalog` 可指定一份由工具编译的语言目录文件，`context` 是可选的原文上下文。路径均相对项目根。未指定固定目录且尚未生成项目译文时使用基础原文。目录未包含译文时使用框架回退规则。配置限 128 KiB，面板定位所读单个翻译文件限 1 MiB。提取更新请用 `./build/simple-i18n.exe scan --sources examples/properties/sources.json --project examples/properties/translations/i18n.project.json --out build/updated`，复核后再编译。
 
 ## Windows 复验
 
 桌面回归需要 pywin32，属性行文字居中检查还需要 Pillow。当前工作台的分层显示和验收记录见[项目工作台界面](workbench.md)。
 
 ```powershell
-cmake --build build-s1 --target simple-studio studio-level-preview studio-source-target studio-project-tests studio-layout-tests
-ctest --test-dir build-s1 --output-on-failure
-python -B tests/project_navigation_win32.py build-s1/simple-studio.exe
-python -B tests/project_preview_win32.py build-s1/simple-studio.exe ../libsimple/tests/fixtures/fonts/LatoLatin-Regular.ttf
-python -B tests/project_properties_win32.py build-s1/simple-studio.exe simple-i18n
+cmake --build build --target simple-studio studio-level-preview studio-source-target studio-project-tests studio-layout-tests
+ctest --test-dir build --output-on-failure
+python -B tests/project_navigation_win32.py build/simple-studio.exe
+python -B tests/project_preview_win32.py build/simple-studio.exe ../libsimple/tests/fixtures/fonts/LatoLatin-Regular.ttf
+python -B tests/project_properties_win32.py build/simple-studio.exe build/simple-i18n.exe
 ```
 
 - 两项 CTest 通过。索引测试含属性命令、过期版本、注释、转义键、复数消息、草稿引用与翻译身份。S1 至 S3 的桌面脚本均通过。S3 在临时项目严格编译译文，验证跨文件返回、无效 JSON 拒绝、转义字符串单值写入、配置外部修改冲突和两次独立预览。两次从客户区内边距读取的颜色均为 `#e4efff`。非法清单路径和重复配置键均拒绝。

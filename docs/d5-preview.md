@@ -44,6 +44,8 @@
 
 以整个预览计划的规范 JSON 固定参数、语言资源和样例数据，另核对实际字体文件摘要、字体集合中的字面编号及像素尺寸。修改页面源码可比较，改变计划或字体后需新建基线。可指定 `"ready_node": "Title", "ready_ms": 1000`，等待唯一同名控件有可见裁剪区域，时限 1 至 5000 ms。该控件应由页面在业务资源就绪后显示。超时、证据不同帧或配置不匹配列为复核，不输出误导性的差异图。该条件不自动识别任意后台任务。
 
+自动比较时加入 `--snapshot-only`，写完报告后退出。退出码 0 表示完成采集和写入。提供基线时，逐项检查 `report.json` 的 `samples[].comparison`，取值为 `same`、`changed` 或 `review`。可比较的样本分别记录 `changed_pixels`、`structure_changed` 和 `checks_changed`。在项目工作台复跑见 [S10 测试管理](s10-results.md)。
+
 ## 联调
 
 ```sh
@@ -51,4 +53,4 @@ ctest --test-dir build -R studio_preview_navigation --output-on-failure
 python3 -B tests/preview_navigation.py build/simple-studio examples/quality.json build/d5/matrix --matrix
 ```
 
-测试使用独立 Xvfb，覆盖八组结果、声明行列、同一检查点跨配置切换、键盘与鼠标、最小窗口最后一行、缺少检查点和非法计划。截图矩阵另需 ImageMagick、xrdb 和 xrandr，覆盖工作台浅深主题和 96／192 DPI。当前验证范围为 Linux X11 源码联编。
+测试使用独立 Xvfb，覆盖八组结果、声明行列、同一检查点跨配置切换、键盘与鼠标、最小窗口最后一行、缺少检查点和非法计划。截图矩阵另需 ImageMagick、xrdb 和 xrandr，覆盖工作台浅深主题和 96／192 DPI。这组导航测试覆盖 Linux X11 源码联编。Windows 的批量比较与解压版复跑见 [S10](s10-results.md) 和 [S12](s12-install.md)。

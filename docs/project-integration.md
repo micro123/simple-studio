@@ -8,7 +8,8 @@
 | 预览自定义控件 | 项目提供的可信预览宿主、样例数据和资源 | 按 F7，用未保存修改确认加载的是草稿 |
 | 检查已启动的应用 | 目标显式发布的应用 ID 和端点 | 刷新窗口树，选中有声明的控件，按 F4 |
 | 构建和调试 | 已配置构建目录及受信任的候选文件 | 按 F11 核对 PID、配置和文件摘要 |
-| 在同一实例回归 | 匹配该应用的 D7 文件、稳定控件标识和动作授权 | 按 F2 核对步骤数，故意改错一个预期再核对声明 |
+| 运行语义回归 | 匹配该应用的 D7 文件、稳定控件标识和动作授权 | 按 F2 核对步骤数，故意改错一个预期再核对声明 |
+| 比较视觉基线 | 候选中的视觉计划和已有基线目录 | 按 Shift+F2，逐组查看差异图和待复核项 |
 
 ## 项目和预览
 
@@ -51,4 +52,21 @@ endif()
 ./build/simple-studio.exe --project $env:GUI_ROOT --entry Main.gui --candidate $env:STUDIO_CANDIDATE
 ```
 
-候选文件由 CMake 生成，路径与当前机器及配置有关，不要提交。启动前准备好目标所需工具链，先单独成功构建一次。使用与界面语言无关且在当前窗口唯一的 AutomationId，支持的步骤及限制见 [S4](s4-run.md)。需要验证真实鼠标滚轮、键盘路由或视觉表现时，另外安排原生输入和画面检查。
+候选文件由 CMake 生成，路径与当前机器及配置有关，不要提交。启动前准备好目标所需工具链，F11 或 F2 会调用 CMake 构建目标。使用与界面语言无关且在当前窗口唯一的 AutomationId，支持的步骤及限制见 [S4](s4-run.md)。需要验证真实鼠标滚轮、键盘路由或视觉表现时，另外安排原生输入和画面检查。
+
+## 为候选配置视觉比较
+
+在上面的 `studio_candidate(...)` 调用中，紧接 `TEST` 参数添加以下两项。两项需要同时提供。计划格式见 [D5 批量预览](d5-preview.md)。
+
+```cmake
+    VISUAL_PLAN "${CMAKE_CURRENT_SOURCE_DIR}/tests/quality.json"
+    BASELINE "${CMAKE_CURRENT_BINARY_DIR}/quality-baseline"
+```
+
+重新配置 CMake 以更新候选。首次创建基线时，让 `VISUAL_PLAN` 和 `BASELINE` 两个环境变量分别指向上述计划文件和待创建的目录。
+
+```powershell
+./build/simple-studio.exe --preview "$env:VISUAL_PLAN" --snapshot "$env:BASELINE" --snapshot-only
+```
+
+在带候选的工作台中按 **Shift+F2** 比较磁盘页面。**Ctrl+F2** 切换结果面板。视觉比较不需要启动业务程序，独立于 F2 的语义步骤。手写候选时，`visual.plan` 与 `visual.baseline` 的相对路径以候选文件所在目录为准。详见[测试管理](s10-results.md)。
