@@ -10,14 +10,27 @@ from pathlib import Path
 
 import win32con
 import win32gui
-from picker_win32 import choose_file
+from picker_win32 import choose_file, open_picker
 from project_navigation_win32 import View, capture, launch
+
+
+def until(test):
+    for _ in range(100):
+        if test(None):
+            return
+        time.sleep(0.06)
+    raise AssertionError(log.read_text()[-1400:])
+
 
 ctypes.windll.user32.SetProcessDPIAware()
 build = Path(sys.argv[1]).resolve()
 os.environ["PATH"] = str(build) + os.pathsep + os.environ["PATH"]
 host = build / "_deps/libsimple/tools/simple-app-host/simple-app-host.exe"
 project = Path(__file__).resolve().parents[1] / "examples/books"
+if (build / "simple-app-host.exe").exists():
+    host = build / "simple-app-host.exe"
+    project = build / "examples/books"
+    os.environ["PYTHONHOME"] = str(build)
 with tempfile.TemporaryDirectory(dir=build) as temp:
     os.environ.update(XDG_DATA_HOME=temp, XDG_CONFIG_HOME=temp)
     for run in range(2):
@@ -56,14 +69,6 @@ with tempfile.TemporaryDirectory(dir=build) as temp:
             db.close()
             assert ("新分类", -1234) in rows, rows
             if run:
-
-                def until(test):
-                    for _ in range(100):
-                        if test(None):
-                            return
-                        time.sleep(0.06)
-                    raise AssertionError(log.read_text()[-1400:])
-
                 for x in [140, 420]:
                     choose_file(main, proc, until, x)
                 csv = Path(temp) / "账本 导出.csv"
@@ -84,5 +89,10 @@ with tempfile.TemporaryDirectory(dir=build) as temp:
                     )
                 db.close()
             print(run, rows)
+            if not run:
+                dialog, _ = open_picker(main, proc, until, 140)
             main.close()
             assert proc.wait(timeout=5) == 0
+            if not run:
+                assert not win32gui.IsWindow(dialog)
+                assert log.read_bytes().count(b'"name":"_file_selected"') == 1

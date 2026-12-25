@@ -4,7 +4,7 @@ import win32gui
 import win32process
 
 
-def choose_file(main, process, wait, x, path=None):
+def open_picker(main, process, wait, x):
     main.click(x, 467)
     dialogs = []
     edits = []
@@ -34,8 +34,13 @@ def choose_file(main, process, wait, x, path=None):
     wait(opened)
     dialog = dialogs[0]
     time.sleep(0.35)
+    return dialog, edits[0]
+
+
+def choose_file(main, process, wait, x, path=None):
+    dialog, edit = open_picker(main, process, wait, x)
     if path:
-        win32gui.SendMessage(edits[0], win32con.WM_SETTEXT, 0, str(path))
+        win32gui.SendMessage(edit, win32con.WM_SETTEXT, 0, str(path))
     win32gui.PostMessage(
         dialog,
         win32con.WM_COMMAND,

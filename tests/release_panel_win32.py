@@ -33,12 +33,14 @@ for kind in sys.argv[3:] or ["lua", "python", "native", "mixed", "books"]:
                 "new",
                 root,
                 kind,
-                "dashboard",
+                "blank" if kind in ("lua", "python") else "dashboard",
                 "--apply",
             ],
             check=True,
             stdout=sp.DEVNULL,
         )
+    if kind in ("lua", "python"):
+        assert len(list(root.iterdir())) == 3
     profile = json.loads((bin_dir / "examples/windows-x64.json").read_bytes())
     profile["plan"] = str(tests / "release.json")
     if kind != "native":

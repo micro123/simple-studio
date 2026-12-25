@@ -87,5 +87,36 @@ with tempfile.TemporaryDirectory(prefix="独立 工作台 ") as tmp:
         view = View(p, "Simple Studio - Project")
         view.close()
         assert p.wait(6) == 0
+    # Exercise the installed project launcher with real windows and verbose diagnostics.
+    sys.path.insert(0, str(binary / "tools"))
+    import studio_project as projects
+
+    def preview(args, directory):
+        profile = json.loads((directory / "Main.preview.json").read_bytes())
+        assert "refresh" in profile["bindings"]["commands"]
+        with launch(parent / "minimal.log", [*args, "--verbose"]) as (process, wait):
+            wait("预览已显示")
+            window = View(process, "Simple Studio - Project")
+            window.close()
+            return process.wait(6)
+
+    projects.run_child = preview
+    for kind, entry in (("python", "model.py"), ("lua", "model.lua")):
+        compact = parent / kind
+        invoke("new", compact, kind, "blank")
+        invoke("event", compact, "Another", "refresh")
+        assert len(list(compact.iterdir())) == 3
+        script = compact / entry
+        marker = parent / "executed"
+        prefix = (
+            "open(" + repr(str(marker)) + ",'w').close()\n"
+            if kind == "python"
+            else "io.open([[" + str(marker) + ']], "w"):close()\n'
+        )
+        script.write_bytes(prefix.encode() + script.read_bytes())
+        assert projects.launch(projects.Plan(compact), "preview") == 0
+        assert not marker.exists() and not (compact / "Main.preview.json").exists()
     os.chdir(archive.parent)
-print("Relocated Lua create, edit, preview, increment twice and reopen passed")
+print(
+    "Relocated Lua create, edit, preview, increment twice and reopen plus both three-file previews passed"
+)

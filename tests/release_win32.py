@@ -114,7 +114,7 @@ elif kind == "mixed":
 elif kind in ("lua", "python"):
     main = View(process, "Studio Application")
     for n in (1, 2):
-        main.click(90, 137)
+        main.click(90, 87)
         wait(lambda v, n=n: v.get("count") == n)
 else:
     raise AssertionError(kind)

@@ -91,8 +91,8 @@ try
             {
                 throw std::runtime_error("请选择具名静态 Button");
             }
-            take(doc->set_event(types, doc->revision(), id, "Click", "script.Call(" + request.at("method").dump() + ")",
-                                false));
+            take(doc->set_event(types, doc->revision(), id, "Click",
+                                "script." + request.at("method").get<std::string>() + "()", false));
             page["changed"] = doc->text();
         }
     }

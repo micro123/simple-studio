@@ -13,4 +13,4 @@ tests = [
 ]
 for test in tests:
     subprocess.run([sys.executable, "-B", ROOT / "tests" / test], check=True)
-print("Python tool prototypes passed. M11-M15 product acceptance remains open.")
+print("Shared model and static authoring tests passed.")

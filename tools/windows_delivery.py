@@ -63,6 +63,8 @@ def main():
             "studio-design-tests",
             "studio-trace-panel-tests",
             "studio-script-examples",
+            "studio-script-models",
+            "studio-offscreen-models",
             "libsimple_assetpack",
         ],
         check=True,
@@ -83,6 +85,8 @@ def main():
             "simple-app-host.exe",
             "python.exe",
             "tools/release_panel.py",
+            "tools/minimal_project.py",
+            "examples/counter/host.cpp",
             "ui/Workbench.preview.json",
             "ui/project/Project.gui",
         ]:

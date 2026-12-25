@@ -92,7 +92,7 @@ def templates(root):
             module.write_bytes(originals[1])
             undo = plan.apply()
             assert (
-                'script.Call("refresh")' in page.read_text()
+                "script.refresh()" in page.read_text()
                 and (
                     "@action\n    def refresh"
                     if kind == "python"

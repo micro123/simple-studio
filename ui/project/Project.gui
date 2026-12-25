@@ -68,131 +68,131 @@ component Main {
             Padding: 22; Gap: 12;
             Row { Height: 38; Gap: 8;
                 TextBlock { Text: "项目与源码"; FontWeight: 600; FontSize: 23; Flex: 1; }
-                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; IsEnabled: resource("script.binding"); Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("binding") }
+                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; IsEnabled: script.binding; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_binding() }
                     Caption { label: "绑定位置"; }
                 }
-                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; IsEnabled: resource("script.exception"); Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("exception") }
+                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; IsEnabled: script.exception; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_exception() }
                     Caption { label: "异常位置"; }
                 }
-                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("editor") }
+                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_editor() }
                     Caption { label: "编辑脚本"; }
                 }
-                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("design") }
+                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_design() }
                     Caption { label: "设计页面"; }
                 }
-                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 120; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; on Click { script.Call("run") }
+                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 120; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; on Click { script.dispatch_run() }
                     Caption { label: "运行 / 重启"; }
                 }
             }
             Row { Height: 38; Gap: 8;
                 TextBox Path { Text: state.path; Flex: 1; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; on Changed { state.set("path", arg0) } }
-                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.CallText("open", state.path) }
+                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_open(state.path) }
                     Caption { label: "打开目录"; }
                 }
-                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("recent") }
+                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_recent() }
                     Caption { label: "最近项目"; }
                 }
             }
             Row { Height: 475; MinHeight: 0; Gap: 16;
                 Panel { Width: 230; Gap: 10;
                     TextBlock { Text: "新建项目"; FontWeight: 600; FontSize: 17; }
-                    TextBlock { Text: resource("script.kind"); Style: "Muted"; }
+                    TextBlock { Text: script.kind; Style: "Muted"; }
                     Row { Height: 34; Gap: 6;
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.CallText("kind","python") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_kind("python") }
                             Caption { label: "Python"; }
                         }
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.CallText("kind","lua") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_kind("lua") }
                             Caption { label: "Lua"; }
                         }
                     }
                     Row { Height: 34; Gap: 6;
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.CallText("kind","native") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_kind("native") }
                             Caption { label: "C++"; }
                         }
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.CallText("kind","mixed") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_kind("mixed") }
                             Caption { label: "混合"; }
                         }
                     }
-                    TextBlock { Text: resource("script.style"); Style: "Muted"; }
+                    TextBlock { Text: script.style; Style: "Muted"; }
                     Row { Height: 34; Gap: 6;
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.CallText("layout","blank") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_layout("blank") }
                             Caption { label: "空白"; }
                         }
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.CallText("layout","settings") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_layout("settings") }
                             Caption { label: "设置"; }
                         }
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.CallText("layout","dashboard") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_layout("dashboard") }
                             Caption { label: "仪表盘"; }
                         }
                     }
-                    Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; Height: 36; on Click { script.CallText("new", state.path) }
+                    Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; Height: 36; on Click { script.dispatch_new(state.path) }
                         Caption { label: "预览新项目"; }
                     }
                     TextBlock { Text: "当前项目"; FontWeight: 600; FontSize: 17; }
-                    Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Height: 34; on Click { script.Call("check") }
+                    Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Height: 34; on Click { script.dispatch_check() }
                         Caption { label: "检查配置"; }
                     }
-                    Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Height: 34; on Click { script.CallText("inspect","add-native") }
+                    Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Height: 34; on Click { script.dispatch_inspect("add-native") }
                         Caption { label: "添加原生模块"; }
                     }
-                    Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Height: 34; on Click { script.CallText("inspect","migrate") }
+                    Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Height: 34; on Click { script.dispatch_inspect("migrate") }
                         Caption { label: "迁移项目配置"; }
                     }
                 }
                 Panel { Flex: 1; MinWidth: 0; Height: 475; Gap: 10;
-                    TextBlock { Text: resource("script.title"); FontWeight: 600; FontSize: 17; Wrap: false; ScrollOnOverflow: true; }
+                    TextBlock { Text: script.title; FontWeight: 600; FontSize: 17; Wrap: false; ScrollOnOverflow: true; }
                     Row { Height: 38; Gap: 8;
-                        TextBox Query { Text: state.query; Flex: 1; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; CompleteOnEnter: true; on Changed { state.set("query", arg0) } on EditCompleted { script.CallText("inspect",arg0) } }
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 80; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.CallText("inspect",state.query) }
+                        TextBox Query { Text: state.query; Flex: 1; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; CompleteOnEnter: true; on Changed { state.set("query", arg0) } on EditCompleted { script.dispatch_inspect(arg0) } }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 80; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_inspect(state.query) }
                             Caption { label: "预览"; }
                         }
                     }
                     TextBlock { Text: "search 文字    references 组件    rename 旧名 新名    event 按钮 方法"; Style: "Muted"; }
                     Row { Height: 36; Gap: 6;
-                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1.45; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("profile") }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1.45; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_profile() }
                             Caption { label: "发布配置"; }
                         }
-                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; IsEnabled: resource("script.idle"); Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; on Click { script.Call("pack") }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; IsEnabled: script.idle; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; on Click { script.dispatch_pack() }
                             Caption { label: "打包"; }
                         }
-                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; IsEnabled: resource("script.idle"); Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("deploy") }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; IsEnabled: script.idle; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_deploy() }
                             Caption { label: "部署"; }
                         }
-                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; IsEnabled: resource("script.idle"); Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("test") }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; IsEnabled: script.idle; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_test() }
                             Caption { label: "回归"; }
                         }
-                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; IsEnabled: resource("script.busy"); Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("cancel") }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; IsEnabled: script.busy; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_cancel() }
                             Caption { label: "取消"; }
                         }
-                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("output") }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_output() }
                             Caption { label: "输出"; }
                         }
-                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("logs") }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_logs() }
                             Caption { label: "日志"; }
                         }
-                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("theme") }
+                        Button { MinWidth: 0; Padding: 4; CornerRadius: 5; Flex: 1; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_theme() }
                             Caption { label: "明暗"; }
                         }
                     }
-                    TextArea Report { Height: 270; MinHeight: 0; MinWidth: 0; Wrap: true; Text: resource("script.report"); IsReadOnly: true; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; FontSize: 14; }
+                    TextArea Report { Height: 270; MinHeight: 0; MinWidth: 0; Wrap: true; Text: script.report; IsReadOnly: true; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; FontSize: 14; }
                     Row { Height: 36; Gap: 8;
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 86; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.CallText("inspect","format") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 86; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_inspect("format") }
                             Caption { label: "格式化"; }
                         }
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 98; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.CallText("inspect","fix") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 98; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_inspect("fix") }
                             Caption { label: "快速修复"; }
                         }
                         Border { Flex: 1; }
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; IsEnabled: resource("script.undoable"); Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.Call("undo") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 100; IsEnabled: script.undoable; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_undo() }
                             Caption { label: "整体撤销"; }
                         }
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 108; IsEnabled: resource("script.ready"); Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; on Click { script.Call("apply") }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 108; IsEnabled: script.ready; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; on Click { script.dispatch_apply() }
                             Caption { label: "应用变更"; }
                         }
                     }
                 }
             }
-            TextBlock { Text: resource("script.status"); Style: "Muted"; Wrap: false; ScrollOnOverflow: true; Height: 22; }
+            TextBlock { Text: script.status; Style: "Muted"; Wrap: false; ScrollOnOverflow: true; Height: 22; }
         }
     }
 }

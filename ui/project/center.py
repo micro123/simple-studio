@@ -15,151 +15,134 @@ import release_panel as release
 from diagnostics import Diagnostics
 from authoring import BUILD, Plan, STATE, dump, local, pages_of, parse, references
 
-LIBSIMPLE_ABI = 1
-fields = dict(
-    root="",
-    query="",
-    title="",
-    report="",
-    status="",
-    kind="1    语言    Python",
-    style="2    模板    空白",
-    ready=False,
-    binding=False,
-    exception=False,
-    undoable=False,
-    busy=False,
-    idle=True,
-    dark=os.environ.get("STUDIO_LIGHT") != "1",
-)
-descriptor = {
-    "module_id": "studio.projects",
-    "properties": [
-        dict(name=k, kind="bool" if isinstance(v, bool) else "string", default=v)
-        for k, v in fields.items()
-    ],
-    "methods": [
-        dict(
-            name=name,
-            callback="dispatch_" + name,
-            result="void",
-            parameters=(
-                [dict(name="text", kind="string")]
-                if name in ("open", "inspect", "kind", "layout", "new")
-                else []
-            ),
-        )
-        for name in (
-            "open",
-            "inspect",
-            "kind",
-            "layout",
-            "new",
-            "apply",
-            "undo",
-            "editor",
-            "binding",
-            "exception",
-            "design",
-            "run",
-            "recent",
-            "check",
-            "profile",
-            "pack",
-            "deploy",
-            "test",
-            "cancel",
-            "output",
-            "logs",
-            "theme",
-        )
-    ],
-}
+from simple import Model, action
 
 
-class Center:
+def guarded(method):
+    def invoke(self, *args):
+        if self.plan and method.__name__ in (
+            "dispatch_pack",
+            "dispatch_deploy",
+            "dispatch_test",
+            "dispatch_profile",
+        ):
+            self.status = "有未应用变更    " + ", ".join(self.plan.after)
+            return
+        if method.__name__ not in ("dispatch_apply", "dispatch_undo", "dispatch_theme"):
+            self.plan = None
+            self.ready = False
+        try:
+            method(self, *args)
+        except Exception as error:
+            self.report = str(error)
+            self.status = "操作未完成，请核对输入或文件版本"
+            self.ready = False
+
+    if method.__code__.co_argcount == 1:
+        return action(lambda self: invoke(self))
+
+    @action
+    def with_text(self, text: str):
+        invoke(self, text)
+
+    return with_text
+
+
+class Center(Model):
+    root = ""
+    query = ""
+    title = ""
+    report = ""
+    status = ""
+    kind = "1    语言    Python"
+    style = "2    模板    空白"
+    ready = False
+    binding = False
+    exception = False
+    undoable = False
+    busy = False
+    idle = True
+    dark = os.environ.get("STUDIO_LIGHT") != "1"
+
     def __init__(self, host, args):
-        self.host = host
-        self.set = host.properties.set
+        super().__init__(host, args)
         self.task = self.last = None
-        self.light = not fields["dark"]
+        self.light = not self.dark
         self.engine = "python"
         self.layout = "blank"
         self.plan = self.reverse = self.process = self.log = None
         self.page = os.environ["STUDIO_PAGE"]
 
     def on_start(self):
-        self.root = Path(os.environ["STUDIO_ROOT"])
+        self.project = Path(os.environ["STUDIO_ROOT"])
         if not self.page:
             self.page = "Main.gui"
-            if (self.root / projects.CONFIG).exists():
+            if (self.project / projects.CONFIG).exists():
                 try:
-                    self.page = projects.load(Plan(self.root))["page"]
+                    self.page = projects.load(Plan(self.project))["page"]
                 except (ValueError, KeyError, TypeError, OSError):
                     # Keep migration and configuration diagnostics accessible.
                     pass
-        self.set("root", str(self.root))
+        self.root = str(self.project)
         button = os.environ.get("STUDIO_BUTTON")
-        self.set(
-            "query", "event " + button + " handle_" + button if button else "format"
-        )
+        self.query = "event " + button + " handle_" + button if button else "format"
         self.describe()
 
     def describe(self):
-        self.set("binding", False)
-        self.set("exception", False)
-        self.set("title", f"{self.root.name}    /    {self.page}")
-        self.set(
-            "report",
-            "输入命令可预览变更，应用前会再次核对文件版本。\n\nreplace 旧文字 新文字\nselect page Settings.gui\nselect configuration Debug\nselect target design\nselect sdk installed\nselect host /path/to/simple-app-host\nselect preview_host /path/to/preview\n\n新建时在上方输入空目录路径，选择语言与模板。",
-        )
-        self.set("status", "设计和预览不会运行项目脚本。请仅运行受信任的项目。")
+        self.binding = False
+        self.exception = False
+        self.title = f"{self.project.name}    /    {self.page}"
+        self.report = "输入命令可预览变更，应用前会再次核对文件版本。\n\nreplace 旧文字 新文字\nselect page Settings.gui\nselect configuration Debug\nselect target design\nselect sdk installed\nselect host /path/to/simple-app-host\nselect preview_host /path/to/preview\n\n新建时在上方输入空目录路径，选择语言与模板。"
+        self.status = "设计和预览不会运行项目脚本。请仅运行受信任的项目。"
 
+    @guarded
     def dispatch_open(self, path):
         root = Path(path).expanduser().resolve()
         if not root.is_dir():
             raise ValueError("目录不存在")
-        self.root = root
+        self.project = root
         self.page = "Main.gui"
         self.plan = self.reverse = None
-        self.set("ready", False)
-        self.set("undoable", False)
+        self.ready = False
+        self.undoable = False
         self.describe()
         if (root / projects.CONFIG).exists():
             self.page = projects.load(Plan(root))["page"]
             self.describe()
         projects.remember(root)
 
+    @guarded
     def dispatch_recent(self):
         path = STATE / "recent.json"
-        self.set(
-            "report",
-            "\n".join(json.loads(path.read_text())) if path.exists() else "暂无记录",
+        self.report = (
+            "\n".join(json.loads(path.read_text())) if path.exists() else "暂无记录"
         )
 
+    @guarded
     def dispatch_kind(self, kind):
         self.engine = kind
-        self.set("kind", "1    语言    " + kind)
+        self.kind = "1    语言    " + kind
 
+    @guarded
     def dispatch_layout(self, layout):
         self.layout = layout
-        self.set(
-            "style",
+        self.style = (
             "2    模板    "
-            + dict(blank="空白", settings="设置", dashboard="仪表盘")[layout],
+            + dict(blank="空白", settings="设置", dashboard="仪表盘")[layout]
         )
 
     def preview(self, plan):
         self.plan = plan
-        self.set("ready", bool(plan.after))
-        self.set("title", f"变更预览    /    {plan.root.name}")
+        self.ready = bool(plan.after)
+        self.title = f"变更预览    /    {plan.root.name}"
         diff = "".join(plan.diff())
         if len(diff.encode()) > 200000:
-            self.set("ready", False)
+            self.ready = False
             raise ValueError("差异过大，请在命令行核对")
-        self.set("report", diff or "没有变更")
-        self.set("status", f"共 {len(plan.after)} 个文件待写入")
+        self.report = diff or "没有变更"
+        self.status = f"共 {len(plan.after)} 个文件待写入"
 
+    @guarded
     def dispatch_new(self, path):
         self.preview(
             projects.change(
@@ -167,19 +150,20 @@ class Center:
             )
         )
 
+    @guarded
     def dispatch_inspect(self, text):
         if text.startswith("release "):
             _, key, value = text.split(" ", 2)
             if key not in ("version", "output", "runtime", "python", "plan", "observe"):
                 raise ValueError("未知发布字段 " + key)
-            plan, profile, _ = release.settings(self.root)
+            plan, profile, _ = release.settings(self.project)
             if key == "version":
                 release.name(value)
             profile[key] = value.split(";") if key == "runtime" else value
             plan.put(release.PROFILE, dump(profile))
             return self.preview(plan)
         op, *args = shlex.split(text)
-        p = Plan(self.root)
+        p = Plan(self.project)
         if op in ("search", "references"):
             pages = pages_of(p)
             if op == "references":
@@ -194,71 +178,85 @@ class Center:
                     for line, s in enumerate(value.splitlines(), 1)
                     if args[0] in s
                 ]
-            self.set("report", "\n".join(hits) or "无匹配")
-            self.set("status", f"匹配 {len(hits)} 处")
+            self.report = "\n".join(hits) or "无匹配"
+            self.status = f"匹配 {len(hits)} 处"
         else:
             self.preview(projects.change(p, op, args, self.page))
 
+    @guarded
     def dispatch_apply(self):
         if not self.plan:
             return
         self.reverse = self.plan.apply()
-        self.root = self.plan.root
-        if projects.CONFIG in self.plan.after:
-            self.page = projects.load(Plan(self.root))["page"]
-        self.set("title", f"{self.root.name}    /    {self.page}")
-        self.set("ready", False)
-        self.set("undoable", True)
-        self.set("status", "已保存    回到已有工作台按 F5 重读")
-        projects.remember(self.root)
+        self.project = self.plan.root
+        if projects.CONFIG in self.plan.after or "app.json" in self.plan.after:
+            self.page = projects.load(Plan(self.project))["page"]
+        self.title = f"{self.project.name}    /    {self.page}"
+        self.ready = False
+        self.undoable = True
+        self.status = "已保存    回到已有工作台按 F5 重读"
+        projects.remember(self.project)
         if self.plan.jump:
             self.edit(*self.plan.jump)
         self.plan = None
 
+    @guarded
     def dispatch_undo(self):
         if self.reverse:
             self.reverse.apply()
             self.reverse = None
             self.page = (
-                projects.load(Plan(self.root))["page"]
-                if (self.root / projects.CONFIG).exists()
+                projects.load(Plan(self.project))["page"]
+                if (self.project / projects.CONFIG).exists()
                 else "Main.gui"
             )
-            self.set("undoable", False)
+            self.undoable = False
             self.describe()
-            self.set("status", "已整体撤销")
+            self.status = "已整体撤销"
 
     def edit(self, name, pos=0):
-        file = local(self.root, name)
+        file = local(self.project, name)
         offset = len(file.read_text()[:pos].encode())
         sp.Popen([BUILD / "studio-script-editor", file, str(offset)])
 
+    @guarded
     def dispatch_editor(self):
-        self.edit(json.loads(Plan(self.root).read("app.json"))["script"]["entry"])
+        self.edit(json.loads(Plan(self.project).read("app.json"))["script"]["entry"])
 
+    @guarded
     def dispatch_check(self):
-        plan = Plan(self.root)
+        plan = Plan(self.project)
         cfg = projects.load(plan)
         projects.check(plan, cfg)
-        self.set("report", dump(cfg))
-        self.set("status", "配置检查通过")
+        self.report = dump(cfg)
+        self.status = "配置检查通过"
 
+    @guarded
     def dispatch_design(self):
         sp.Popen(
-            [os.environ["STUDIO_PYTHON"], "-B", projects.__file__, "design", self.root]
+            [
+                os.environ["STUDIO_PYTHON"],
+                "-B",
+                projects.__file__,
+                "design",
+                self.project,
+            ]
         )
 
     def jump(self, key):
-        if self.root != self.trace.root:
+        if self.project != self.trace.root:
             raise ValueError("项目已切换，请重新运行")
         self.edit(*self.trace.positions[key])
 
+    @guarded
     def dispatch_binding(self):
         self.jump("binding")
 
+    @guarded
     def dispatch_exception(self):
         self.jump("exception")
 
+    @guarded
     def dispatch_run(self):
         polling = self.process is not None
         if polling and self.process.poll() is None:
@@ -268,10 +266,10 @@ class Center:
             self.reader.close()
             self.log.close()
             Path(self.log.name).unlink()
-        self.trace = Diagnostics(self.root)
+        self.trace = Diagnostics(self.project)
         self.offset = 0
-        self.set("binding", False)
-        self.set("exception", False)
+        self.binding = False
+        self.exception = False
         self.log = tempfile.NamedTemporaryFile(delete=False)
         self.reader = open(self.log.name, "rb")
         self.process = sp.Popen(
@@ -280,7 +278,7 @@ class Center:
                 "-B",
                 projects.__file__,
                 "run",
-                self.root,
+                self.project,
                 "--diagnostics",
                 "--observe",
                 os.environ.get("STUDIO_OBSERVE", ""),
@@ -289,10 +287,10 @@ class Center:
             stderr=sp.STDOUT,
         )
         if not polling:
-            self.host.timers.after(250, "poll")
-        self.set("status", "已启动运行目标    再次点击可重启")
+            self.after(250, self.poll)
+        self.status = "已启动运行目标    再次点击可重启"
 
-    def poll(self, event):
+    def poll(self):
         if not self.process:
             return
         code = self.process.poll()
@@ -307,86 +305,92 @@ class Center:
         self.offset += len(data)
         if data or code is not None:
             self.trace.feed(data, code is not None)
-            if self.root == self.trace.root:
-                self.set("report", self.trace.render(code))
+            if self.project == self.trace.root:
+                self.report = self.trace.render(code)
                 for key in ("binding", "exception"):
-                    self.set(key, key in self.trace.positions)
+                    setattr(self, key, key in self.trace.positions)
         if code is None:
-            self.host.timers.after(300, "poll")
+            self.after(300, self.poll)
             return
         self.reader.close()
         self.log.close()
         Path(self.log.name).unlink()
         self.log = None
-        self.set("status", f"运行目标退出    {code}")
+        self.status = f"运行目标退出    {code}"
         self.process = None
 
+    @guarded
     def dispatch_theme(self):
         self.light = not self.light
-        self.set("dark", not self.light)
+        self.dark = not self.light
 
+    @guarded
     def dispatch_profile(self):
-        report, issues = release.describe(self.root)
-        self.set("title", "Windows 发布    /    " + self.root.name)
-        self.set("report", report)
-        self.set(
-            "status",
+        report, issues = release.describe(self.project)
+        self.title = "Windows 发布    /    " + self.project.name
+        self.report = report
+        self.status = (
             "请修复列出的文件问题"
             if issues
-            else "配置只读预览    仅对可信项目执行打包或回归",
+            else "配置只读预览    仅对可信项目执行打包或回归"
         )
 
     def start_release(self, action):
         if self.task:
             raise ValueError("发布进行中")
-        self.task = release.Release(self.root, action)
+        self.task = release.Release(self.project, action)
         self.last = self.task.folder
-        self.set("busy", True)
-        self.set("idle", False)
-        self.set("status", "正在执行    " + action + "    " + str(self.last))
-        self.host.timers.after(150, "release_tick")
+        self.busy = True
+        self.idle = False
+        self.status = "正在执行    " + action + "    " + str(self.last)
+        self.after(150, self.release_tick)
 
+    @guarded
     def dispatch_pack(self):
         self.start_release("pack")
 
+    @guarded
     def dispatch_deploy(self):
         self.start_release("deploy")
 
+    @guarded
     def dispatch_test(self):
         self.start_release("test")
 
+    @guarded
     def dispatch_cancel(self):
         if self.task:
             self.task.cancel()
-            self.set("status", "正在等待子进程退出")
+            self.status = "正在等待子进程退出"
 
+    @guarded
     def dispatch_output(self):
-        os.startfile(release.settings(self.root)[2])
+        os.startfile(release.settings(self.project)[2])
 
+    @guarded
     def dispatch_logs(self):
         if not self.last:
             raise ValueError("本次会话还没有发布日志")
-        self.set(
-            "report",
-            (self.last / "release.log").read_bytes()[-10000:].decode(errors="replace"),
+        self.report = (
+            (self.last / "release.log").read_bytes()[-10000:].decode(errors="replace")
         )
-        self.set("status", str(self.last))
+        self.status = str(self.last)
 
-    def release_tick(self, event):
+    def release_tick(self):
         if not self.task.done():
-            self.host.timers.after(150, "release_tick")
+            self.after(150, self.release_tick)
             return
         task, self.task = self.task, None
-        self.set("busy", False)
-        self.set("idle", True)
+        self.busy = False
+        self.idle = True
         try:
             status, report = task.result()
-            self.set("status", status + "    " + str(task.folder))
-            self.set("title", task.root.name + "    /    " + task.action)
-            self.set("report", report)
+            self.status = status + "    " + str(task.folder)
+            self.title = task.root.name + "    /    " + task.action
+            self.report = report
         except (OSError, ValueError, KeyError) as error:
-            self.set("status", "读取发布报告失败")
-            self.set("report", str(error))
+            self.status = "读取发布报告失败"
+            self.report = str(error)
 
     def on_stop(self, *args):
         if self.task:
@@ -399,32 +403,3 @@ class Center:
             self.reader.close()
             self.log.close()
             Path(self.log.name).unlink()
-
-
-def guarded(method):
-    def action(self, *args):
-        if self.plan and method.__name__ in (
-            "dispatch_pack",
-            "dispatch_deploy",
-            "dispatch_test",
-            "dispatch_profile",
-        ):
-            self.set("status", "有未应用变更    " + ", ".join(self.plan.after))
-            return
-        if method.__name__ not in ("dispatch_apply", "dispatch_undo", "dispatch_theme"):
-            self.plan = None
-            self.set("ready", False)
-        try:
-            method(self, *args)
-        except Exception as error:
-            self.set("report", str(error))
-            self.set("status", "操作未完成，请核对输入或文件版本")
-            self.set("ready", False)
-
-    return action
-
-
-for item in descriptor["methods"]:
-    callback = item["callback"]
-    setattr(Center, callback, guarded(getattr(Center, callback)))
-create = Center

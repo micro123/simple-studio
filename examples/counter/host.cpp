@@ -84,6 +84,7 @@ int main(int argc, char **argv)
     REQUIRE((*a)->run_until_idle(SteadyClock::now() + 2s));
     auto first = (*a)->get("count"), second = (*b)->get("count");
     REQUIRE(first && first->as_signed_integer() == 42 && second && second->as_signed_integer() == 0);
+    std::cout << backend << ": first=42, second=0\n";
     (*a)->cancel();
     REQUIRE(!(*a)->call("increment"));
     REQUIRE((*b)->call("increment"));
