@@ -12,6 +12,7 @@ import signal
 import tempfile
 from pathlib import Path
 
+from minimal_project import preview
 from authoring import (
     BUILD,
     INSTALLED,
@@ -55,11 +56,36 @@ def settings(kind, pages):
     }
 
 
+def assets(plan):
+    raw = plan.read("assets.json")
+    if raw:
+        return json.loads(raw)
+    app = json.loads(plan.read("app.json"))
+    if (
+        len(app["windows"]) != 1
+        or "module" in app
+        or "assembly" in app
+        or "script" not in app
+    ):
+        raise ValueError("完整工程需要 assets.json")
+    entry = app["script"]["entry"]
+    if (
+        entry not in ("model.py", "model.lua")
+        or app["windows"][0]["page"] != "Main.gui"
+    ):
+        raise ValueError("三文件工程需要 Main.gui 和 model.py 或 model.lua")
+    return {"files": [dict(path=f, source=f) for f in ("app.json", "Main.gui", entry)]}
+
+
 def load(plan):
     raw = plan.read(CONFIG)
     if not raw:
-        raise ValueError("缺少 studio.json，请先迁移项目配置")
-    data = json.loads(raw)
+        if plan.read("assets.json") or not plan.read("app.json"):
+            raise ValueError("缺少 studio.json，请先迁移项目配置")
+        entry = assets(plan)["files"][-1]["path"]
+        data = settings("python" if entry.endswith(".py") else "lua", ["Main.gui"])
+    else:
+        data = json.loads(raw)
     if data["version"] != 1:
         raise ValueError("请先迁移 studio.json")
     if (
@@ -88,12 +114,18 @@ def new(plan, kind, style):
     lang = "py" if kind == "python" else "lua"
     script = "model." + lang
     pages = ["Main.gui", "Settings.gui"]
+    compact = kind in ("lua", "python") and style == "blank"
+    if compact:
+        pages = ["Main.gui"]
     cfg = settings(kind, pages)
     app = json.loads((COUNTER / "app.json").read_text())
     app.update(applicationId="studio.example")
     app["windows"][0].update(title="Studio Application", width=480, height=340)
     files = ["app.json", "startup.xml", *pages]
-    plan.put("startup.xml", (COUNTER / "startup.xml").read_text())
+    if compact:
+        del app["assembly"]
+    else:
+        plan.put("startup.xml", (COUNTER / "startup.xml").read_text())
     if kind == "native":
         del app["script"]
         plan.put("native/main.cpp", (TEMPLATES / "native.cpp").read_text())
@@ -151,6 +183,9 @@ def new(plan, kind, style):
 }
 """,
         )
+        if compact:
+            plan.put("app.json", dump(app))
+            return
         plan.put(str(Path(page).with_suffix(".preview.json")), dump(profile))
     plan.put("tests/check.py", (TEMPLATES / "check.py").read_text())
     plan.put(".gitignore", "build-*/\n*.workspace*\n*.lsplugin\n__pycache__/\n")
@@ -220,7 +255,7 @@ def change(plan, op, args, page=None):
         new(plan, *args)
     elif op == "add-native":
         app = json.loads(plan.read("app.json"))
-        data = json.loads(plan.read("assets.json"))
+        data = assets(plan)
         files = [r["path"] for r in data["files"]]
         native(plan, app, files)
         data["files"].append(dict(path=MODULE, source=MODULE))
@@ -246,7 +281,12 @@ def change(plan, op, args, page=None):
             kind = "lua" if app["script"]["entry"].endswith(".lua") else "python"
         cfg.pop("version")
         pages = [w["page"] for w in app["windows"]]
-        for asset in json.loads(plan.read("assets.json"))["files"]:
+        manifest = assets(plan)
+        if not plan.read("assets.json"):
+            plan.put("assets.json", dump(manifest))
+            if not plan.read("Main.preview.json"):
+                plan.put("Main.preview.json", dump(preview(plan)))
+        for asset in manifest["files"]:
             name = asset["path"]
             if (
                 name.endswith(".gui")
@@ -302,7 +342,7 @@ def check(plan, cfg):
             )
         if not plan.read(script):
             errors.append(f"app.json script.entry 缺少 {script}")
-        for f in json.loads(plan.read("assets.json"))["files"]:
+        for f in assets(plan)["files"]:
             if f["path"] != MODULE and not local(root, f["source"]).is_file():
                 errors.append("assets.json 缺少 " + f["source"])
     if cfg["kind"] in ("mixed", "native"):
@@ -401,7 +441,16 @@ def launch(plan, op, frames=0, diagnostics=False, observe=""):
         if op == "preview":
             args += ["--auto-preview"]
         remember(root)
-        return run_child(args, root)
+        if plan.read("assets.json") or plan.read("Main.preview.json"):
+            return run_child(args, root)
+        profile = Plan(root)
+        profile.put("Main.preview.json", dump(preview(plan)), create=True)
+        undo = profile.apply()
+        try:
+            return run_child(args, root)
+        finally:
+            if Plan(root).read("Main.preview.json") == undo.before["Main.preview.json"]:
+                undo.apply()
     host = check(plan, cfg)
     if op == "check":
         return 0
@@ -414,10 +463,10 @@ def launch(plan, op, frames=0, diagnostics=False, observe=""):
     # Never overwrite app.json or copy the native binary into the user's sources.
     with tempfile.TemporaryDirectory(prefix="studio-run-") as directory:
         dest = Path(directory)
-        assets = json.loads(plan.read("assets.json"))
+        manifest = assets(plan)
         app = json.loads(plan.read("app.json"))
         app["windows"][0]["page"] = page
-        for row in assets["files"]:
+        for row in manifest["files"]:
             name = row["source"]
             target = local(dest, name)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -427,7 +476,7 @@ def launch(plan, op, frames=0, diagnostics=False, observe=""):
                 shutil.copyfile(
                     binary if row["path"] == MODULE else local(root, name), target
                 )
-        (dest / "assets.json").write_text(dump(assets))
+        (dest / "assets.json").write_text(dump(manifest))
         cmd = [host, dest, *HOST_OPTIONS]
         if diagnostics:
             cmd.append("--diagnostics")

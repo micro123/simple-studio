@@ -72,7 +72,18 @@ Windows 系统选择器打开、保存、两种取消、中文路径及导入 3 
 两种语言调用原生 increment 和 Python 溢出失败诊断通过。单元测试验证等待取消及迟到句柄释放。
 桌面动作等待预算为 300 秒。取消等待不证明原生工作已经停止，关闭期间的系统对话框仍需专项验证。
 
+## M14 三文件工程
+
+在项目中心选择 Python 或 Lua 空白模板，或运行 `python -B tools/studio_project.py new build-m6/demo python blank --apply`。
+生成 Main.gui、app.json 和 model.py 或 model.lua。单窗口保留宿主标准入口，默认 Release。
+check、run、design、preview 和发布共用推导的资源清单。design 与 preview 启动时生成临时预览配置，
+退出时保留用户改过的配置。静态分析覆盖模板的标量字面量和公开动作，Lua 仅支持模板声明语法。
+复杂项目可通过 migrate 写出显式配置。仪表盘、设置、原生及混合模板沿用完整配置。
+
+设 STUDIO_BUILD 为构建目录。运行 `python -B tests/minimal_project_tests.py` 验证双语言事件定位、撤销、
+含报错语句的静态分析及预览入口参数。CTest 10/10，包含两种模板的真实启动和迁移。安装版发布另验。
+
 ## 尚未验收
 
-M14～M15 三文件工程、其余应用迁移、安装与发布待验证。
+M15 其余应用迁移、安装与发布待验证。
 全新 Windows 系统与 100%/200% 物理缩放未复验。

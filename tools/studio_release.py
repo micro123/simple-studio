@@ -16,7 +16,7 @@ from pathlib import Path
 
 from authoring import BUILD, INSTALLED, Plan, dump, local
 from studio_ci import name
-from studio_project import MODULE, build, check, load
+from studio_project import MODULE, assets as project_assets, build, check, load
 
 PACK = (
     BUILD / "simple-assetpack.exe"
@@ -81,7 +81,7 @@ def package(root, profile, folder):
     host = check(plan, cfg)
     binary = build(root, cfg)
     app = json.loads(plan.read("app.json"))
-    files = json.loads(plan.read("assets.json"))["files"]
+    files = project_assets(plan)["files"]
     app["windows"][0]["page"] = cfg["page"]
     required = {"app.json", *(w["page"] for w in app["windows"])}
     if app.get("assembly"):
@@ -204,6 +204,8 @@ def package(root, profile, folder):
                         imports.update(alias.name for alias in node.names)
                     elif isinstance(node, ast.ImportFrom) and node.module:
                         imports.add(node.module)
+                # The embedded script host supplies this module.
+                imports.discard("simple")
                 env = [
                     'set "PYTHONHOME=%~dp0"',
                     'set "PYTHONPATH="',

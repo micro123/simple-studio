@@ -293,7 +293,8 @@ def edit(plan, op, args, page):
         if name in commands:
             raise ValueError("描述中已有命令 " + name)
         commands[name] = []
-        plan.put(preview, dump(profile))
+        if plan.read(preview) or plan.read("assets.json"):
+            plan.put(preview, dump(profile))
         plan.put(entry, text)
         plan.jump = (entry, jump)
         plan.put(

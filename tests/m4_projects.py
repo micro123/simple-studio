@@ -69,6 +69,10 @@ def templates(root):
             parse(pages_of(Plan(project)))
             projects.launch(Plan(project), "check")
             rejected(lambda: projects.change(Plan(project), "new", [kind, layout]))
+            if layout == "blank" and kind in ("python", "lua"):
+                assert len(list(project.iterdir())) == 3
+                assert projects.preview(Plan(project))["resources"]["script.count"] == 0
+                assert projects.launch(Plan(project), "run", frames=3) == 0
             if layout == "blank":
                 config = project / "studio.json"
                 config.write_text(json.dumps(dict(version=0, configuration="Debug")))
@@ -105,9 +109,10 @@ def templates(root):
             assert (page.read_bytes(), module.read_bytes()) == originals
             rejected(lambda: projects.change(Plan(project), "add-native", []))
             projects.change(Plan(project), "select", ["configuration", "Debug"]).apply()
-            projects.change(Plan(project), "select", ["page", "Settings.gui"]).apply()
+            selected = "Main.gui" if layout == "blank" else "Settings.gui"
+            projects.change(Plan(project), "select", ["page", selected]).apply()
             cfg = projects.load(Plan(project))
-            assert cfg["configuration"] == "Debug" and cfg["page"] == "Settings.gui"
+            assert cfg["configuration"] == "Debug" and cfg["page"] == selected
             projects.change(Plan(project), "select", ["host", "/missing/host"]).apply()
             rejected(lambda: projects.launch(Plan(project), "check"))
 
@@ -231,6 +236,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         author(root)
+        os.environ["PATH"] = str(projects.BUILD) + os.pathsep + os.environ["PATH"]
+        projects.STATE = root / "state"
         templates(root)
         books(root)
         if os.name == "nt":

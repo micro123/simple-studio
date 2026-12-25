@@ -34,7 +34,7 @@ def describe(root):
         projects.check(plan, cfg)
     except ValueError as exc:
         issues.append(str(exc))
-    for item in json.loads(plan.read("assets.json"))["files"]:
+    for item in projects.assets(plan)["files"]:
         if item["path"] != projects.MODULE and not (root / item["source"]).is_file():
             issues.append("缺少资源 " + item["source"])
     home = Path(
