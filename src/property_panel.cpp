@@ -221,7 +221,7 @@ namespace StudioProject
         {
             value = std::move(*found);
         }
-        const bool editable = value && value->writable;
+        const bool editable = value && value->writable && index.files[*active].session.path();
         const bool config   = field.kind == Kind::Resource || field.kind == Kind::Model;
         bool       use_bool = false;
         if (field.kind == Kind::Property && editable)
@@ -283,6 +283,11 @@ namespace StudioProject
         if (window.has_text_composition())
         {
             note("请先完成输入法组合");
+            return;
+        }
+        if (!index.files[*active].session.path())
+        {
+            note("请先保存提取的组件");
             return;
         }
         const auto &field = fields.rows[visible[*row]];

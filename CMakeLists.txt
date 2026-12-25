@@ -33,9 +33,11 @@ function(studio_executable name)
 endfunction()
 
 find_package(nlohmann_json 3.12 CONFIG REQUIRED)
-set_source_files_properties(src/project_properties.cpp PROPERTIES COMPILE_DEFINITIONS JSON_DIAGNOSTIC_POSITIONS=1)
 studio_executable(simple-studio src/main.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
-                  src/workspace.cpp src/design.cpp src/resources.cpp src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
+                  src/workspace.cpp src/design.cpp src/design_input.cpp src/design_component.cpp src/design_model.cpp
+                  src/resources.cpp src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
+# profile.hpp returns JSON by value. Every caller in a binary must agree on its layout.
+target_compile_definitions(simple-studio PRIVATE JSON_DIAGNOSTIC_POSITIONS=1)
 set(studio_shell
   "${CMAKE_CURRENT_SOURCE_DIR}/ui/Workbench.gui"
   "${CMAKE_CURRENT_SOURCE_DIR}/ui/Studio.png"
@@ -108,9 +110,15 @@ if(BUILD_TESTING)
   studio_executable(studio-level-preview examples/preview-project/host.cpp)
   target_link_libraries(studio-level-preview PRIVATE studio-preview-host)
   studio_executable(studio-project-tests tests/project_tests.cpp src/project_index.cpp src/project_properties.cpp)
+  target_compile_definitions(studio-project-tests PRIVATE JSON_DIAGNOSTIC_POSITIONS=1)
   target_link_libraries(studio-project-tests PRIVATE nlohmann_json::nlohmann_json)
   add_test(NAME studio_project_index
     COMMAND studio-project-tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/project"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/project")
+  studio_executable(studio-design-tests tests/design_tests.cpp src/design_model.cpp src/project_index.cpp)
+  target_link_libraries(studio-design-tests PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME studio_design_commands
+    COMMAND studio-design-tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/designer"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/project")
   studio_executable(studio-layout-tests tests/layout_tests.cpp)
   add_test(NAME studio_layout_values COMMAND studio-layout-tests)
@@ -130,7 +138,11 @@ if(BUILD_TESTING)
               "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_x11.py"
               "$<TARGET_FILE:simple-studio>"
               "${CMAKE_CURRENT_BINARY_DIR}/studio-source-target-$<CONFIG>.studio.json")
-    set_tests_properties(studio_project_x11 PROPERTIES RESOURCE_LOCK studio_x11 TIMEOUT 180)
+    add_test(NAME studio_design_x11
+      COMMAND xvfb-run -a -s "-screen 0 3000x2000x24 -noreset -dpi 96"
+              "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/designer_x11.py"
+              "$<TARGET_FILE:simple-studio>")
+    set_tests_properties(studio_project_x11 studio_design_x11 PROPERTIES RESOURCE_LOCK studio_x11 TIMEOUT 180)
   endif()
   if(STUDIO_LIBSIMPLE_SOURCE_DIR AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LIBSIMPLE_PLATFORM_X11 AND NOT CMAKE_CROSSCOMPILING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)

@@ -1,0 +1,7 @@
+component Caption(title: "Playback") {
+    TextBlock {
+        Text: title;
+        FontSize: 16;
+        Height: 24;
+    }
+}

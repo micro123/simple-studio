@@ -1,6 +1,7 @@
 #include "workbench.hpp"
 #include <libsimple/native_gui/ui_catalog.hpp>
 #include <algorithm>
+#include "profile.hpp"
 
 namespace StudioProject
 {
@@ -33,6 +34,9 @@ namespace StudioProject
         }
         else
         {
+            cancel_drag();
+            cancel_extract();
+            projection.reset();
             take(window.preview_highlight(0));
             take(window.set_design_mode(false));
             take(window.set_preview_scope(0, {}));
@@ -58,6 +62,107 @@ namespace StudioProject
         note(designing ? "设计模式    选择控件或添加子项" : "源码模式");
     }
 
+    void Workbench::catalog()
+    {
+        const auto types = TypeDB::instance().snapshot();
+        LookupSpec options;
+        for (auto &type : ui_control_names(types))
+        {
+            type      = type.substr(type.find_last_of(".:") + 1);
+            auto info = describe_ui_control(types, type);
+            if (!info || !info->creatable)
+            {
+                continue;
+            }
+            str category = favorites.contains(type)                          ? "收藏"
+                           : type.contains("Button")                         ? "按钮"
+                           : info->content_shape == UiContentShape::Sequence ? "布局"
+                           : info->content_shape == UiContentShape::Single   ? "容器"
+                           : type.contains("Box") || type.contains("Slider") ? "输入"
+                                                                             : "控件";
+            options.entries.push_back({type, type, category + "  " + type});
+        }
+        std::ranges::sort(options.entries,
+                          [this](auto &a, auto &b)
+                          {
+                              if (favorites.contains(a.stable_key) != favorites.contains(b.stable_key))
+                              {
+                                  return favorites.contains(a.stable_key);
+                              }
+                              return a.fallback_label < b.fallback_label;
+                          });
+        take(toolbox->set_options(std::move(options)));
+        if (toolbox->selection().empty())
+        {
+            take(toolbox->set_selection({
+                {"Button", str("Button")}
+            }));
+        }
+        take(favorite->set_text(favorites.contains(toolbox->selection().front().key) ? "取消收藏" : "收藏"));
+    }
+
+    void Workbench::mount_design()
+    {
+        using namespace NativeDesigner;
+        auto        frozen     = take(projection->freeze(index.files.front()));
+        const auto &components = frozen.source_snapshot()->components;
+        auto        config     = take(StudioProfile::read(root, entry));
+        const auto  component =
+            config.value("component", components.size() == 1 ? components.front().name : str("Main"));
+        PreviewSettingsInput input;
+        input.width    = config.contains("width") ? config["width"].dump() : "640";
+        input.height   = config.contains("height") ? config["height"].dump() : "360";
+        input.language = config.value("language", input.language);
+        StudioProfile::model_resources(input, config);
+        auto spec    = take(parse_preview_settings(input));
+        auto context = take(make_preview_context(spec, config.value("dark", dark)));
+        take(canvas->set_layout({.width = float(spec.width), .height = float(spec.height)}));
+        take(canvas->show(frozen, component, std::move(context.ui)));
+        take(canvas->set_visibility(Visibility::Visible));
+        design_generation = frozen.dependency_generation();
+        take(window.publish_preview_version(design_revision, design_generation));
+        auto tree = take(
+            window.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = canvas->id()}));
+        if (tree.truncated)
+        {
+            throw std::runtime_error("画布快照不完整");
+        }
+        auto       src  = index.files[*active].session.document()->snapshot();
+        const auto path = projection->path(index.files[*active]).to_string();
+        for (auto &part : frozen.source_snapshots())
+        {
+            if (part->file != path || part->digest != src->digest)
+            {
+                continue;
+            }
+            for (auto &view : tree.nodes)
+            {
+                if (view.origin.source_identity != part->identity)
+                {
+                    continue;
+                }
+                auto found = std::ranges::find(src->nodes,
+                                               view.origin.source_begin,
+                                               [](auto &n)
+                                               {
+                                                   return n.declaration.begin;
+                                               });
+                if (found != src->nodes.end() && view.origin.source_end == found->declaration.end && !found->dynamic)
+                {
+                    mounted.try_emplace(found->id, view.id);
+                    hit_nodes.emplace(view.id, found->id);
+                }
+            }
+        }
+        canvas_ready = true;
+    }
+
+    bool Workbench::current_design() const
+    {
+        return designing && active && design_file == active && !edited && projection &&
+               index.files[*active].session.document()->revision() == design_revision && !window.has_text_composition();
+    }
+
     void Workbench::sync_design()
     {
         if (!active)
@@ -65,73 +170,83 @@ namespace StudioProject
             toggle_design();
             return;
         }
+        if (edited)
+        {
+            return;
+        }
         auto &doc    = *index.files[*active].session.document();
         auto  source = doc.snapshot();
         if (design_file != active || design_revision != doc.revision())
         {
+            cancel_drag();
+            cancel_extract();
+            take(mount_message->set_visibility(Visibility::Collapsed));
             design_file     = active;
             design_revision = doc.revision();
             design_node     = 0;
+            definition.reset();
+            selected.clear();
             mounted.clear();
+            hit_nodes.clear();
             canvas_ready = false;
             take(window.preview_highlight(0));
             take(canvas->set_visibility(Visibility::Collapsed));
-            for (auto *b : {insert_node, delete_node, move_up, move_down})
+            take(component_bar->set_visibility(Visibility::Collapsed));
+            for (auto *button : {insert_node, delete_node, move_up, move_down, definition_button, extract_button})
             {
-                take(b->set_enabled(false));
+                take(button->set_enabled(false));
             }
-            populate(*structure, {});
-            if (!source || source->components.size() != 1 || !source->imports.empty() || source->nodes.empty() ||
-                std::ranges::any_of(source->nodes, &UiSourceNode::dynamic))
+            std::vector<str> names;
+            if (source)
             {
-                take(design_status->set_text(source ? "画布需要独立的单组件静态文档，项目预览请按 F7"
-                                                    : "请先修复语法错误"));
-                report = true;
-                return;
-            }
-            auto frozen = take(doc.parsed_document()).freeze_imports();
-            auto shown  = frozen ? canvas->show(*frozen, source->components.front().name)
-                                 : Status {std::unexpected(frozen.error())};
-            if (!shown)
-            {
-                take(design_status->set_text("无法挂载    " + shown.error().message));
-                report = true;
-                return;
-            }
-            take(canvas->set_visibility(Visibility::Visible));
-            take(window.publish_preview_version(doc.revision(), frozen->dependency_generation()));
-            auto tree = take(window.inspect({.root = canvas->id()}));
-            if (tree.truncated)
-            {
-                take(design_status->set_text("画布快照不完整，已停止结构编辑"));
-                report = true;
-                return;
-            }
-            std::vector<str>    names;
-            std::vector<size_t> depths(source->nodes.size() + 1);
-            for (auto &node : source->nodes)
-            {
-                if (node.parent)
+                std::vector<size_t> depth(source->nodes.size() + 1);
+                for (auto &node : source->nodes)
                 {
-                    depths[node.id] = depths[node.parent] + 1;
-                }
-                names.push_back(str(4 * depths[node.id], ' ') + "\ue612  " +
-                                (node.name.empty() ? node.type : node.name + "  ·  " + node.type));
-                auto found = std::ranges::find_if(tree.nodes,
-                                                  [&](const DiagnosticNode &n)
-                                                  {
-                                                      return n.origin.source_identity == source->identity &&
-                                                             n.origin.source_begin == node.declaration.begin;
-                                                  });
-                if (found != tree.nodes.end())
-                {
-                    mounted[node.id] = found->id;
+                    if (node.parent)
+                    {
+                        depth[node.id] = depth[node.parent] + 1;
+                    }
+                    auto label = node.name.empty() ? node.type : node.name + " · " + node.type;
+                    if (label.size() + depth[node.id] * 2 > 22 && !node.name.empty())
+                    {
+                        label = node.name;
+                    }
+                    names.push_back(str(std::min<size_t>(depth[node.id], 6) * 2, ' ') +
+                                    (node.dynamic ? "只读 " : "\ue612 ") + label);
                 }
             }
             populate(*structure, std::move(names));
-            canvas_ready = true;
+            projection  = std::make_unique<DesignSnapshot>();
+            auto staged = projection->stage(index);
+            report      = true;
+            if (!staged)
+            {
+                projection.reset();
+                take(mount_message->set_text(staged.error().message));
+                take(mount_message->set_visibility(Visibility::Visible));
+                take(design_status->set_text(staged.error().message));
+                return;
+            }
+            try
+            {
+                mount_design();
+            }
+            catch (const std::exception &e)
+            {
+                take(canvas->set_visibility(Visibility::Collapsed));
+                str  reason = e.what();
+                auto pos    = reason.find(" [file:");
+                if (pos != str::npos)
+                {
+                    reason.resize(pos);
+                }
+                take(mount_message->set_text("内置画布无法挂载当前页面\n" + reason +
+                                             "\n\n按 F7 使用项目预览宿主。仍可在左侧选择静态声明并编辑源码。"));
+                take(mount_message->set_visibility(Visibility::Visible));
+                take(design_status->set_text("挂载失败 · F7 项目宿主    " + reason));
+            }
         }
-        if (!canvas_ready)
+        if (!source || !projection || source->nodes.empty())
         {
             return;
         }
@@ -145,119 +260,152 @@ namespace StudioProject
                 current = node.id;
             }
         }
-        if (current == design_node)
+        for (auto &component : source->components)
         {
-            return;
+            if (component.name_range.begin <= at && at <= component.name_range.end)
+            {
+                for (auto &node : source->nodes)
+                {
+                    if (node.component == component.name)
+                    {
+                        current = node.id;
+                        break;
+                    }
+                }
+            }
         }
-        design_node          = current;
-        const auto &selected = source->nodes[current - 1];
-        take(structure->set_selected_key(std::to_string(current - 1)));
-        take(structure->reveal(current - 1));
-        take(window.preview_highlight(mounted.contains(current) ? mounted.at(current) : 0));
-        take(design_status->set_text("设计    " + selected.type + "  " + selected.name + "    ·    " +
-                                     std::to_string(source->nodes.size()) + " 个控件"));
-        take(delete_node->set_enabled(selected.parent != 0));
-        take(move_up->set_enabled(selected.parent && selected.id > selected.parent + 1));
-        take(move_down->set_enabled(selected.parent && std::ranges::any_of(source->nodes,
-                                                                           [&](const UiSourceNode &n)
-                                                                           {
-                                                                               return n.parent == selected.parent &&
-                                                                                      n.id > current;
-                                                                           })));
-        take(insert_node->set_enabled(
-            doc.check_insert_child(TypeDB::instance().snapshot(), design_revision, current, "Button").has_value()));
-        report = true;
+        if (current != design_node)
+        {
+            if (selected.empty() || selected.front() != current)
+            {
+                selected = {current};
+            }
+            design_node = current;
+            decorate();
+        }
+        const auto stamp = window.preview_stamp();
+        if (metrics_pending && canvas_ready && !gesture && stamp.frame && stamp.revision == design_revision &&
+            stamp.dependencies == design_generation)
+        {
+            measure_selection();
+        }
     }
 
-    void Workbench::pick_design(size_t node)
+    void Workbench::decorate()
     {
-        if (!active || design_file != active || !canvas_ready || window.has_text_composition())
+        auto &file = index.files[*active];
+        auto  src  = file.session.document()->snapshot();
+        auto &node = src->nodes.at(design_node - 1);
+        take(structure->set_selected_key(std::to_string(design_node - 1)));
+        take(structure->reveal(design_node - 1));
+        const bool writable = file.session.path() && !node.dynamic;
+        const bool movable  = writable && node.parent && selected.size() == 1;
+        take(delete_node->set_enabled(writable && node.parent));
+        take(move_up->set_enabled(movable && node.id > node.parent + 1));
+        take(move_down->set_enabled(movable && std::ranges::any_of(src->nodes,
+                                                                   [&](auto &n)
+                                                                   {
+                                                                       return n.parent == node.parent && n.id > node.id;
+                                                                   })));
+        bool insert = false;
+        if (writable && !toolbox->selection().empty())
         {
-            return;
+            auto copy = projection->candidate(file);
+            insert    = copy && (*copy)
+                                    ->check_insert_child(TypeDB::instance().snapshot(),
+                                                         (*copy)->revision(),
+                                                         node.id,
+                                                         toolbox->selection().front().key)
+                                    .has_value();
         }
-        auto &doc = *index.files[*active].session.document();
-        if (design_revision != doc.revision())
+        take(insert_node->set_enabled(insert));
+        take(extract_button->set_enabled(movable));
+        if (canvas_ready)
         {
-            return;
-        }
-        auto range = doc.snapshot()->nodes.at(node - 1).type_range;
-        take(tabs.at(*active).editor->select({take(doc.view_offset(range.begin)), take(doc.view_offset(range.end))}));
-        report = true;
-    }
-
-    void Workbench::change_structure(StructureEdit action)
-    {
-        if (!active || design_file != active || !canvas_ready || !design_node || window.has_text_composition())
-        {
-            return;
-        }
-        auto &doc = *index.files[*active].session.document();
-        if (doc.revision() != design_revision)
-        {
-            note("源码已变化，请重新选择");
-            return;
-        }
-        auto   source = doc.snapshot();
-        auto   types  = TypeDB::instance().snapshot();
-        auto  &node   = source->nodes.at(design_node - 1);
-        size_t next   = node.parent;
-        Status result;
-        if (action == StructureEdit::Insert)
-        {
-            UiSourceTemplate item {toolbox->selection().front().key};
-            if (item.type == "Button" || item.type == "TextBlock")
+            std::vector<NodeId> highlight;
+            for (auto id : selected)
             {
-                item.properties = {
-                    {"Text", "\"" + item.type + "\""}
-                };
+                for (auto [view, source] : hit_nodes)
+                {
+                    if (id == source && highlight.size() < 256)
+                    {
+                        highlight.push_back(view);
+                    }
+                }
             }
-            else if (item.type == "Row" || item.type == "Panel")
-            {
-                item.properties = {
-                    {"MinHeight", "40"}
-                };
-            }
-            auto inserted = doc.insert_template(types, design_revision, node.id, item);
-            if (!inserted)
-            {
-                note(inserted.error().message);
-                return;
-            }
-            next = *inserted;
-        }
-        else if (action == StructureEdit::Remove)
-        {
-            result = doc.erase_node(types, design_revision, node.id);
+            bool unique = highlight.size() == 1 && !std::ranges::any_of(file.symbols,
+                                                                        [&](auto &s)
+                                                                        {
+                                                                            return s.range == node.type_range &&
+                                                                                   s.target.has_value();
+                                                                        });
+            take(window.preview_selection(highlight,
+                                          movable && unique ? PreviewResizeHandles::Size : PreviewResizeHandles::None));
+            take(design_status->set_text("设计    " + node.type + "  " + node.name +
+                                         (node.dynamic ? "    动态结构只读" : "")));
+            metrics_pending = true;
         }
         else
         {
-            std::vector<size_t> siblings;
-            for (auto &entry : source->nodes)
-            {
-                if (entry.parent == node.parent)
-                {
-                    siblings.push_back(entry.id);
-                }
-            }
-            auto pos = std::ranges::find(siblings, node.id);
-            if (action == StructureEdit::Up)
-            {
-                next   = *(pos - 1);
-                result = doc.move_before(types, design_revision, node.id, next);
-            }
-            else
-            {
-                const auto &after = source->nodes[*(pos + 1) - 1];
-                // Source ids are in preorder. The moved node follows the whole sibling subtree.
-                next              = node.id + std::ranges::count_if(source->nodes,
-                                                                    [&](const auto &n)
-                                                                    {
-                                                           return n.declaration.begin >= after.declaration.begin &&
-                                                                  n.declaration.end <= after.declaration.end;
-                                                                    });
-                result            = doc.move_before(types, design_revision, after.id, node.id);
-            }
+            take(design_status->set_text("源码    " + node.type + "  " + node.name +
+                                         (node.dynamic ? "    动态结构只读" : "")));
         }
+        component_info(true);
+        report = true;
+    }
+
+    void Workbench::pick_design(size_t node, bool extend)
+    {
+        if (!current_design())
+        {
+            return;
+        }
+        auto &doc = *index.files[*active].session.document();
+        auto  src = doc.snapshot();
+        if (!src || !node || node > src->nodes.size())
+        {
+            return;
+        }
+        if (proposed)
+        {
+            cancel_extract();
+        }
+        if (!extend)
+        {
+            selected = {node};
+        }
+        else if (std::erase(selected, node) && !selected.empty())
+        {
+            node = selected.front();
+        }
+        else
+        {
+            selected.insert(selected.begin(), node);
+        }
+        auto range = src->nodes[node - 1].type_range;
+        if (range.begin == range.end)
+        {
+            range = src->nodes[node - 1].declaration;
+        }
+        take(tabs.at(*active).editor->select({take(doc.view_offset(range.begin)), take(doc.view_offset(range.end))}));
+        design_node = node;
+        decorate();
+    }
+
+    void Workbench::commit_design(const str &text, size_t node)
+    {
+        auto &file = index.files[*active];
+        if (file.session.document()->text() == text)
+        {
+            return;
+        }
+        if (!current_design() || !file.session.path())
+        {
+            note("文档版本已变化或新组件尚未保存");
+            return;
+        }
+        auto &doc    = *file.session.document();
+        auto  result = replace_source(doc, design_revision, text);
         if (!result)
         {
             note(result.error().message);
@@ -265,10 +413,180 @@ namespace StudioProject
         }
         auto *editor = tabs.at(*active).editor;
         take(editor->synchronize_document());
-        auto range = doc.snapshot()->nodes.at(next - 1).type_range;
+        auto range = doc.snapshot()->nodes.at(node - 1).type_range;
         take(editor->select({take(doc.view_offset(range.begin)), take(doc.view_offset(range.end))}));
         edited = true;
         window.invalidate_close_approval();
         window.focus(structure->id());
+    }
+
+    void Workbench::drop(const Placement &place, size_t moving)
+    {
+        if (!current_design() || (!moving && toolbox->selection().empty()))
+        {
+            return;
+        }
+        auto doc = take(projection->candidate(index.files[*active]));
+        auto id  = place_node(*doc, moving, place, moving ? str {} : toolbox->selection().front().key);
+        if (!id)
+        {
+            note(id.error().message);
+            return;
+        }
+        commit_design(doc->text(), *id);
+    }
+
+    void Workbench::change_structure(StructureEdit action)
+    {
+        if (!current_design() || !design_node)
+        {
+            return;
+        }
+        using E    = StructureEdit;
+        auto &file = index.files[*active];
+        auto  doc  = take(projection->candidate(file));
+        auto  src  = doc->snapshot();
+        auto &node = src->nodes.at(design_node - 1);
+        if (proposed && action != E::Extract)
+        {
+            cancel_extract();
+        }
+        if (action == E::Parent)
+        {
+            if (node.parent)
+            {
+                pick_design(node.parent);
+            }
+            return;
+        }
+        if (action == E::Definition)
+        {
+            pick_design(node.id);
+            follow();
+            return;
+        }
+        if (node.dynamic || !file.session.path())
+        {
+            note("动态结构或尚未发布的组件只读");
+            return;
+        }
+        if (action == E::Extract)
+        {
+            extract_node();
+            return;
+        }
+        if (action == E::ApplyInput)
+        {
+            edit_component();
+            return;
+        }
+        if (action == E::Insert)
+        {
+            drop({node.id}, 0);
+            return;
+        }
+        const auto types = TypeDB::instance().snapshot();
+        if (action == E::Remove)
+        {
+            if (!node.parent)
+            {
+                return;
+            }
+            // Keep the nearest surviving ancestor selected even when earlier siblings disappear.
+            size_t     ancestor = node.parent;
+            const auto removed  = [&](const auto &entry)
+            {
+                return std::ranges::any_of(selected,
+                                           [&](size_t id)
+                                           {
+                                               auto range = src->nodes[id - 1].declaration;
+                                               return entry.declaration.begin >= range.begin &&
+                                                      entry.declaration.end <= range.end;
+                                           });
+            };
+            while (ancestor && removed(src->nodes[ancestor - 1]))
+            {
+                ancestor = src->nodes[ancestor - 1].parent;
+            }
+            if (!ancestor)
+            {
+                note("不能删除根控件");
+                return;
+            }
+            auto parent = ancestor - std::count_if(src->nodes.begin(), src->nodes.begin() + ancestor - 1, removed);
+            auto status = doc->erase_nodes(types, doc->revision(), selected);
+            if (!status)
+            {
+                note(status.error().message);
+                return;
+            }
+            commit_design(doc->text(), parent);
+            return;
+        }
+        if (action == E::Copy || action == E::Duplicate || action == E::Paste)
+        {
+            auto ids = selected;
+            std::ranges::sort(ids);
+            if (action != E::Paste)
+            {
+                std::vector<str> fragments;
+                for (auto id : ids)
+                {
+                    auto copy = doc->copy_node(types, doc->revision(), id);
+                    if (!copy)
+                    {
+                        note(copy.error().message);
+                        return;
+                    }
+                    fragments.push_back(*copy);
+                }
+                clipboard = std::move(fragments);
+                if (action == E::Copy)
+                {
+                    note(std::format("已复制 {} 个控件", clipboard.size()));
+                    return;
+                }
+            }
+            auto parent = action == E::Paste ? node.id : node.parent;
+            if (!parent || clipboard.empty())
+            {
+                note("请先复制控件，并选择目标容器");
+                return;
+            }
+            size_t last = 0;
+            for (auto &fragment : clipboard)
+            {
+                auto pasted = doc->paste_child(types, doc->revision(), parent, fragment);
+                if (!pasted)
+                {
+                    note(pasted.error().message);
+                    return;
+                }
+                last = *pasted;
+            }
+            commit_design(doc->text(), last);
+            return;
+        }
+        if (!node.parent)
+        {
+            return;
+        }
+        size_t slot = 0, count = 0;
+        for (auto &n : src->nodes)
+        {
+            if (n.parent == node.parent)
+            {
+                if (n.id < node.id)
+                {
+                    ++slot;
+                }
+                ++count;
+            }
+        }
+        if ((action == E::Up && !slot) || (action == E::Down && slot + 1 == count))
+        {
+            return;
+        }
+        drop({node.parent, action == E::Up ? slot - 1 : slot + 1}, node.id);
     }
 } // namespace StudioProject

@@ -111,7 +111,7 @@ def editing(args, env, root):
         v.click(110, 152)
         v.expect("设计    Panel")
         v.click(268, 116)
-        v.expect("Button  Button1")
+        v.expect("Button  Button1    ·    ")
         v.click(836, 72)
         v.expect("dirty=0")
         v.close()

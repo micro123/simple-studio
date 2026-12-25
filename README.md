@@ -8,7 +8,7 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 | 从 Windows ZIP 启动、用安装 SDK 构建或检查 DLL | [安装与发布](docs/s12-install.md) |
 | 调整停靠面板、查看快捷键、预览工作台自身 | [项目工作台界面](docs/workbench.md) |
 | 第一次打开项目、预览、运行和定位 | [快速入门](docs/getting-started.md) |
-| 补全属性、修改控件结构 | [编辑与诊断](docs/s7-editing.md)、[静态设计画布](docs/s8-design.md) |
+| 补全属性、修改控件结构 | [编辑与诊断](docs/s7-editing.md)、[画布与组件设计](docs/m2-design.md) |
 | 定位资源、编译译文、切换语言 | [资源与译文](docs/s9-resources.md) |
 | 复跑失败步骤、比较截图、分析慢帧 | [测试管理](docs/s10-results.md)、[运行时分析](docs/s11-frames.md) |
 | 给已有应用配置预览、检查器和测试 | [项目接入](docs/project-integration.md) |
@@ -16,7 +16,7 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 | 了解框架、Studio 和目标进程的职责 | [架构与数据流](docs/architecture.md) |
 | 区分现有能力、验收范围和下一阶段计划 | [产品路线图](docs/simple-studio-roadmap.md) |
 
-项目工作台以本地页面入口为起点。检查器、布局与输入追踪、帧分析、批量预览和语义录制也可以独立使用。静态设计画布支持添加、删除和同级移动。动态结构和跨容器拖放尚未支持。
+项目工作台以本地页面入口为起点。检查器、布局与输入追踪、帧分析、批量预览和语义录制也可以独立使用。按 **Shift+F9** 打开设计画布，可拖放静态控件、跨容器移动、调整尺寸、编辑组件输入或提取新文件。动态结构保持只读。可从 [双实例示例](examples/designer/Main.gui) 和 [M2 操作指南](docs/m2-design.md) 开始。
 
 ## 从源码构建
 
@@ -244,5 +244,6 @@ F10 采集整个目标窗口，并按相邻成功提交关联输入交付。点�
 - [S11 运行时分析](docs/s11-frames.md)
 - [S12 安装与发布](docs/s12-install.md)
 - [S13 Linux 工作台与工程稳定性](docs/s13-linux.md)
+- [M2 画布操作、多文件组件和播放器复跑](docs/m2-design.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)

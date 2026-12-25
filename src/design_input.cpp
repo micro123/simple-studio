@@ -1,0 +1,705 @@
+#include "workbench.hpp"
+#include <libsimple/native_gui/preview_settings.hpp>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+
+namespace StudioProject
+{
+    using namespace StudioUi;
+
+    class Guides final: public Control
+    {
+    public:
+        Rect              parent {}, clip {}, outline {};
+        Point             origin {};
+        std::vector<Rect> siblings;
+        bool              active {};
+
+        void on_draw(DrawContext &context) override
+        {
+            if (!active)
+            {
+                return;
+            }
+            auto size   = arranged_size();
+            auto draw   = context.clipped({0, 0, size.x, size.y});
+            auto stroke = [&](Rect r, Color ink)
+            {
+                float x = r.x - origin.x, y = r.y - origin.y;
+                Point line[] = {
+                    {x,           y           },
+                    {x + r.width, y           },
+                    {x + r.width, y + r.height},
+                    {x,           y + r.height},
+                    {x,           y           }
+                };
+                draw.polyline(line, ink, 1);
+            };
+            auto ink = draw.style().accent;
+            stroke(parent, ink);
+            stroke(clip, draw.style().border);
+            auto edge = [&](Point a, Point b)
+            {
+                Point line[] = {
+                    {a.x - origin.x, a.y - origin.y},
+                    {b.x - origin.x, b.y - origin.y}
+                };
+                draw.polyline(line, ink, 1);
+            };
+            for (auto r : siblings)
+            {
+                if (std::abs(r.x - outline.x) < 4)
+                {
+                    edge({r.x, parent.y}, {r.x, parent.y + parent.height});
+                }
+                if (std::abs(r.y - outline.y) < 4)
+                {
+                    edge({parent.x, r.y}, {parent.x + parent.width, r.y});
+                }
+                if (r.y + r.height < outline.y && r.x < outline.x + outline.width && outline.x < r.x + r.width)
+                {
+                    edge({outline.x + 5, r.y + r.height}, {outline.x + 5, outline.y});
+                }
+                if (r.x + r.width < outline.x && r.y < outline.y + outline.height && outline.y < r.y + r.height)
+                {
+                    edge({r.x + r.width, outline.y + 5}, {outline.x, outline.y + 5});
+                }
+            }
+        }
+    };
+
+    void Workbench::setup_design(Container &grid, Button &drag)
+    {
+        take(NativeDesigner::register_preview_models());
+        canvas = add<UiHost>(*viewport, {.width = 640, .height = 360}, window);
+
+        guides = add<Guides>(grid, {.row = 2, .column = 0});
+        take(guides->set_hit_test_visible(false));
+        take(guides->set_style({.border = colors.secondary_text, .accent = colors.focus}));
+        take(toolbox->set_editable(true));
+        take(toolbox->set_item_height(29));
+        for (auto *combo : {toolbox, component_field, edit_scope})
+        {
+            take(combo->set_item_factory(
+                [](const LookupEntry &entry) -> Result<std::unique_ptr<Control>>
+                {
+                    auto label = std::make_unique<TextBlock>();
+                    take(label->set_text(entry.fallback_label));
+                    label->set_wrap(false);
+                    label->set_scroll_on_overflow(true);
+                    take(label->set_hit_test_visible(false));
+                    take(label->set_style({.font_size = 13}));
+                    return label;
+                }));
+        }
+        take(changes->set_read_only(true));
+        take(extract_name->set_text("NewPart"));
+        take(edit_scope->set_options({
+            .entries = {{"instance", str("instance"), "当前实例"}, {"default", str("default"), "共享默认"}}
+        }));
+        take(edit_scope->set_selection({
+            {"instance", str("instance")}
+        }));
+        favorites = settings.favorites;
+        catalog();
+        take(links.add(toolbox->selection_changed.connect(
+            [this](const auto &)
+            {
+                pending.push_back(
+                    [this]
+                    {
+                        if (current_design() && design_node)
+                        {
+                            catalog();
+                            decorate();
+                        }
+                    });
+            })));
+        for (auto *combo : {component_field, edit_scope})
+        {
+            take(links.add(combo->selection_changed.connect(
+                [this](const auto &)
+                {
+                    pending.push_back(
+                        [this]
+                        {
+                            if (current_design() && design_node)
+                            {
+                                component_info(false);
+                            }
+                        });
+                })));
+        }
+        take(links.add(window.design_input.connect(
+            [this](const PreviewInput &event)
+            {
+                pending.push_back(
+                    [this, event]
+                    {
+                        pointer(event);
+                    });
+            })));
+        take(links.add(drag.input.connect(
+            [this](const InputEvent &event)
+            {
+                auto e     = event;
+                e.position = e.root_position;
+                pending.push_back(
+                    [this, e]
+                    {
+                        pointer({e, window.preview_hit(e.position), window.preview_stamp()}, true);
+                    });
+            })));
+        take(links.add(structure->input.connect(
+            [this](InputEvent &event)
+            {
+                if (event.kind == InputEvent::Kind::Key && event.pressed && !event.handled)
+                {
+                    pending.push_back(
+                        [this, event]
+                        {
+                            design_key(event);
+                        });
+                }
+            })));
+    }
+
+    void Workbench::zoom(float factor)
+    {
+        cancel_drag();
+        if (!factor)
+        {
+            auto tree = window.inspect({.root = viewport->id()});
+            if (!tree || tree->nodes.empty())
+            {
+                return;
+            }
+            auto  r = tree->nodes.front().bounds;
+            Point size {r.width, r.height};
+            factor = std::min((size.x - 12) / canvas->layout().width.value_or(640),
+                              (size.y - 12) / canvas->layout().height.value_or(360));
+            take(viewport->change_view({}, std::clamp(factor, .25f, 8.f)));
+        }
+        else if (factor == 1.f)
+        {
+            take(viewport->change_view({}, 1.f));
+        }
+        else
+        {
+            take(viewport->set_zoom(std::clamp(factor, .25f, 8.f)));
+        }
+        take(zoom_label->set_text(std::format("{:.0f}%", viewport->zoom() * 100)));
+        metrics_pending = report = true;
+    }
+
+    void Workbench::design_key(const InputEvent &event)
+    {
+        using K = Platform::Key;
+        using E = StructureEdit;
+        if (!current_design() || !event.pressed)
+        {
+            return;
+        }
+        bool ctrl = Platform::has_flag(event.modifiers, Platform::ModifierFlags::Control);
+        if (event.key == K::Escape)
+        {
+            cancel_drag();
+            cancel_extract();
+        }
+        else if (ctrl && event.key == K::C)
+        {
+            change_structure(E::Copy);
+        }
+        else if (ctrl && event.key == K::V)
+        {
+            change_structure(E::Paste);
+        }
+        else if (ctrl && event.key == K::D)
+        {
+            change_structure(E::Duplicate);
+        }
+        else if (ctrl && (event.key == K::Z || event.key == K::Y))
+        {
+            auto *editor = tabs.at(*active).editor;
+            if (event.key == K::Z && index.files[*active].session.document()->can_undo())
+            {
+                take(editor->undo());
+            }
+            if (event.key == K::Y && index.files[*active].session.document()->can_redo())
+            {
+                take(editor->redo());
+            }
+        }
+        else if (event.key == K::Delete)
+        {
+            change_structure(E::Remove);
+        }
+        else if (event.key == K::Equal)
+        {
+            zoom(viewport->zoom() * 1.25f);
+        }
+        else if (event.key == K::Minus)
+        {
+            zoom(viewport->zoom() * .8f);
+        }
+        else if (event.key == K::Digit0)
+        {
+            zoom(1);
+        }
+        else if (event.key == K::Backspace)
+        {
+            change_structure(E::Parent);
+        }
+    }
+
+    void Workbench::cancel_drag()
+    {
+        if (gesture && gesture->moved)
+        {
+            metrics_pending = true;
+        }
+        gesture.reset();
+        guides->active = false;
+        guides->request_redraw();
+        (void)window.preview_outline({}, {});
+    }
+
+    void Workbench::measure_selection()
+    {
+        if (!mounted.contains(design_node) || proposed || definition)
+        {
+            metrics_pending = false;
+            return;
+        }
+        auto tree = window.inspect({.root = canvas->id()});
+        if (!tree || tree->truncated)
+        {
+            metrics_pending = false;
+            return;
+        }
+        auto item = std::ranges::find(tree->nodes, mounted.at(design_node), &DiagnosticNode::id);
+        if (item == tree->nodes.end() || !item->has_layout)
+        {
+            return;
+        }
+        metrics_pending = false;
+        auto &layout    = item->layout;
+        auto &node      = index.files[*active].session.document()->snapshot()->nodes.at(design_node - 1);
+        auto  limit     = [](std::optional<float> v)
+        {
+            return v ? std::format("{:.0f}", *v) : str("∞");
+        };
+        auto label =
+            std::format("设计    {}  {}    ·    {:.0f} × {:.0f} dp    宽 {:.0f}–{}    高 {:.0f}–{}", node.type,
+                        node.name, item->bounds.width / viewport->zoom(), item->bounds.height / viewport->zoom(),
+                        layout.min_width, limit(layout.max_width), layout.min_height, limit(layout.max_height));
+        if (selected.size() > 1)
+        {
+            label = std::format("已选 {} 项    ", selected.size()) + label;
+        }
+        take(design_status->set_text(label));
+        report = true;
+    }
+
+    static std::optional<unsigned> track(const std::vector<Rect> &tracks, Point p)
+    {
+        for (unsigned i = 0; i < tracks.size(); ++i)
+        {
+            if (tracks[i].contains(p))
+            {
+                return i;
+            }
+        }
+        return {};
+    }
+
+    void Workbench::pointer(PreviewInput input, bool palette)
+    {
+        using K = InputEvent::Kind;
+        auto &e = input.event;
+        if (!designing)
+        {
+            return;
+        }
+        if (e.kind == K::Key)
+        {
+            design_key(e);
+            return;
+        }
+        if (e.kind == K::Cancel || e.kind == K::Blur)
+        {
+            cancel_drag();
+            return;
+        }
+        if (!current_design() || !canvas_ready || proposed)
+        {
+            return;
+        }
+        auto       p    = e.position;
+        const bool ctrl = Platform::has_flag(e.modifiers, Platform::ModifierFlags::Control);
+        if (e.kind == K::Wheel)
+        {
+            if (ctrl)
+            {
+                zoom(viewport->zoom() * (e.wheel.y > 0 ? .8f : 1.25f));
+            }
+            else
+            {
+                auto offset = viewport->scroll();
+                take(viewport->change_view({offset.x + e.wheel.x, offset.y + e.wheel.y}, viewport->zoom()));
+            }
+            return;
+        }
+        if (e.kind != K::Down && e.kind != K::Up && e.kind != K::Move)
+        {
+            return;
+        }
+        if (e.kind == K::Move && !gesture)
+        {
+            return;
+        }
+        if (gesture && gesture->pan)
+        {
+            auto &g = *gesture;
+            if (e.kind == K::Move)
+            {
+                take(viewport->change_view({g.scroll.x + g.start.x - p.x, g.scroll.y + g.start.y - p.y},
+                                           viewport->zoom()));
+            }
+            if (e.kind == K::Up)
+            {
+                cancel_drag();
+                report = true;
+            }
+            return;
+        }
+        if (input.stamp != window.preview_stamp() || input.stamp.dependencies != design_generation ||
+            !input.stamp.frame)
+        {
+            cancel_drag();
+            return;
+        }
+        auto scene =
+            window.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4194304, .root = viewport->id()});
+        if (!scene || scene->truncated)
+        {
+            cancel_drag();
+            return;
+        }
+        auto find = [&](NodeId id) -> const DiagnosticNode *
+        {
+            auto it = std::ranges::find(scene->nodes, id, &DiagnosticNode::id);
+            return it == scene->nodes.end() ? nullptr : &*it;
+        };
+        auto src    = index.files[*active].session.document()->snapshot();
+        auto locate = [&](NodeId id) -> size_t
+        {
+            for (auto *view = find(id); view; view = find(view->parent))
+            {
+                if (hit_nodes.contains(view->id))
+                {
+                    return hit_nodes.at(view->id);
+                }
+            }
+            return 0;
+        };
+        if (e.kind == K::Down)
+        {
+            auto id  = palette ? 0 : locate(input.hit);
+            bool box = !palette && Platform::has_flag(e.modifiers, Platform::ModifierFlags::Alt);
+            // Route shortcuts through the tree. A focused preview consumes even workbench shortcuts.
+            if (!palette)
+            {
+                window.focus(structure->id());
+            }
+            if (id && !box && !e.button)
+            {
+                pick_design(id, ctrl);
+            }
+            gesture = Gesture {input.stamp, p, viewport->scroll(), id, input.handle, e.button == 2, box, palette};
+            return;
+        }
+        if (!gesture || gesture->palette != palette)
+        {
+            return;
+        }
+        auto g = *gesture;
+        if (g.stamp != input.stamp)
+        {
+            cancel_drag();
+            return;
+        }
+        float dx = p.x - g.start.x, dy = p.y - g.start.y;
+        if (!g.moved && std::abs(dx) + std::abs(dy) < 4)
+        {
+            if (e.kind == K::Up)
+            {
+                cancel_drag();
+            }
+            return;
+        }
+        gesture->moved     = true;
+        const bool release = e.kind == K::Up;
+        if (release)
+        {
+            cancel_drag();
+        }
+        if (g.box)
+        {
+            Rect box {std::min(p.x, g.start.x), std::min(p.y, g.start.y), std::abs(dx), std::abs(dy)};
+            if (!release)
+            {
+                (void)window.preview_outline(box, input.stamp);
+                return;
+            }
+            std::vector<size_t> hits;
+            for (auto [id, mount] : mounted)
+            {
+                auto view = find(mount);
+                if (!view || !view->has_layout || !src->nodes[id - 1].parent)
+                {
+                    continue;
+                }
+                auto r = view->bounds;
+                if (r.width > 0 && r.height > 0 && r.x >= box.x && r.y >= box.y && r.x + r.width <= box.x + box.width &&
+                    r.y + r.height <= box.y + box.height &&
+                    std::ranges::none_of(hits,
+                                         [&](auto ancestor)
+                                         {
+                                             return src->nodes[ancestor - 1].declaration.end >=
+                                                    src->nodes[id - 1].declaration.end;
+                                         }))
+                {
+                    hits.push_back(id);
+                }
+            }
+            if (!hits.empty())
+            {
+                pick_design(hits.front());
+                selected = std::move(hits);
+                decorate();
+            }
+            return;
+        }
+        if (!palette && (!g.node || selected.size() != 1 || g.node != design_node))
+        {
+            return;
+        }
+        if (g.node && (definition || std::ranges::count(hit_nodes, g.node,
+                                                        [](const auto &pair)
+                                                        {
+                                                            return pair.second;
+                                                        }) != 1))
+        {
+            if (release)
+            {
+                note("组件实例或重复挂载的声明请从定义处编辑");
+            }
+            return;
+        }
+        auto view = find(viewport->id());
+        if (!view || !view->bounds.contains(p))
+        {
+            if (release)
+            {
+                cancel_drag();
+            }
+            return;
+        }
+        auto   item   = g.node ? find(mounted.at(g.node)) : nullptr;
+        bool   resize = g.handle != PreviewHandle::None;
+        size_t parent = resize ? src->nodes[g.node - 1].parent : locate(window.preview_hit(p));
+        if (!resize && parent)
+        {
+            auto &hit  = src->nodes[parent - 1];
+            auto  info = describe_ui_control(TypeDB::instance().snapshot(), hit.type);
+            if (parent == g.node || !info || info->content_shape == UiContentShape::None ||
+                (mounted.contains(parent) && !window.preview_layout(mounted.at(parent))))
+            {
+                parent = hit.parent;
+            }
+        }
+        if (!parent || !mounted.contains(parent))
+        {
+            if (release)
+            {
+                note("目标没有可编辑的父容器");
+            }
+            return;
+        }
+        auto geometry = window.preview_layout(mounted.at(parent));
+        if (!geometry || geometry->stamp != g.stamp || (!resize && !geometry->clip.contains(p)))
+        {
+            if (release)
+            {
+                note("请放在可见的容器内容区域内");
+            }
+            return;
+        }
+        auto     &layout = *geometry;
+        auto      scale  = layout.local_scale;
+        Placement place {parent};
+        Rect      box   = layout.content;
+        auto      value = [&](str name, float v)
+        {
+            place.attributes.emplace_back(name, std::format("{:.0f}", std::max(0.f, v)));
+        };
+        if (layout.flow == Flow::Grid)
+        {
+            auto col = track(layout.columns, p), row = track(layout.rows, p);
+            if (!col || !row)
+            {
+                if (release)
+                {
+                    note("请放在有效网格内");
+                }
+                return;
+            }
+            if (resize)
+            {
+                Point start {item->bounds.x + .1f, item->bounds.y + .1f};
+                auto  x = track(layout.columns, start), y = track(layout.rows, start);
+                if (!x || !y || *col < *x || *row < *y)
+                {
+                    if (release)
+                    {
+                        note("无法确定有效的网格跨度");
+                    }
+                    return;
+                }
+                if (g.handle != PreviewHandle::Bottom)
+                {
+                    value("Grid.ColumnSpan", *col - *x + 1);
+                }
+                if (g.handle != PreviewHandle::Right)
+                {
+                    value("Grid.RowSpan", *row - *y + 1);
+                }
+                box = {layout.columns[*x].x, layout.rows[*y].y,
+                       layout.columns[*col].x + layout.columns[*col].width - layout.columns[*x].x,
+                       layout.rows[*row].y + layout.rows[*row].height - layout.rows[*y].y};
+            }
+            else
+            {
+                value("Grid.Column", *col);
+                value("Grid.Row", *row);
+                box = {layout.columns[*col].x, layout.rows[*row].y, layout.columns[*col].width,
+                       layout.rows[*row].height};
+            }
+        }
+        else if (resize)
+        {
+            box     = item->bounds;
+            auto &l = item->layout;
+            if (g.handle != PreviewHandle::Bottom)
+            {
+                float w   = std::clamp((box.width + dx) / scale.x, l.min_width, l.max_width.value_or(1e6f));
+                box.width = w * scale.x;
+                value("Width", w);
+            }
+            if (g.handle != PreviewHandle::Right)
+            {
+                float h    = std::clamp((box.height + dy) / scale.y, l.min_height, l.max_height.value_or(1e6f));
+                box.height = h * scale.y;
+                value("Height", h);
+            }
+        }
+        else if (layout.flow == Flow::Canvas)
+        {
+            auto x = std::max(0.f, (p.x - layout.content.x - (item ? g.start.x - item->bounds.x : 0)) / scale.x);
+            auto y = std::max(0.f, (p.y - layout.content.y - (item ? g.start.y - item->bounds.y : 0)) / scale.y);
+            value("Canvas.X", x);
+            value("Canvas.Y", y);
+            box = {layout.content.x + x * scale.x, layout.content.y + y * scale.y,
+                   item ? item->bounds.width : 80 * scale.x, item ? item->bounds.height : 32 * scale.y};
+        }
+        else if (layout.flow == Flow::Row || layout.flow == Flow::Column || layout.flow == Flow::Scroll)
+        {
+            bool row   = layout.flow == Flow::Row;
+            place.slot = 0;
+            for (auto &sibling : src->nodes)
+            {
+                if (sibling.parent == parent && sibling.id != g.node)
+                {
+                    if (!mounted.contains(sibling.id))
+                    {
+                        cancel_drag();
+                        note("无法定位同级控件");
+                        return;
+                    }
+                    auto *other = find(mounted.at(sibling.id));
+                    if (!other || !other->has_layout)
+                    {
+                        cancel_drag();
+                        return;
+                    }
+                    auto r = other->bounds;
+                    if (row ? p.x < r.x + r.width / 2 : p.y < r.y + r.height / 2)
+                    {
+                        if (row)
+                        {
+                            box.x = r.x;
+                        }
+                        else
+                        {
+                            box.y = r.y;
+                        }
+                        break;
+                    }
+                    ++place.slot;
+                    if (row)
+                    {
+                        box.x = r.x + r.width;
+                    }
+                    else
+                    {
+                        box.y = r.y + r.height;
+                    }
+                }
+            }
+            if (row)
+            {
+                box.width = 3;
+            }
+            else
+            {
+                box.height = 3;
+            }
+        }
+        else if (layout.flow != Flow::Content)
+        {
+            cancel_drag();
+            note("此布局不能直接按指针位置排序");
+            return;
+        }
+        if (release)
+        {
+            drop(place, g.node);
+            return;
+        }
+        guides->origin  = {view->bounds.x, view->bounds.y};
+        guides->active  = true;
+        guides->clip    = layout.clip;
+        guides->parent  = layout.content;
+        guides->outline = box;
+        guides->siblings.clear();
+        for (auto &sibling : src->nodes)
+        {
+            if (sibling.parent == parent && sibling.id != g.node && mounted.contains(sibling.id))
+            {
+                if (auto other = find(mounted.at(sibling.id)))
+                {
+                    guides->siblings.push_back(other->bounds);
+                }
+            }
+        }
+        guides->request_redraw();
+        (void)window.preview_outline(box, input.stamp);
+        auto &target = src->nodes[parent - 1];
+        take(design_status->set_text(
+            std::format("{}  {} {}    {:.0f} × {:.0f} dp    间距 {:.0f} dp", resize ? "调整" : "放入", target.type,
+                        target.name, box.width / scale.x, box.height / scale.y, find(mounted.at(parent))->layout.gap)));
+        report = true;
+    }
+} // namespace StudioProject

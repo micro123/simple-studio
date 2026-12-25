@@ -1,5 +1,6 @@
 #pragma once
 #include "project_properties.hpp"
+#include "design_model.hpp"
 #include "regression.hpp"
 #include <libsimple/core/execution/task_scope.hpp>
 #include "widgets.hpp"
@@ -34,6 +35,7 @@ namespace StudioProject
             Point         scroll;
         };
 
+        std::set<str>       favorites;
         std::map<str, View> views;
         bool                light {};
         void                load();
@@ -102,6 +104,8 @@ namespace StudioProject
             DockItem  *item {};
             Connection edited, closing;
             str        baseline;
+            Point      canvas_scroll {};
+            float      canvas_zoom {};
         };
 
         struct Preview
@@ -154,7 +158,8 @@ namespace StudioProject
         DockLayout                    *dock {};
         TextBlock                     *summary {}, *status {}, *runtime {}, *question {};
         Container                     *body {}, *bar {}, *confirm {};
-        TextBlock                     *filename {}, *position {}, *caption {};
+        Control                       *popup_anchor {};
+        TextBlock                     *position {}, *caption {};
         Button                        *explorer {}, *inspect_button {}, *symbols_button {};
         bool                           dark {}, browsing {}, outlining {};
         std::optional<size_t>          caret;
@@ -219,7 +224,14 @@ namespace StudioProject
             Insert,
             Remove,
             Up,
-            Down
+            Down,
+            Copy,
+            Paste,
+            Duplicate,
+            Parent,
+            Extract,
+            ApplyInput,
+            Definition
         };
         Container               *design_surface {}, *property_grid {};
         Control                 *reference_rule {}, *reference_heading {};
@@ -234,10 +246,56 @@ namespace StudioProject
         size_t                   design_node {};
         bool                     designing {}, canvas_ready {};
         std::map<size_t, NodeId> mounted;
-        void                     toggle_design();
-        void                     sync_design();
-        void                     pick_design(size_t node);
-        void                     change_structure(StructureEdit action);
+        std::map<NodeId, size_t> hit_nodes;
+        std::vector<size_t>      selected;
+        std::vector<str>         clipboard;
+        std::set<str>            favorites;
+        ScrollView              *viewport {};
+        TextBox                 *extract_name {}, *component_value {};
+        TextArea                *changes {};
+        Container               *component_bar {};
+        ComboBox                *component_field {}, *edit_scope {};
+        TextBlock               *mount_message {}, *zoom_label {}, *favorite {}, *extract_label {};
+        Button                  *extract_button {}, *definition_button {};
+        class Guides            *guides {};
+
+        struct Gesture
+        {
+            PreviewStamp  stamp;
+            Point         start, scroll;
+            size_t        node {};
+            PreviewHandle handle {};
+            bool          pan {}, box {}, palette {}, moved {};
+        };
+
+        std::optional<Gesture>          gesture;
+        std::unique_ptr<DesignSnapshot> projection;
+        std::optional<Extraction>       proposed, extraction;
+        std::optional<size_t>           definition;
+        u64                             design_generation {};
+        bool                            metrics_pending {};
+        void                            toggle_design();
+        void                            sync_design();
+        void                            pick_design(size_t node, bool extend = false);
+        void                            change_structure(StructureEdit action);
+        void                            setup_design(Container &grid, Button &drag);
+        void                            catalog();
+        void                            zoom(float factor);
+        void                            pointer(PreviewInput event, bool palette = false);
+        void                            cancel_drag();
+        void                            decorate();
+        void                            measure_selection();
+        void                            mount_design();
+        bool                            current_design() const;
+        void                            commit_design(const str &text, size_t node);
+        void                            drop(const Placement &place, size_t moving);
+        void                            component_info(bool reset);
+        void                            edit_component();
+        void                            extract_node();
+        void                            cancel_extract();
+        void                            sync_extraction();
+        bool                            save_extraction();
+        void                            design_key(const InputEvent &event);
 
         void publish();
         void reload();

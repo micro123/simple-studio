@@ -216,7 +216,7 @@ namespace StudioProject
             }));
         take(palette_title->set_text("资源与译文    ·    输入名称或译文定位引用"));
         take(palette->set_query(""));
-        take(suggestions->open_from(*filename));
+        take(suggestions->open_from(*popup_anchor));
         window.focus(palette->query_box().id());
         note(std::format("资源与译文    {} 项", count));
     }

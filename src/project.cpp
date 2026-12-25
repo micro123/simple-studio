@@ -52,6 +52,13 @@ namespace StudioProject
             mono = take(app.load_font(
                 {.path = font->path.to_string(), .family = "Studio Code", .face_index = font->face_index}));
         }
+        if (auto font = resolve_system_font("sans-serif", U"项目源码"))
+        {
+            take(app.load_font({.path       = font->path.to_string(),
+                                .family     = "Studio CJK",
+                                .fallback   = true,
+                                .face_index = font->face_index}));
+        }
         take(load_studio_icons(app, true));
         dark               = !light;
         auto      document = take(UiDocument::load(Path::app_binary_dir() / "ui/Workbench.gui"));
@@ -180,7 +187,7 @@ namespace StudioProject
         named(summary, "Summary");
         named(runtime, "Runtime");
         named(preview_status, "PreviewStatus");
-        named(filename, "Filename");
+        named(popup_anchor, "PopupAnchor");
         named(caption, "DocumentTitle");
         named(position, "Position");
         auto list = [&](auto *&target, const char *name)
@@ -196,21 +203,73 @@ namespace StudioProject
         property_tracks.assign(property_grid->grid_rows().begin(), property_grid->grid_rows().end());
         named(design_status, "DesignStatus");
         named(toolbox, "Toolbox");
-        Container *artboard;
-        named(artboard, "Artboard");
-        canvas = add<UiHost>(*artboard, {.height = 360}, window);
-        canvas->set_focusable(true);
-        take(toolbox->set_options({
-            .entries = {{"Button", str {"Button"}, "按钮   Button"},
-                        {"TextBlock", str {"TextBlock"}, "文本   TextBlock"},
-                        {"Panel", str {"Panel"}, "容器   Panel"},
-                        {"Row", str {"Row"}, "横排   Row"},
-                        {"TextBox", str {"TextBox"}, "输入   TextBox"}}
-        }));
-        take(toolbox->set_selection({
-            {"Button", str {"Button"}}
-        }));
+        named(viewport, "Artboard");
+        named(extract_name, "ExtractName");
+        named(changes, "Changes");
+        named(mount_message, "MountMessage");
+        named(component_value, "ComponentValue");
+        named(component_bar, "ComponentBar");
+        named(component_field, "ComponentField");
+        named(edit_scope, "EditScope");
+        Container *grid;
+        Button    *drag;
+        named(grid, "CanvasGrid");
+        named(drag, "DragTool");
+        auto design_action = [&](const char *name, auto action)
+        {
+            return command(name,
+                           [this, action]
+                           {
+                               pending.push_back(
+                                   [this, action]
+                                   {
+                                       if (designing)
+                                       {
+                                           action();
+                                       }
+                                   });
+                           });
+        };
+        named(favorite, "FavoriteLabel");
+        named(zoom_label, "ScaleLabel");
+        named(extract_label, "ExtractLabel");
+        design_action("Favorite",
+                      [this]
+                      {
+                          if (toolbox->selection().empty())
+                          {
+                              return;
+                          }
+                          auto key = toolbox->selection().front().key;
+                          if (!favorites.erase(key))
+                          {
+                              favorites.insert(key);
+                          }
+                          catalog();
+                          schedule_checkpoint();
+                      });
+        design_action("ActualSize",
+                      [this]
+                      {
+                          zoom(1);
+                      });
+        design_action("FitCanvas",
+                      [this]
+                      {
+                          zoom(0);
+                      });
+        design_action("ZoomIn",
+                      [this]
+                      {
+                          zoom(viewport->zoom() * 1.25f);
+                      });
+        design_action("ZoomOut",
+                      [this]
+                      {
+                          zoom(viewport->zoom() * .8f);
+                      });
         list(structure, "Structure");
+        setup_design(*grid, *drag);
         list(files, "Files");
         list(outline, "Outline");
         list(properties, "Properties");
@@ -405,34 +464,20 @@ namespace StudioProject
             {
                 if (auto row = structure->selected_index())
                 {
-                    pick_design(*row + 1);
+                    pending.push_back(
+                        [this, id = *row + 1]
+                        {
+                            pick_design(id);
+                        });
                 }
             })));
-        take(links.add(window.design_input.connect(
-            [this](const PreviewInput &event)
-            {
-                if (event.event.kind != InputEvent::Kind::Down || !event.hit || !event.stamp.frame)
-                {
-                    return;
-                }
-                pending.push_back(
-                    [this, hit = event.hit, stamp = event.stamp]
-                    {
-                        if (stamp != window.preview_stamp() || !canvas_ready)
-                        {
-                            return;
-                        }
-                        for (auto [id, control] : mounted)
-                        {
-                            if (control == hit)
-                            {
-                                pick_design(id);
-                                window.focus(canvas->id());
-                                break;
-                            }
-                        }
-                    });
-            })));
+        structure_command("CopyNode", StructureEdit::Copy);
+        structure_command("PasteNode", StructureEdit::Paste);
+        structure_command("ParentNode", StructureEdit::Parent);
+        structure_command("DuplicateNode", StructureEdit::Duplicate);
+        definition_button = structure_command("GoDefinition", StructureEdit::Definition);
+        extract_button    = structure_command("ExtractNode", StructureEdit::Extract);
+        structure_command("ApplyComponent", StructureEdit::ApplyInput);
         take(links.add(properties->changed.connect(
             [this](const str &)
             {
@@ -773,7 +818,9 @@ namespace StudioProject
                     }
                     if (designing)
                     {
-                        std::cout << " design=" << design_node << " " << design_status->text();
+                        std::cout << " design=" << design_node << " " << design_status->text()
+                                  << " multi=" << selected.size() << " zoom=" << viewport->zoom()
+                                  << " view=" << viewport->scroll().x << "," << viewport->scroll().y;
                     }
                     if (run_session)
                     {
@@ -964,7 +1011,7 @@ namespace StudioProject
         auto *doc = active ? index.files[*active].session.document().get() : nullptr;
         take(undo->set_enabled(doc && doc->can_undo()));
         take(redo->set_enabled(doc && doc->can_redo()));
-        take(save->set_enabled(doc && doc->dirty()));
+        take(save->set_enabled(doc && (doc->dirty() || !index.files[*active].session.path())));
         take(close->set_enabled(active.has_value()));
         take(caption->set_text(active ? (doc->dirty() ? "•  " : "") + index.files[*active].name : str {}));
         take(back->set_enabled(!history.empty()));
@@ -994,6 +1041,10 @@ namespace StudioProject
             take(editor->set_accepts_tab(true));
             take(editor->set_line_numbers(true));
             take(editor->set_document_source(file.session.document()));
+            if (!file.session.path())
+            {
+                take(editor->set_read_only(true));
+            }
             take(editor->set_style({.background = colors.canvas, .font_size = 15}));
             if (mono)
             {
@@ -1036,9 +1087,22 @@ namespace StudioProject
                 note(result.error().message);
                 return;
             }
+            if (designing && active != id)
+            {
+                if (active && tabs.contains(*active))
+                {
+                    auto &previous         = tabs.at(*active);
+                    previous.canvas_scroll = viewport->scroll();
+                    previous.canvas_zoom   = viewport->zoom();
+                }
+                if (tab.canvas_zoom)
+                {
+                    take(viewport->change_view(tab.canvas_scroll, tab.canvas_zoom));
+                    take(zoom_label->set_text(std::format("{:.0f}%", tab.canvas_zoom * 100)));
+                }
+            }
             active = id;
             caret.reset();
-            take(filename->set_text(file.name));
             take(files->set_selected_key(std::to_string(id)));
             take(files->scroll_to(id > 2 ? id - 2 : 0));
             outline_for(id);
@@ -1083,6 +1147,8 @@ namespace StudioProject
         if (edited)
         {
             edited = false;
+            sync_extraction();
+            design_file.reset();
             schedule_checkpoint();
             caret.reset();
             if (preview && !preview->stale)
@@ -1221,7 +1287,7 @@ namespace StudioProject
 
     void Workbench::suggest()
     {
-        if (!active || window.has_text_composition())
+        if (!active || !index.files[*active].session.path() || window.has_text_composition())
         {
             return;
         }
@@ -1268,7 +1334,7 @@ namespace StudioProject
             }));
         take(palette_title->set_text("源码补全    ·    输入筛选，Enter 插入"));
         take(palette->set_query(""));
-        take(suggestions->open_from(*filename));
+        take(suggestions->open_from(*popup_anchor));
         window.focus(palette->query_box().id());
         note("源码补全    " + palette->current_key());
     }
@@ -1301,6 +1367,10 @@ namespace StudioProject
     void Workbench::publish()
     {
         if (!active)
+        {
+            return;
+        }
+        if (save_extraction())
         {
             return;
         }
@@ -1417,6 +1487,10 @@ namespace StudioProject
         file.session.document()->discard_changes();
         if (discard_changes)
         {
+            sync_extraction();
+        }
+        if (discard_changes)
+        {
             if (preview)
             {
                 stop_preview("已放弃草稿，按 F7 重新预览");
@@ -1449,7 +1523,6 @@ namespace StudioProject
             {
                 toggle_panel("properties");
             }
-            take(filename->set_text("未打开文档"));
             take(position->set_text(""));
             take(files->set_selected_key({}));
             populate(*outline, {});
@@ -1578,6 +1651,7 @@ namespace StudioProject
             stop_run();
         }
         design_file.reset();
+        extraction.reset();
         index = std::move(*next);
         history.clear();
         refresh_files();

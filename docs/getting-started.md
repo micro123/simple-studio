@@ -24,7 +24,7 @@ cmake --build build --target simple-studio studio-level-preview studio-source-ta
 ./build/simple-studio.exe --project examples/editing --entry Main.gui
 ```
 
-把光标放到 `FontSize` 中，按 **Ctrl+J** 查看补全，按 **Esc** 关闭。将数字 `20` 改为 `"large"`，按 **F8** 定位类型错误，再撤销修改。按 **Shift+F9** 打开画布，点击 Continue，核对控件树、源码与属性是否同时选中 Action。详见[编辑与诊断](s7-editing.md)和[设计画布](s8-design.md)。
+把光标放到 `FontSize` 中，按 **Ctrl+J** 查看补全，按 **Esc** 关闭。将数字 `20` 改为 `"large"`，按 **F8** 定位类型错误，再撤销修改。按 **Shift+F9** 打开画布，点击 Continue，核对控件树、源码与属性是否同时选中 Action。详见[编辑与诊断](s7-editing.md)和[画布与组件设计](m2-design.md)。
 
 ## 3. 打开项目并预览草稿
 

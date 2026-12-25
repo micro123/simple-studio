@@ -1,0 +1,26 @@
+import "Caption.gui";
+
+component Main {
+    Row Settings {
+        Gap: 16;
+        Panel General {
+            Width: 292;
+            Height: 180;
+            Padding: 12;
+            Gap: 8;
+            Caption { title: "General"; }
+            Button Choose {
+                Width: 160;
+                Height: 32;
+                Text: "Select folder";
+            }
+        }
+        Panel Playback {
+            Width: 292;
+            Height: 180;
+            Padding: 12;
+            Gap: 8;
+            Caption {}
+        }
+    }
+}

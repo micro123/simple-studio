@@ -61,6 +61,7 @@ namespace StudioProject
         active    = data.at("active").get<str>();
         documents = data.at("documents").get<std::vector<str>>();
         layout    = take(parse_dock_workspace(data.at("layout").dump()));
+        favorites = data.value("favorites", std::set<str> {});
         if (data.contains("views"))
         {
             for (auto &[name, state] : data.at("views").items())
@@ -76,9 +77,9 @@ namespace StudioProject
 
     void Workbench::mark_baseline(size_t id)
     {
-        if (!settings.file.empty())
+        if (auto source = index.files[id].session.document()->snapshot(); source)
         {
-            tabs.at(id).baseline = digest(index.files[id].session.document()->text());
+            tabs.at(id).baseline = source->digest;
         }
     }
 
@@ -126,6 +127,28 @@ namespace StudioProject
                         std::move(draft)
                     };
                 }
+                if (data.contains("extraction"))
+                {
+                    const auto &item       = data.at("extraction");
+                    const auto  owner      = item.at("owner").get<str>();
+                    const auto  name       = item.at("name").get<str>();
+                    const auto  definition = item.at("definition").get<str>();
+                    auto        file       = std::ranges::find(index.files, owner, &File::name);
+                    auto        id         = size_t(file - index.files.begin());
+                    auto        parsed     = UiDocument::parse(definition);
+                    auto        path       = owner.substr(0, owner.rfind('/') + 1) + name + ".gui";
+                    if (!changes.contains(id) || index.files.size() >= 65 || !parsed ||
+                        parsed->source_snapshot()->components.size() != 1 ||
+                        parsed->source_snapshot()->components.front().name != name ||
+                        !parsed->source_snapshot()->imports.empty() || name.empty() || name.size() > 80 ||
+                        name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") !=
+                            str::npos ||
+                        std::ranges::find(index.files, path, &File::name) != index.files.end())
+                    {
+                        throw std::runtime_error("无法恢复提取的组件");
+                    }
+                    extraction = Extraction {.owner = id, .name = name, .relative = path, .definition = definition};
+                }
                 for (const auto &[id, edit] : changes)
                 {
                     auto &doc = *index.files[id].session.document();
@@ -134,6 +157,7 @@ namespace StudioProject
                     take(tab.editor->synchronize_document());
                     take(tab.item->set_header((doc.dirty() ? "•  " : "\ue614  ") + index.files[id].name));
                 }
+                sync_extraction();
                 index.rebuild();
                 refresh_files();
                 if (active)
@@ -248,6 +272,7 @@ namespace StudioProject
             {"host",      settings.host.empty() ? str {} : preview_host.path()              },
             {"candidate", run_session ? Path {run_session->profile.native()}.path() : str {}},
             {"active",    active ? index.files[*active].name : str {}                       },
+            {"favorites", favorites                                                         },
             {"views",     views                                                             },
             {"documents", opened                                                            },
             {"layout",    Json::parse(*layout)                                              }
@@ -271,6 +296,14 @@ namespace StudioProject
                 {"entry",   data["entry"]           },
                 {"drafts",  std::move(drafts)       }
             };
+            if (extraction && !index.files.back().session.path())
+            {
+                recovery["extraction"] = {
+                    {"owner",      index.files[extraction->owner].name},
+                    {"name",       extraction->name                   },
+                    {"definition", extraction->definition             }
+                };
+            }
             if (auto result = publish_json(path, recovery, recovery_pending); !result)
             {
                 note("草稿备份失败    " + result.error().message);
