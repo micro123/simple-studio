@@ -290,6 +290,19 @@ if(WIN32 AND TARGET studio-script-examples)
   install(DIRECTORY tools templates examples DESTINATION "${CMAKE_INSTALL_BINDIR}"
           PATTERN "__pycache__" EXCLUDE PATTERN "*.workspace" EXCLUDE)
   if(BUILD_TESTING)
+    add_executable(studio-script-models tests/script_models.cpp)
+    target_compile_features(studio-script-models PRIVATE cxx_std_23)
+    target_link_libraries(studio-script-models PRIVATE libsimple::script libsimple::runtime)
+    add_dependencies(studio-script-models studio-script-examples)
+    libsimple_deploy_runtime(TARGET studio-script-models SEARCH_DIRECTORIES ${STUDIO_RUNTIME_DIRS})
+    foreach(language IN ITEMS lua python)
+      add_test(NAME studio_model_${language} COMMAND studio-script-models
+        "$<TARGET_FILE_DIR:libsimple_app_host>" ${language})
+      set_tests_properties(studio_model_${language} PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/counter"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${Python3_ROOT_DIR}"
+        TIMEOUT 20)
+    endforeach()
     add_test(NAME studio_project_tools COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_projects.py")
     set_tests_properties(studio_project_tools PROPERTIES ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR};PYTHONUTF8=1")
   endif()
