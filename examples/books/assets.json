@@ -1,0 +1,24 @@
+{
+  "files": [
+    {
+      "path": "app.json",
+      "source": "app.json"
+    },
+    {
+      "path": "books.py",
+      "source": "books.py"
+    },
+    {
+      "path": "Main.gui",
+      "source": "Main.gui"
+    },
+    {
+      "path": "Edit.gui",
+      "source": "Edit.gui"
+    },
+    {
+      "path": "Confirm.gui",
+      "source": "Confirm.gui"
+    }
+  ]
+}

@@ -11,6 +11,7 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 | 补全属性、修改控件结构 | [编辑与诊断](docs/s7-editing.md)、[画布与组件设计](docs/m2-design.md) |
 | 多选编辑公共属性、移除覆盖、定位共享样式 | [S16 选区属性与样式来源](docs/s16-properties.md) |
 | 运行 Lua、Python 和 C++ 混合样例，配置绑定和共享主题 | [M3 绑定与脚本应用](docs/m3-validation.md) |
+| 新建 Python、Lua、C++ 或混合项目，生成事件方法并实时预览 | [M4 项目与源码工具](docs/m4-validation.md) |
 | 定位资源、编译译文、切换语言 | [资源与译文](docs/s9-resources.md) |
 | 复跑失败步骤、比较截图、分析慢帧 | [测试管理](docs/s10-results.md)、[运行时分析](docs/s11-frames.md) |
 | 给已有应用配置预览、检查器和测试 | [项目接入](docs/project-integration.md) |
@@ -19,6 +20,14 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 | 区分现有能力、验收范围和下一阶段计划 | [产品路线图](docs/simple-studio-roadmap.md) |
 
 项目工作台以本地页面入口为起点。检查器、布局与输入追踪、帧分析、批量预览和语义录制也可以独立使用。按 **Shift+F9** 打开设计画布，可拖放静态控件、跨容器移动、调整尺寸、编辑组件输入或提取新文件。动态结构保持只读。可从 [双实例示例](examples/designer/Main.gui) 和 [M2 操作指南](docs/m2-design.md) 开始。
+
+## 新建应用
+
+按[脚本应用构建步骤](docs/m4-validation.md#构建和启动)开启两个语言后端。已打开项目时按 **Ctrl+Shift+P** 进入「项目与源码工具」，也可以直接从仓库根目录运行下列命令。选择空目录、语言和模板，核对差异后应用。点击「设计」打开工作台，点击「运行」启动业务进程。
+
+```sh
+python3 -B tools/studio_project.py center
+```
 
 ## 从源码构建
 
@@ -62,7 +71,7 @@ ctest --test-dir build --output-on-failure
 
 ## F7 预览项目草稿
 
-打开项目后按 **F7** 或点击标题栏右侧的预览按钮。Studio 会在单独的窗口中预览当前入口，包含尚未保存的入口及依赖编辑。修改后再按 F7 重新预览。**Shift+F7** 或停止按钮关闭预览。启动失败、窗口关闭和重启均保留工作台中的草稿和撤销历史。
+打开项目后按 **F7** 或点击标题栏右侧的预览按钮。Studio 会在单独的窗口中预览当前入口，包含尚未保存的入口及依赖编辑。内置宿主在编辑暂停后自动刷新，状态栏分别报告源码和画面版本。再次按 F7 可重启预览。**Shift+F7** 或停止按钮关闭预览。启动失败、窗口关闭和重启均保留工作台中的草稿和撤销历史。
 
 普通页面使用随 Studio 构建的 `simple-studio-preview`。含自定义控件的项目可通过 `--preview-host` 指定自己编译的可信程序。以下示例需要 `BUILD_TESTING=ON`，使用 Windows PowerShell，从仓库根目录运行。
 

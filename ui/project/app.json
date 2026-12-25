@@ -1,0 +1,6 @@
+{
+  "applicationId": "studio.project.center",
+  "mode": "gui",
+  "script": {"entry":"center.py"},
+  "windows": [{"id":"main","page":"Project.gui","component":"Main","title":"Simple Studio - Projects","width":960,"height":650}]
+}

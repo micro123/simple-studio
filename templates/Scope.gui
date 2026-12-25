@@ -1,0 +1,13 @@
+component Main {
+    Panel { Background: "#122031"; Foreground: "#eaf1fa"; Flex: 1; Padding: 24; Gap: 16;
+        Row { Height: 40; Gap: 16;
+            TextBlock { Text: "Signal monitor"; FontSize: 24; FontWeight: 600; Flex: 1; }
+            Button Toggle { Text: resource("script.action"); Width: 108; Background: "#2357ae"; Foreground: "#ffffff"; on Click { script.Call("toggle") } }
+        }
+        TextBlock Stats { Text: resource("script.stats"); FontSize: 17; }
+        Row Chart { Gap: 4; Height: 125;
+            // samples
+        }
+        TextBlock { Text: "C++ source    /    Lua controller    /    32 samples"; Foreground: "#a5bad4"; }
+    }
+}

@@ -1,0 +1,522 @@
+"""Simple Studio project creation, source operations and explicit launch."""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess as sp
+import sys
+import signal
+import tempfile
+from pathlib import Path
+
+from authoring import (
+    BUILD,
+    ROOT,
+    STATE,
+    Plan,
+    atomic,
+    dump,
+    edit,
+    local,
+    pages_of,
+    parse,
+    references,
+)
+
+CONFIG = "studio.json"
+COUNTER = ROOT / "examples/counter"
+TEMPLATES = ROOT / "templates"
+MODULE = "studio.counter.math-1.0.0.lsplugin"
+HOST = BUILD / "_deps/libsimple/tools/simple-app-host/simple-app-host"
+STYLES = ("blank", "settings", "dashboard")
+KINDS = ("python", "lua", "native", "mixed")
+
+
+def settings(kind, pages):
+    return {
+        "version": 1,
+        "kind": kind,
+        "pages": pages,
+        "page": pages[0],
+        "configuration": "Release",
+        "sdk": "source",
+        "host": "",
+        "preview_host": "",
+        "target": "application",
+    }
+
+
+def load(plan):
+    raw = plan.read(CONFIG)
+    if not raw:
+        raise ValueError("缺少 studio.json，请先迁移项目配置")
+    data = json.loads(raw)
+    if data["version"] != 1:
+        raise ValueError("请先迁移 studio.json")
+    if (
+        data["kind"] not in KINDS
+        or data["configuration"] not in ("Debug", "Release")
+        or data["target"] not in ("application", "design", "preview")
+        or not isinstance(data["pages"], list)
+        or data["page"] not in data["pages"]
+    ):
+        raise ValueError("studio.json 中的入口、项目类型或构建配置无效")
+    for page in data["pages"]:
+        if not plan.read(page):
+            raise ValueError("缺少页面 " + page)
+    return data
+
+
+def new(plan, kind, style):
+    if kind not in KINDS or style not in STYLES:
+        raise ValueError("无效的语言或模板")
+    if plan.root.exists() and any(plan.root.iterdir()):
+        raise ValueError("请选择空目录")
+    lang = "py" if kind == "python" else "lua"
+    script = "model." + lang
+    pages = ["Main.gui", "Settings.gui"]
+    cfg = settings(kind, pages)
+    app = json.loads((COUNTER / "app.json").read_text())
+    app.update(applicationId="studio.example")
+    app["windows"][0].update(title="Studio Application", width=480, height=340)
+    files = ["app.json", "startup.xml", *pages]
+    plan.put("startup.xml", (COUNTER / "startup.xml").read_text())
+    if kind == "native":
+        del app["script"]
+        plan.put("native/main.cpp", (TEMPLATES / "native.cpp").read_text())
+        plan.put("native/CMakeLists.txt", (TEMPLATES / "project.cmake").read_text())
+    else:
+        app["script"]["entry"] = script
+        files.append(script)
+        plan.put(script, (COUNTER / ("counter." + lang)).read_text())
+    for page, layout in zip(pages, [style, "settings"]):
+        title = {
+            "settings": "Settings",
+            "blank": "New application",
+            "dashboard": "Dashboard",
+        }[layout]
+        content = {
+            "settings": 'TextBlock { Text: "Profile name"; }\n        TextBox User { Text: "Guest"; Height: 40; }',
+            "blank": "",
+            "dashboard": 'Row { Gap: 12; Height: 40; TextBlock { Text: "Sessions     24"; Flex: 1; } TextBlock { Text: "Tasks     12"; Flex: 1; } }',
+        }[layout]
+        action = 'Button Action { Text: "Continue"; Height: 38; }'
+        profile = {"width": 480, "height": 340}
+        if kind != "native":
+            profile = json.loads((COUNTER / "Main.preview.json").read_text())
+            profile.update(width=480, height=340)
+            action = """Row { Gap: 16; Height: 44;
+            Button Action { Text: "Increment"; Width: 140; on Click { script.Call("increment") } }
+            TextBlock Count { Text: resource("script.count"); FontSize: 26; }
+        }
+        TextBlock { Text: resource("script.phase"); }
+        Button Another { Text: "New command"; Height: 36; }"""
+        plan.put(
+            page,
+            '''component Main {
+    Panel Root {
+        Padding: 24; Gap: 12; Flex: 1;
+        TextBlock Heading { Text: "'''
+            + title
+            + """"; FontSize: 24; }
+        """
+            + content
+            + """
+        """
+            + action
+            + """
+    }
+}
+""",
+        )
+        plan.put(str(Path(page).with_suffix(".preview.json")), dump(profile))
+    plan.put("tests/check.py", (TEMPLATES / "check.py").read_text())
+    plan.put(".gitignore", "build-*/\n*.workspace*\n*.lsplugin\n__pycache__/\n")
+    if kind == "mixed":
+        plan.put(script, (COUNTER / "mixed.lua").read_text())
+        if style == "dashboard":
+            plan.put(script, (TEMPLATES / "scope.lua").read_text())
+            app["windows"][0].update(width=600, height=320, title="Studio Scope")
+            bars = "\n".join(
+                f'            Panel {{ Flex: 1; Height: 125; Border {{ Flex: 1; }} Border {{ Height: resource("script.wave[{i-1}]"); Background: "#69adff"; CornerRadius: 2; }} }}'
+                for i in range(1, 33)
+            )
+            plan.put(
+                "Main.gui",
+                (TEMPLATES / "Scope.gui").read_text().replace("// samples", bars),
+            )
+            plan.put(
+                "Main.preview.json",
+                dump(
+                    dict(
+                        width=600,
+                        height=320,
+                        sample={},
+                        resources={
+                            "script.stats": "Sample    32 points",
+                            "script.action": "Start",
+                            **{f"script.wave[{i-1}]": 8 + i * 3 for i in range(1, 33)},
+                        },
+                        bindings=dict(
+                            fields={"script.stats": {"type": "string"}},
+                            commands={"toggle": []},
+                        ),
+                    )
+                ),
+            )
+            plan.put(
+                "Settings.gui",
+                plan.after["Main.gui"].replace("Signal monitor", "Sample settings"),
+            )
+            plan.put("Settings.preview.json", plan.after["Main.preview.json"])
+        native(plan, app, files)
+    plan.put("app.json", dump(app))
+    plan.put("assets.json", dump({"files": [dict(path=f, source=f) for f in files]}))
+    plan.put(CONFIG, dump(cfg))
+
+
+def native(plan, app, files):
+    if (
+        "module" in app
+        or MODULE in files
+        or "counter.math" in app["script"].get("services", [])
+        or plan.read(MODULE) is not None
+    ):
+        raise ValueError("已有同名模块、资源或服务")
+    plan.put("native/CMakeLists.txt", (TEMPLATES / "project.cmake").read_text(), True)
+    plan.put("native/service.cpp", (COUNTER / "increment.cpp").read_text(), True)
+    app["module"] = {"file": MODULE}
+    app["script"].setdefault("services", []).append("counter.math")
+    files.append(MODULE)
+
+
+def change(plan, op, args, page=None):
+    if op == "new":
+        new(plan, *args)
+    elif op == "add-native":
+        app = json.loads(plan.read("app.json"))
+        data = json.loads(plan.read("assets.json"))
+        files = [r["path"] for r in data["files"]]
+        native(plan, app, files)
+        data["files"].append(dict(path=MODULE, source=MODULE))
+        plan.put("app.json", dump(app))
+        plan.put("assets.json", dump(data))
+        cfg = (
+            load(plan)
+            if plan.read(CONFIG)
+            else settings("mixed", [w["page"] for w in app["windows"]])
+        )
+        cfg["kind"] = "mixed"
+        plan.put(CONFIG, dump(cfg))
+    elif op == "migrate":
+        app = json.loads(plan.read("app.json"))
+        cfg = json.loads(plan.read(CONFIG) or '{"version":0}')
+        if cfg["version"] != 0:
+            raise ValueError("只接受版本 0 或未创建 studio.json 的工程")
+        if "script" not in app:
+            kind = "native"
+        elif "module" in app:
+            kind = "mixed"
+        else:
+            kind = "lua" if app["script"]["entry"].endswith(".lua") else "python"
+        cfg.pop("version")
+        pages = [w["page"] for w in app["windows"]]
+        for asset in json.loads(plan.read("assets.json"))["files"]:
+            name = asset["path"]
+            if (
+                name.endswith(".gui")
+                and name not in pages
+                and plan.read(str(Path(name).with_suffix(".preview.json")))
+            ):
+                pages.append(name)
+        plan.put(CONFIG, dump(settings(kind, pages) | cfg))
+    elif op == "select":
+        cfg = load(plan)
+        key, value = args
+        if key not in (
+            "page",
+            "configuration",
+            "sdk",
+            "host",
+            "preview_host",
+            "target",
+        ):
+            raise ValueError(key)
+        if key == "page" and value not in cfg["pages"]:
+            raise ValueError(value)
+        if key == "configuration" and value not in ("Debug", "Release"):
+            raise ValueError(value)
+        if key == "target" and value not in ("application", "preview", "design"):
+            raise ValueError(value)
+        cfg[key] = value
+        plan.put(CONFIG, dump(cfg))
+    else:
+        edit(plan, op, args, page or "Main.gui")
+    return plan
+
+
+def remember(root):
+    file = STATE / "recent.json"
+    recent = json.loads(file.read_text()) if file.exists() else []
+    atomic(file, dump([str(root)] + [r for r in recent if r != str(root)][:11]))
+
+
+def check(plan, cfg):
+    root = plan.root
+    errors = []
+    host = Path(cfg["host"] or HOST)
+    if cfg["kind"] != "native":
+        if not host.is_file() or not os.access(host, os.X_OK):
+            errors.append(f"studio.json host 不可执行 {host}")
+        app = json.loads(plan.read("app.json"))
+        script = app["script"]["entry"]
+        backend = "python" if script.endswith(".py") else "lua"
+        if not list(host.parent.glob(f"libsimple.script.{backend}-*.lsplugin")):
+            errors.append(
+                f"{host.parent} 缺少 {backend} 后端，请启用 LIBSIMPLE_BUILD_SCRIPT_{backend.upper()}"
+            )
+        if not plan.read(script):
+            errors.append(f"app.json script.entry 缺少 {script}")
+        for f in json.loads(plan.read("assets.json"))["files"]:
+            if f["path"] != MODULE and not local(root, f["source"]).is_file():
+                errors.append("assets.json 缺少 " + f["source"])
+    if cfg["kind"] in ("mixed", "native"):
+        if not (root / "native/CMakeLists.txt").is_file():
+            errors.append("缺少 native/CMakeLists.txt")
+        for tool in ("cmake", "ninja"):
+            if not shutil.which(tool):
+                errors.append("缺少 " + tool)
+        sdk = (
+            BUILD / "StudioSource.cmake"
+            if cfg["sdk"] == "source"
+            else Path(cfg["sdk"]) / "libsimpleConfig.cmake"
+        )
+        if not sdk.is_file():
+            errors.append("studio.json sdk 路径无效 " + str(sdk))
+    if cfg["preview_host"] and not Path(cfg["preview_host"]).is_file():
+        errors.append("preview_host 不存在")
+    if errors:
+        raise ValueError("\n".join(errors))
+    return host
+
+
+def build(root, cfg):
+    out = root / ("build-" + cfg["configuration"])
+    if cfg["kind"] not in ("native", "mixed"):
+        return None
+    sdk = cfg["sdk"]
+    sp.run(
+        [
+            "cmake",
+            "-S",
+            root / "native",
+            "-B",
+            out,
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=" + cfg["configuration"],
+            "-DSTUDIO_SOURCE_TARGETS="
+            + (str(BUILD / "StudioSource.cmake") if sdk == "source" else ""),
+            "-Dlibsimple_DIR=" + sdk if sdk != "source" else "-Ulibsimple_DIR",
+        ],
+        check=True,
+    )
+    sp.run(["cmake", "--build", out, "--target", "application"], check=True)
+    return out / ("application" if cfg["kind"] == "native" else MODULE)
+
+
+def run_child(cmd, root):
+    with sp.Popen(cmd, cwd=root) as child:
+
+        def stop(*unused):
+            child.terminate()
+
+        previous = signal.signal(signal.SIGTERM, stop)
+        try:
+            return child.wait()
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+
+def launch(plan, op, frames=0):
+    root = plan.root
+    cfg = load(plan)
+    page = cfg["page"]
+    if op == "run":
+        op = cfg["target"]
+    if op in ("design", "preview"):
+        suffix = (
+            hashlib.sha256(cfg["preview_host"].encode()).hexdigest()[:12]
+            if cfg["preview_host"]
+            else ""
+        )
+        workspace = root / (page + ".workspace" + suffix)
+        args = [
+            BUILD / "simple-studio",
+            "--project",
+            root,
+            "--entry",
+            page,
+            "--workspace",
+            workspace,
+        ]
+        if cfg["preview_host"]:
+            args += ["--preview-host", cfg["preview_host"]]
+        if workspace.exists():
+            args = [BUILD / "simple-studio", "--workspace", workspace]
+        if op == "preview":
+            args += ["--auto-preview"]
+        remember(root)
+        return run_child(args, root)
+    host = check(plan, cfg)
+    if op == "check":
+        return 0
+    binary = build(root, cfg)
+    if op == "build":
+        return 0
+    remember(root)
+    if cfg["kind"] == "native":
+        return run_child([binary, root / page], root)
+    # Never overwrite app.json or copy the native binary into the user's sources.
+    with tempfile.TemporaryDirectory(prefix="studio-run-") as directory:
+        dest = Path(directory)
+        assets = json.loads(plan.read("assets.json"))
+        app = json.loads(plan.read("app.json"))
+        app["windows"][0]["page"] = page
+        for row in assets["files"]:
+            name = row["source"]
+            target = local(dest, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if row["path"] == "app.json":
+                target.write_text(dump(app))
+            else:
+                shutil.copyfile(
+                    binary if row["path"] == MODULE else local(root, name), target
+                )
+        (dest / "assets.json").write_text(dump(assets))
+        cmd = [host, dest, "--backend", "x11", "--renderer", "software"]
+        if frames:
+            cmd += ["--frames", str(frames)]
+        return run_child(cmd, root)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--button", default="")
+    parser.add_argument(
+        "operation",
+        choices=[
+            "center",
+            "new",
+            "wizard",
+            "recent",
+            "select",
+            "check",
+            "build",
+            "run",
+            "design",
+            "preview",
+            "add-native",
+            "migrate",
+            "event",
+            "rename",
+            "references",
+            "search",
+            "replace",
+            "format",
+            "fix",
+            "undo",
+        ],
+    )
+    parser.add_argument("root", nargs="?", default=".")
+    parser.add_argument("args", nargs="*")
+    parser.add_argument("--page", default="")
+    parser.add_argument("--frames", type=int, default=0)
+    parser.add_argument("--apply", action="store_true")
+    a = parser.parse_args()
+    plan = Plan(a.root)
+    op = a.operation
+    if op == "center":
+        env = dict(
+            os.environ,
+            STUDIO_PYTHON=sys.executable,
+            STUDIO_ROOT=str(plan.root),
+            STUDIO_PAGE=a.page,
+            STUDIO_BUTTON=a.button,
+            STUDIO_TOOLS=str(ROOT / "tools"),
+        )
+        return sp.call(
+            [HOST, ROOT / "ui/project", "--backend", "x11", "--renderer", "software"],
+            env=env,
+        )
+    if op == "recent":
+        print(
+            (STATE / "recent.json").read_text()
+            if (STATE / "recent.json").exists()
+            else "[]"
+        )
+        return
+    if op in ("run", "design", "preview", "check", "build"):
+        return launch(plan, op, a.frames)
+    if op in ("search", "references"):
+        pages = pages_of(plan)
+        if op == "search":
+            for path, text in pages.items():
+                for line, s in enumerate(text.splitlines(), 1):
+                    if a.args[0] in s:
+                        print(f"{path}:{line}  {s.strip()}")
+        else:
+            for path, start, end in references(parse(pages), a.args[0]):
+                print(path, pages[path].encode()[:start].count(b"\n") + 1, start, end)
+        return
+    history = STATE / "undo.json"
+    if op == "undo":
+        data = json.loads(history.read_text())
+        if data["root"] != str(plan.root):
+            raise ValueError("撤销记录不属于当前项目")
+        plan.before, plan.after = data["before"], data["after"]
+    elif op == "wizard":
+        kind = input("1/3  python / lua / mixed / native [python]  ") or "python"
+        style = input("2/3  blank / settings / dashboard [blank]  ") or "blank"
+        if kind not in KINDS or style not in STYLES:
+            raise ValueError("模板无效")
+        new(plan, kind, style)
+    else:
+        if op == "new" and (
+            len(a.args) != 2 or a.args[0] not in KINDS or a.args[1] not in STYLES
+        ):
+            raise ValueError("new DIR python|lua|native|mixed blank|settings|dashboard")
+        change(plan, op, a.args, a.page)
+    print("".join(plan.diff()))
+    if not plan.after:
+        return
+    if op == "wizard":
+        a.apply = input("3/3  写入以上文件？[y/N] ") == "y"
+    if a.apply:
+        undo = plan.apply()
+        atomic(
+            history,
+            dump({"root": str(plan.root), "before": undo.before, "after": undo.after}),
+        )
+        remember(plan.root)
+        if plan.jump:
+            print(*plan.jump)
+    else:
+        print("预览，未写入。使用 --apply 执行。")
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        sp.CalledProcessError,
+        SyntaxError,
+        IndexError,
+    ) as error:
+        sys.exit(str(error))

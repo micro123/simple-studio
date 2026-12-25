@@ -1,0 +1,164 @@
+"""Validate project transactions and persistence with disposable inputs."""
+
+import importlib.util
+import os
+from pathlib import Path
+import shutil
+import json
+import sys
+import tempfile
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from authoring import Plan, ROOT, parse, pages_of, references
+import studio_project as projects
+
+
+def rejected(action):
+    try:
+        action()
+    except ValueError:
+        return
+    raise AssertionError("expected a conflict")
+
+
+def author(root):
+    page = shutil.copytree(ROOT / "examples/project", root / "rename")
+    main = page / "Main.gui"
+    main.write_text(
+        main.read_text().replace("Project overview", "Heading") + "// Heading\n"
+    )
+    original = main.read_bytes()
+    refs = references(parse(pages_of(Plan(page))), "Heading")
+    assert len(refs) == 3
+    rejected(lambda: projects.change(Plan(page), "rename", ["Heading", "Main"]))
+    rejected(lambda: projects.change(Plan(page), "rename", ["Heading", "Button"]))
+    plan = projects.change(Plan(page), "rename", ["Heading", "Caption"])
+    part = page / "Parts.gui"
+    previous = part.read_bytes()
+    part.write_bytes(previous + b"// external edit\n")
+    rejected(plan.apply)
+    assert main.read_bytes() == original
+    part.write_bytes(previous)
+    undo = plan.apply()
+    assert (
+        main.read_text().count("Caption {") == 2
+        and '"Heading"' in main.read_text()
+        and "// Heading" in main.read_text()
+    )
+    undo.apply()
+    assert main.read_bytes() == original and part.read_bytes() == previous
+    main.write_text(
+        'component Main {\nTextBlock { FontSize: "oops"; Text: "ok"; }\n}\n'
+    )
+    projects.change(Plan(page), "fix", []).apply()
+    projects.change(Plan(page), "format", []).apply()
+    assert "FontSize" not in main.read_text() and "\n    TextBlock" in main.read_text()
+    projects.change(Plan(page), "replace", ["ok", "done"]).apply()
+    assert '"done"' in main.read_text()
+
+
+def templates(root):
+    for kind in projects.KINDS:
+        for layout in projects.STYLES:
+            project = root / f"{kind} {layout}"
+            projects.change(Plan(project), "new", [kind, layout]).apply()
+            parse(pages_of(Plan(project)))
+            projects.launch(Plan(project), "check")
+            rejected(lambda: projects.change(Plan(project), "new", [kind, layout]))
+            if layout == "blank":
+                config = project / "studio.json"
+                config.write_text(json.dumps(dict(version=0, configuration="Debug")))
+                projects.change(Plan(project), "migrate", []).apply()
+                assert projects.load(Plan(project))["configuration"] == "Debug"
+                rejected(lambda: projects.change(Plan(project), "migrate", []))
+            if kind not in ("lua", "python"):
+                continue
+            page = project / "Main.gui"
+            module = next(project.glob("model.*"))
+            originals = (page.read_bytes(), module.read_bytes())
+            plan = projects.change(Plan(project), "event", ["Another", "refresh"])
+            module.write_bytes(originals[1] + b"\n")
+            rejected(plan.apply)
+            assert page.read_bytes() == originals[0]
+            module.write_bytes(originals[1])
+            undo = plan.apply()
+            assert (
+                'script.Call("refresh")' in page.read_text()
+                and "refresh" in module.read_text()
+            )
+            rejected(
+                lambda: projects.change(Plan(project), "event", ["Another", "refresh"])
+            )
+            undo.apply()
+            assert (page.read_bytes(), module.read_bytes()) == originals
+            projects.change(Plan(project), "add-native", []).apply()
+            assert (page.read_bytes(), module.read_bytes()) == originals
+            rejected(lambda: projects.change(Plan(project), "add-native", []))
+            projects.change(Plan(project), "select", ["configuration", "Debug"]).apply()
+            projects.change(Plan(project), "select", ["page", "Settings.gui"]).apply()
+            cfg = projects.load(Plan(project))
+            assert cfg["configuration"] == "Debug" and cfg["page"] == "Settings.gui"
+            projects.change(Plan(project), "select", ["host", "/missing/host"]).apply()
+            rejected(lambda: projects.launch(Plan(project), "check"))
+
+
+def books(root):
+    os.environ["XDG_DATA_HOME"] = str(root)
+    spec = importlib.util.spec_from_file_location(
+        "books", ROOT / "examples/books/books.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    changes = []
+    values = {}
+
+    def changed(k, v):
+        changes.append(k)
+        values[k] = v
+
+    host = SimpleNamespace(properties=SimpleNamespace(set=changed))
+    model = module.Books(host, None)
+    model.on_start()
+    model.add()
+    model.dismiss()
+    assert len(values["rows"]) == 2
+    model.edit("2")
+    model.save("Food, bad")
+    assert model.mode == "edit" and changes.count("rows") == 1
+    model.save("Food, -125")
+    assert changes.count("rows") == changes.count("bars") == 2
+    model.remove("2")
+    model.dismiss()
+    assert len(values["rows"]) == 2
+    model.add()
+    model.save("Bonus, 500")
+    model.theme()
+    export = root / "out.csv"
+    model.export_csv()
+    model.file_selected(str(export))
+    assert "Bonus,500" in export.read_text()
+    model.remove("3")
+    model.confirm()
+    model.load_csv()
+    model.file_selected(str(export))
+    assert len(values["rows"]) == 5
+    export.write_text("category,amount\nA,1\nB,broken\n")
+    model.load_csv()
+    model.file_selected(str(export))
+    model.on_stop()
+    model = module.Books(host, None)
+    model.on_start()
+    assert (
+        model.dark
+        and len(values["rows"]) == 5
+        and any("Food" in r["title"] for r in values["rows"])
+    )
+    model.on_stop()
+
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    author(root)
+    templates(root)
+    books(root)

@@ -7,6 +7,7 @@
 #include <libsimple/platform/system_font.hpp>
 #include <libsimple/runtime/app/command_line.hpp>
 #include <iostream>
+#include <fstream>
 
 using namespace StudioUi;
 using namespace Simple::NativeDesigner;
@@ -147,31 +148,115 @@ try
             std::ranges::set_difference(registered, builtin, std::back_inserter(extra));
         }
 
-        auto mounted = frozen.instantiate(window, component, std::move(context.ui));
-        if (!mounted)
+        auto         holder  = std::make_unique<UiHost>(window);
+        auto        *live    = holder.get();
+        UiComponent *current = nullptr;
+        if (wrap)
         {
-            const auto &error    = mounted.error();
-            auto        location = ui_error_location(error);
-            throw std::runtime_error(
-                location ? std::format("{}:{}:{}    {}",
-                                       Path {location->file}.get_relative_path(Path {snapshot.native()}),
-                                       location->line,
-                                       location->column,
-                                       error.message)
-                         : error.message);
+            auto mounted = take(frozen.instantiate(window, component, std::move(context.ui)));
+            current      = mounted.get();
+            window.set_root(wrap(std::move(mounted)));
         }
-        auto root_control = std::move(*mounted);
-        auto fail         = [&](const Error &error)
+        else
+        {
+            window.set_root(std::move(holder));
+            take(live->show(frozen, component, context.ui));
+            current = live->component();
+        }
+        auto fail = [&](const Error &error)
         {
             failure = error.message;
             app->request_close();
         };
-        auto page_error = take(root_control->errors().connect(fail));
+        auto page_error = take(current->errors().connect(fail));
         auto draw_error = take(window.rendering_failed.connect(fail));
         bool announced  = false;
-        auto presented  = take(window.presented.connect(
+        str  refreshed;
+        bool check    = false;
+        auto timer    = take(app->runtime().scheduler()->schedule_every(std::chrono::milliseconds(100),
+                                                                        PeriodicPolicy::FixedRateSkip,
+                                                                        app->runtime().main_executor(),
+                                                                        [&]
+                                                                        {
+                                                                         if (!wrap && fs::exists(snapshot / "update"))
+                                                                         {
+                                                                             check = true;
+                                                                             window.request_redraw();
+                                                                         }
+                                                                        }));
+        auto updating = take(app->updating.connect(
+            [&]
+            {
+                if (!std::exchange(check, false))
+                {
+                    return;
+                }
+                try
+                {
+                    u64           generation {};
+                    bool          resources {};
+                    std::ifstream marker(snapshot / "update");
+                    if (!(marker >> generation >> resources))
+                    {
+                        throw std::runtime_error("预览版本无效");
+                    }
+                    fs::remove(snapshot / "update");
+                    auto next      = snapshot / "next";
+                    auto doc       = take(UiDocument::load(Path {(next / entry).native()}));
+                    auto candidate = take(doc.freeze_imports(
+                        [&](const Path &path)
+                        {
+                            return StudioSource::resolve(next, path).has_value();
+                        }));
+                    bool retained  = false;
+                    if (resources)
+                    {
+                        auto changed     = take(StudioProfile::read(root, entry));
+                        auto copy        = input;
+                        copy.resources   = take(StudioProfile::resources(root, changed, input.language, dark)).dump();
+                        auto replacement = take(make_preview_context(take(parse_preview_settings(copy)), dark));
+                        auto ui          = context.ui;
+                        ui.resources     = replacement.ui.resources;
+                        take(live->show(candidate, component, ui));
+                        context.ui = std::move(ui);
+                    }
+                    else
+                    {
+                        auto result = live->refresh(candidate, component);
+                        if (!result)
+                        {
+                            auto at = ui_error_location(result.error());
+                            throw std::runtime_error((at ? std::format("{}:{}:{} ",
+                                                                       fs::path(at->file).filename().string(),
+                                                                       at->line,
+                                                                       at->column)
+                                                         : str {}) +
+                                                     result.error().message);
+                        }
+                        retained = *result;
+                    }
+                    if (!retained)
+                    {
+                        page_error = take(live->component()->errors().connect(fail));
+                    }
+                    refreshed = retained ? "已保留控件" : "已重新挂载";
+                    window.request_redraw();
+                }
+                catch (const std::exception &error)
+                {
+                    str text = error.what();
+                    std::ranges::replace(text, '\n', ' ');
+                    std::cout << "REJECT " << text.substr(0, 2048) << std::endl;
+                }
+            }));
+
+        auto presented = take(window.presented.connect(
             [&](const FrameStatistics &)
             {
+                if (!refreshed.empty())
+                {
+                    std::cout << "SHOWN " << std::exchange(refreshed, {}) << std::endl;
+                }
                 if (announced || !failure.empty())
                 {
                     return;
@@ -185,8 +270,9 @@ try
                           << settings.language << "  " << font.path.filename() << (alternate ? "  B" : "  A")
                           << (dark ? "  深色" : "  浅色") << std::endl;
             }));
-        window.set_root(wrap ? wrap(std::move(root_control)) : std::move(root_control));
+
         take(app->run());
+        timer.cancel();
     }
     take(app->shutdown());
     if (!failure.empty())

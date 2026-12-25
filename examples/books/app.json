@@ -1,0 +1,37 @@
+{
+  "applicationId": "studio.books",
+  "mode": "gui",
+  "script": {
+    "entry": "books.py",
+    "items": "rows",
+    "desktop": true
+  },
+  "windows": [
+    {
+      "id": "main",
+      "page": "Main.gui",
+      "title": "Books Main",
+      "component": "Main",
+      "width": 560,
+      "height": 510
+    },
+    {
+      "id": "edit",
+      "page": "Edit.gui",
+      "title": "Books Edit",
+      "component": "Main",
+      "width": 430,
+      "height": 275,
+      "owner": "main"
+    },
+    {
+      "id": "confirm",
+      "page": "Confirm.gui",
+      "title": "Books Confirm",
+      "component": "Main",
+      "width": 410,
+      "height": 185,
+      "owner": "main"
+    }
+  ]
+}

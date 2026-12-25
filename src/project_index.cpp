@@ -142,7 +142,9 @@ namespace StudioProject
                     {
                         if (property.writable)
                         {
-                            add(property.name, node.type + " 属性");
+                            add(property.name,
+                                node.type + " 属性    " +
+                                    (property.value_type ? str(property.value_type->name()) : property.declaring_type));
                         }
                     }
                 }

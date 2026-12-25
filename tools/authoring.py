@@ -1,0 +1,314 @@
+"""Versioned edits for Studio projects. No business module imports."""
+
+import ast
+import difflib
+import json
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = Path(os.environ.get("STUDIO_BUILD", ROOT / "build")).resolve()
+STATE = (
+    Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+    / "simple-studio"
+)
+
+
+def dump(value):
+    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+
+
+def local(root, name):
+    file = root / name
+    if (
+        not name
+        or file == root
+        or file.resolve() != file
+        or not file.is_relative_to(root)
+    ):
+        raise ValueError(f"需要项目内的普通路径 {name}")
+    return file
+
+
+def atomic(file, data):
+    file.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=file.parent, delete=False) as out:
+        tmp = Path(out.name)
+        out.write(data.encode())
+    try:
+        if file.exists():
+            tmp.chmod(file.stat().st_mode & 0o777)
+        tmp.replace(file)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+class Plan:
+    def __init__(self, root):
+        self.root = Path(root).resolve()
+        self.before = {}
+        self.after = {}
+        self.jump = None
+
+    def read(self, name):
+        if name not in self.before:
+            file = local(self.root, name)
+            self.before[name] = file.read_bytes().decode() if file.exists() else None
+        return self.before[name]
+
+    def put(self, name, data, create=False):
+        old = self.read(name)
+        if create and old is not None:
+            raise ValueError(f"已有文件 {name}")
+        if old != data:
+            self.after[name] = data
+
+    def diff(self):
+        for name, data in self.after.items():
+            yield from difflib.unified_diff(
+                (self.before[name] or "").splitlines(True),
+                (data or "").splitlines(True),
+                name,
+                name,
+            )
+
+    def apply(self):
+        for name, text in self.before.items():
+            file = local(self.root, name)
+            if (file.read_bytes().decode() if file.exists() else None) != text:
+                raise ValueError(f"文件版本冲突 {name}")
+        done = []
+        try:
+            for name, value in self.after.items():
+                file = local(self.root, name)
+                if value is None:
+                    file.unlink()
+                else:
+                    atomic(file, value)
+                done.append(name)
+        except OSError:
+            for name in reversed(done):
+                if self.before[name] is None:
+                    (self.root / name).unlink()
+                else:
+                    atomic(self.root / name, self.before[name])
+            raise
+        undo = Plan(self.root)
+        undo.before = self.before | self.after
+        undo.after = {name: self.before[name] for name in self.after}
+        return undo
+
+
+def parse(pages, **options):
+    proc = subprocess.run(
+        [BUILD / "studio-author"],
+        input=dump(dict(pages=pages, **options)),
+        text=True,
+        capture_output=True,
+    )
+    if proc.returncode:
+        raise ValueError(proc.stderr.strip())
+    return json.loads(proc.stdout)
+
+
+def identifier(name):
+    if not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", name):
+        raise ValueError("无效名称 " + name)
+
+
+def splice(text, ranges):
+    raw = text.encode()
+    for start, end, value in sorted(ranges, reverse=True):
+        raw = raw[:start] + value.encode() + raw[end:]
+    return raw.decode()
+
+
+def format_page(text, tokens):
+    # Reindent only line-leading whitespace. Preserve token contents and line endings.
+    raw = text.encode()
+    depth = 0
+    last = -1
+    edits = []
+    for start, end, kind in tokens:
+        token = raw[start:end]
+        line = raw.rfind(b"\n", 0, start) + 1
+        if token == b"}":
+            depth -= 1
+        if line > last and not raw[line:start].strip():
+            edits.append((line, start, "    " * depth))
+        if token == b"{":
+            depth += 1
+        last = end - 1
+    return splice(text, edits)
+
+
+def pages_of(plan):
+    pages = {}
+    for file in sorted(plan.root.rglob("*.gui")):
+        rel = file.relative_to(plan.root)
+        if any(d.startswith((".", "build")) for d in rel.parts[:-1]):
+            continue
+        pages[str(rel)] = plan.read(str(rel))
+    if not pages:
+        raise ValueError("没有 .gui 页面")
+    return pages
+
+
+def references(data, name):
+    definitions = [
+        (path, start, end)
+        for path, page in data.items()
+        for n, start, end in page["definitions"]
+        if n == name
+    ]
+    if len(definitions) != 1:
+        raise ValueError("需要唯一组件定义 " + name)
+    found = definitions.copy()
+    for path, page in data.items():
+        todo = [path]
+        seen = set()
+        while todo:
+            current = todo.pop()
+            if current in seen:
+                continue
+            if current not in data:
+                raise ValueError("缺少导入 " + current)
+            seen.add(current)
+            todo.extend(
+                os.path.normpath(Path(current).parent / p)
+                for p in data[current]["imports"]
+            )
+        if definitions[0][0] in seen:
+            found.extend((path, a, b) for n, a, b, _ in page["references"] if n == name)
+    return found
+
+
+def script_method(text, lang, name):
+    identifier(name)
+    if lang == ".py":
+        tree = ast.parse(text)
+        classes = [c for c in tree.body if isinstance(c, ast.ClassDef)]
+        if len(classes) != 1:
+            raise ValueError("需要唯一服务类")
+        service = classes[0]
+        if any(getattr(item, "name", None) == name for item in service.body):
+            raise ValueError("已有方法 " + name)
+        descriptor = next(
+            (
+                s.value
+                for s in tree.body
+                if isinstance(s, ast.Assign)
+                and isinstance(s.targets[0], ast.Name)
+                and s.targets[0].id == "descriptor"
+            ),
+            None,
+        )
+        if not isinstance(descriptor, ast.Dict):
+            raise ValueError("需要静态 descriptor")
+        methods = next(
+            (
+                val
+                for key, val in zip(descriptor.keys, descriptor.values)
+                if getattr(key, "value", None) == "methods"
+            ),
+            None,
+        )
+        if not isinstance(methods, ast.List):
+            raise ValueError("需要静态 methods 列表")
+        if any(row.get("name") == name for row in ast.literal_eval(methods)):
+            raise ValueError("已有命令 " + name)
+        lines = text.encode().splitlines(True)
+        index = sum(map(len, lines[: methods.lineno - 1])) + methods.col_offset + 1
+        at = sum(map(len, lines[: service.end_lineno]))
+        entry = json.dumps(dict(name=name, callback=name, result="void")) + ", "
+        body = f"\n    def {name}(self):\n        pass\n"
+        text = splice(text, [(index, index, entry), (at, at, body)])
+        ast.parse(text)
+        return text, text.index("        pass", text.index("def " + name + "(")) + 8
+    if lang != ".lua":
+        raise ValueError("需要 Python 或 Lua 模块")
+    if re.search(r"\b" + name + r"\b", text):
+        raise ValueError("已有同名标识符 " + name)
+    methods = list(re.finditer(r"(?m)^\s*methods\s*=\s*\{", text))
+    end = list(re.finditer(r"(?m)^ +return self\s*$", text))
+    if len(methods) != 1 or len(end) != 1:
+        raise ValueError("需要模板的 methods 和 return self")
+    at = end[0].start()
+    text = (
+        text[:at] + f"    function self:{name}()\n      -- TODO\n    end\n" + text[at:]
+    )
+    at = methods[0].end()
+    text = text[:at] + f'{{name = "{name}", callback = "{name}"}}, ' + text[at:]
+    return text, text.index("-- TODO", text.index("function self:" + name + "("))
+
+
+def edit(plan, op, args, page):
+    pages = pages_of(plan)
+    if op == "event":
+        button, name = args
+        app = json.loads(plan.read("app.json"))
+        entry = app["script"]["entry"]
+        text, jump = script_method(plan.read(entry), Path(entry).suffix, name)
+        preview = str(Path(page).with_suffix(".preview.json"))
+        profile = json.loads(plan.read(preview) or "{}")
+        commands = profile.setdefault("bindings", {}).setdefault("commands", {})
+        if name in commands:
+            raise ValueError("描述中已有命令 " + name)
+        commands[name] = []
+        plan.put(preview, dump(profile))
+        plan.put(entry, text)
+        plan.jump = (entry, jump)
+        plan.put(
+            page,
+            parse({page: pages[page]}, page=page, button=button, method=name)[page][
+                "changed"
+            ],
+        )
+    elif op == "rename":
+        old, new = args
+        identifier(new)
+        data = parse(pages, rename=new)
+        if any(
+            n == new
+            for item in data.values()
+            for n, *_ in item["definitions"] + item["references"]
+        ):
+            raise ValueError("名称冲突 " + new)
+        ranges = references(data, old)
+        for path, text in pages.items():
+            plan.put(
+                path, splice(text, [(a, b, new) for p, a, b in ranges if p == path])
+            )
+        if plan.read("app.json"):
+            app = json.loads(plan.read("app.json"))
+            for window in app["windows"]:
+                if window["component"] == old and window["page"] == ranges[0][0]:
+                    window["component"] = new
+                    plan.put("app.json", dump(app))
+        profile = str(Path(ranges[0][0]).with_suffix(".preview.json"))
+        if plan.read(profile):
+            cfg = json.loads(plan.read(profile))
+            if cfg.get("component") == old:
+                cfg["component"] = new
+                plan.put(profile, dump(cfg))
+    elif op == "replace":
+        old, new = args
+        if not old:
+            raise ValueError("请输入查找内容")
+        for path, text in pages.items():
+            plan.put(path, text.replace(old, new))
+    else:
+        data = parse({page: pages[page]})[page]
+        if op == "format":
+            plan.put(page, format_page(pages[page], data["tokens"]))
+        elif op == "fix":
+            if not data["fixes"]:
+                raise ValueError("没有可移除的无效字面量")
+            _, a, b, _ = data["fixes"][0]
+            plan.put(page, splice(pages[page], [(a, b, "")]))
+        else:
+            raise ValueError(op)
+    parse({path: plan.after.get(path, text) for path, text in pages.items()})

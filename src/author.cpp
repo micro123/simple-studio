@@ -1,0 +1,106 @@
+#include <libsimple/native_gui/ui_document.hpp>
+#include "widgets.hpp"
+#include <libsimple/native_gui/ui_catalog.hpp>
+#include <libsimple/native_gui/ui_source.hpp>
+#include <nlohmann/json.hpp>
+#include <iostream>
+using namespace StudioUi;
+using Json = nlohmann::json;
+
+// Use the same parser as the canvas. Offsets in this protocol are original UTF-8 bytes.
+int main()
+try
+{
+    take(register_ui_controls());
+    auto types = TypeDB::instance().snapshot();
+    Json request;
+    std::cin >> request;
+    Json result = Json::object();
+    for (auto &[path, text] : request.at("pages").items())
+    {
+        auto doc      = take(UiSourceBuffer::create(text.get<str>(), path));
+        auto snapshot = doc->snapshot();
+        if (!snapshot)
+        {
+            throw std::runtime_error(doc->error()->describe());
+        }
+        auto &page = result[path];
+        page       = {
+            {"definitions", Json::array()},
+            {"references",  Json::array()},
+            {"tokens",      Json::array()},
+            {"imports",     Json::array()},
+            {"fixes",       Json::array()}
+        };
+        for (auto &decl : snapshot->imports)
+        {
+            page["imports"].push_back(decl.path);
+        }
+        for (auto &def : snapshot->components)
+        {
+            page["definitions"].push_back({def.name, def.name_range.begin, def.name_range.end});
+        }
+        for (auto &token : doc->tokens())
+        {
+            page["tokens"].push_back({token.range.begin, token.range.end, static_cast<int>(token.kind)});
+        }
+        for (auto &node : snapshot->nodes)
+        {
+            if (node.type.empty())
+            {
+                continue;
+            }
+            page["references"].push_back({node.type, node.type_range.begin, node.type_range.end, node.name});
+            if (auto info = describe_ui_control(types, node.type))
+            {
+                for (auto &prop : node.properties)
+                {
+                    if (!prop.literal)
+                    {
+                        continue;
+                    }
+                    auto read = doc->read_literal(types, doc->revision(), node.id, prop.name);
+                    if (read || read.error().kind == ErrorKind::ReadOnly || read.error().kind == ErrorKind::NotFound)
+                    {
+                        continue;
+                    }
+                    page["fixes"].push_back({node.type + "." + prop.name, prop.declaration.begin, prop.declaration.end,
+                                             read.error().message});
+                }
+            }
+        }
+        if (request.contains("rename") && describe_ui_control(types, request["rename"].get<str>()))
+        {
+            throw std::runtime_error("名称与内建控件冲突");
+        }
+        if (request.value("page", str {}) == path && request.contains("button"))
+        {
+            size_t id = 0;
+            for (auto &node : snapshot->nodes)
+            {
+                if (node.type == "Button" && node.name == request.at("button") && !node.dynamic)
+                {
+                    if (id)
+                    {
+                        throw std::runtime_error("按钮名称不唯一");
+                    }
+                    id = node.id;
+                }
+            }
+            if (!id)
+            {
+                throw std::runtime_error("请选择具名静态 Button");
+            }
+            take(doc->set_event(types, doc->revision(), id, "Click", "script.Call(" + request.at("method").dump() + ")",
+                                false));
+            page["changed"] = doc->text();
+        }
+    }
+    std::cout << result.dump() << std::endl;
+    return 0;
+}
+catch (const std::exception &e)
+{
+    std::cerr << e.what() << std::endl;
+    return 1;
+}

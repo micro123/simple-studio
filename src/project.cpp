@@ -846,6 +846,22 @@ namespace StudioProject
                     });
             })));
         take(view_menu->append_item(std::move(reset)));
+#ifdef STUDIO_PROJECT_TOOL
+        auto center = std::make_unique<MenuItem>();
+        take(center->set_text("项目与源码工具"));
+        take(center->set_shortcut("Ctrl+Shift+P"));
+        take(links.add(center->clicked.connect(
+            [this]
+            {
+                project_center();
+            })));
+        take(file_menu->append_item(std::move(center)));
+        shortcut("Ctrl+Shift+P",
+                 [this]
+                 {
+                     project_center();
+                 });
+#endif
         shortcut("Ctrl+Q",
                  [this]
                  {
@@ -990,6 +1006,37 @@ namespace StudioProject
         {
             restore_workspace_views();
         }
+    }
+
+    void Workbench::project_center(str button)
+    {
+#ifdef STUDIO_PROJECT_TOOL
+        for (auto &file : index.files)
+        {
+            if (file.session.document()->dirty())
+            {
+                note("请先保存草稿，再打开项目与源码工具");
+                return;
+            }
+        }
+        SubProcessOptions options;
+        options.executable  = Path {STUDIO_PYTHON};
+        options.arguments   = {"-B",       STUDIO_PROJECT_TOOL,
+                               "center",   root.string(),
+                               "--page",   active ? index.files[*active].name : entry.string(),
+                               "--button", button};
+        options.environment = {
+            {"STUDIO_BUILD", take(current_module_path()).parent().path()}
+        };
+        SubProcess child;
+        if (auto result = child.start(std::move(options)); !result)
+        {
+            note(result.error().message);
+            return;
+        }
+        take(child.detach_checked());
+        note("项目与源码工具    应用更改后按 F5 重读");
+#endif
     }
 
     void Workbench::note(str message)
@@ -1262,11 +1309,7 @@ namespace StudioProject
             design_file.reset();
             schedule_checkpoint();
             caret.reset();
-            if (preview && !preview->stale)
-            {
-                preview->stale = true;
-                preview_note("源码有变化，按 F7 更新预览");
-            }
+            preview_changed();
             index.rebuild();
             inspected.reset();
             refresh_files();

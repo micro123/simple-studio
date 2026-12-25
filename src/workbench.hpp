@@ -117,7 +117,11 @@ namespace StudioProject
             SteadyTimePoint       deadline;
             str                   output;
             std::set<str>         controls;
-            bool                  ready {}, stale {};
+            bool                  ready {}, stale {}, alternate {}, live {}, in_flight {};
+            u64                   source {1}, displayed {}, sent {};
+            SteadyTimePoint       due {};
+            std::map<std::filesystem::path, std::filesystem::file_time_type> watched;
+            bool                                                             resources_changed {};
 
             void release_snapshot();
             ~Preview();
@@ -127,6 +131,7 @@ namespace StudioProject
         Path                     preview_host;
         TextBlock               *preview_status {};
         Button                  *stop_preview_button {};
+        void                     preview_changed(bool resources = false);
         void                     start_preview(bool alternate = false);
         ItemsView               *properties {};
         ListBox                 *references {};
@@ -329,6 +334,13 @@ namespace StudioProject
     public:
         Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose,
                   const Workspace &);
+
+        void show_preview()
+        {
+            start_preview();
+        }
+
+        void project_center(str button = {});
 
         ~Workbench()
         {

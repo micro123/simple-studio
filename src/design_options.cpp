@@ -188,7 +188,18 @@ namespace StudioProject
             auto schema   = config.value("bindings", Json::object());
             auto fields   = schema.value("fields", Json::object());
             auto commands = schema.value("commands", Json::object());
-            if (!fields.is_object() || !commands.is_object() || (fields.empty() && commands.empty()))
+#ifdef STUDIO_PROJECT_TOOL
+            if (node.type == "Button" && !node.name.empty() && !node.dynamic)
+            {
+                add("新建脚本命令    " + node.name, "预览 Click 和脚本方法",
+                    [this, name = node.name]
+                    {
+                        project_center(name);
+                    });
+            }
+#endif
+            if (options.empty() &&
+                (!fields.is_object() || !commands.is_object() || (fields.empty() && commands.empty())))
             {
                 note("缺少 bindings.fields 或 commands 静态描述    仍可查看源码");
                 return;

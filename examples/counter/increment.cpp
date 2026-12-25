@@ -1,4 +1,5 @@
 #include <libsimple/plugin/plugin_scope.hpp>
+#include <cmath>
 #include <libsimple/script/native_factory.hpp>
 
 namespace
@@ -8,9 +9,12 @@ namespace
     ScriptNativeFactoryDescriptor contract()
     {
         const auto number = ScriptValueSchema::exact(ScriptValueKind::SignedInteger);
-        return {.kind             = "counter.math",
-                .create_arguments = ScriptValueSchema::any(),
-                .methods          = {{"increment", number, ScriptResultSchema::value_result(number)}}};
+        return {
+            .kind             = "counter.math",
+            .create_arguments = ScriptValueSchema::any(),
+            .methods = {{"increment", number, ScriptResultSchema::value_result(number)},
+                        {"sample", number, ScriptResultSchema::value_result(ScriptValueSchema::array_of(number))}}
+        };
     }
 
     class Calculator final: public IScriptNativeObject
@@ -24,6 +28,18 @@ namespace
         Result<ScriptNativeRequestHandle> submit(ScriptNativeCall call, ScriptNativeCompletion done) override
         {
             auto count = *call.arguments.as_signed_integer();
+            if (call.method == "sample")
+            {
+                std::vector<ScriptValue> values;
+                for (int i = 0; i < 32; ++i)
+                {
+                    double x = double(i) * 0.32 + double(count) * 0.24;
+                    values.push_back(
+                        ScriptValue::signed_integer(std::lround(58 + 38 * std::sin(x) + 14 * std::sin(2 * x))));
+                }
+                done(ScriptInvocationResult::value_result(ScriptValue::array(std::move(values))));
+                return ScriptNativeRequestHandle {1};
+            }
             if (count == std::numeric_limits<s64>::max())
             {
                 return std::unexpected(Error {ErrorKind::InvalidArgument, "counter.math", 0, "Counter overflow"});

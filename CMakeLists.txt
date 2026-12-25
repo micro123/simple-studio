@@ -234,3 +234,35 @@ if(TEST studio_design_x11)
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/ledger")
   set_tests_properties(studio_theme_x11 PROPERTIES RESOURCE_LOCK studio_x11 TIMEOUT 140)
 endif()
+
+studio_executable(studio-author src/author.cpp)
+target_link_libraries(studio-author PRIVATE nlohmann_json::nlohmann_json)
+add_dependencies(simple-studio studio-author)
+if(STUDIO_LIBSIMPLE_SOURCE_DIR AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # Export the actual build tree locations for the standalone example builds.
+  set(studio_source_targets "")
+  foreach(part core reflection plugin runtime script platform native_gui)
+    string(APPEND studio_source_targets
+      "add_library(libsimple::${part} SHARED IMPORTED)\nset_target_properties(libsimple::${part} PROPERTIES IMPORTED_LOCATION \"$<TARGET_FILE:libsimple::${part}>\" INTERFACE_INCLUDE_DIRECTORIES \"$<TARGET_PROPERTY:libsimple::${part},INTERFACE_INCLUDE_DIRECTORIES>\")\n")
+  endforeach()
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/StudioSource.cmake"
+    CONTENT "${studio_source_targets}include(\"${STUDIO_LIBSIMPLE_SOURCE_DIR}/cmake/SimplePlugin.cmake\")\n")
+endif()
+studio_executable(studio-script-editor src/script_editor.cpp)
+add_dependencies(simple-studio studio-script-editor)
+if(TARGET studio-script-examples)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  target_compile_definitions(simple-studio PRIVATE
+    STUDIO_PROJECT_TOOL="${CMAKE_CURRENT_SOURCE_DIR}/tools/studio_project.py"
+    STUDIO_PYTHON="${Python3_EXECUTABLE}")
+endif()
+if(TARGET studio-script-examples AND TEST studio_design_x11)
+  add_test(NAME studio_project_tools
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_projects.py")
+  add_test(NAME studio_live_x11
+    COMMAND xvfb-run -a -s "-screen 0 1700x1000x24 -noreset -dpi 96"
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_x11.py")
+  set_tests_properties(studio_project_tools studio_live_x11 PROPERTIES
+    ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 160)
+  set_tests_properties(studio_live_x11 PROPERTIES RESOURCE_LOCK studio_x11)
+endif()

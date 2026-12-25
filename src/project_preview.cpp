@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "profile.hpp"
 #include <libsimple/core/utils/uuid.hpp>
 #include <libsimple/core/encoding/utf8.hpp>
 #include <fstream>
@@ -69,7 +70,45 @@ namespace StudioProject
             preview_note("预览失败，无法创建临时目录");
             return;
         }
-        session->snapshot = dir;
+        session->snapshot  = dir;
+        session->alternate = alternate;
+        session->live      = settings.host.empty();
+        auto watch         = [&](fs::path file)
+        {
+            session->watched[file] = fs::last_write_time(file, ec);
+        };
+        watch(fs::path(preview_host.path()));
+        watch(root / fs::path(entry).replace_extension(".preview.json"));
+        if (auto cfg = StudioProfile::read(root, entry))
+        {
+            for (auto key : {"theme", "definitions", "catalog", "font_file"})
+            {
+                if (cfg->contains(key) && cfg->at(key).is_string())
+                {
+                    auto file = cfg->at(key).get<fs::path>();
+                    if (!StudioProfile::local(root, file))
+                    {
+                        continue;
+                    }
+                    watch(root / file);
+                    if (str(key) == "theme")
+                    {
+                        if (auto theme = StudioProfile::read_theme(root, file))
+                        {
+                            for (const auto &[name, asset] : theme->at("assets").items())
+                            {
+                                auto rel = asset.get<fs::path>();
+                                if (StudioProfile::local(root, rel))
+                                {
+                                    watch(root / rel);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ec.clear();
         // Only project-indexed documents are copied. No save, history or baseline changes.
         for (const auto &file : index.files)
         {
@@ -123,10 +162,95 @@ namespace StudioProject
         preview_note("正在启动预览    " + index.files.front().name + "    " + preview_host.filename());
     }
 
+    void Workbench::preview_changed(bool resources)
+    {
+        if (!preview)
+        {
+            return;
+        }
+        auto &s = *preview;
+        ++s.source;
+        s.resources_changed |= resources;
+        s.stale = true;
+        s.due   = SteadyClock::now() + std::chrono::milliseconds(280);
+        preview_note(std::format("源码 v{}    画面 v{}    等待更新", s.source, s.displayed));
+    }
+
     void Workbench::poll_preview()
     {
-        auto      &session = *preview;
-        const auto exit    = session.child.poll();
+        auto           &session = *preview;
+        std::error_code ec;
+        for (auto &[file, stamp] : session.watched)
+        {
+            auto next = fs::last_write_time(file, ec);
+            if (stamp == next)
+            {
+                continue;
+            }
+            stamp = next;
+            if (file == fs::path(preview_host.path()) || file.extension() != ".json" ||
+                file.filename().string().ends_with(".preview.json") ||
+                file.filename().string().ends_with(".catalog.json"))
+            {
+                session.live = false;
+            }
+            preview_changed(true);
+        }
+        if (session.ready && session.stale && !session.in_flight && SteadyClock::now() >= session.due)
+        {
+            session.stale = false;
+            auto fail     = [&](const str &why)
+            {
+                preview_note(std::format("源码 v{}    保留画面 v{}    {}", session.source, session.displayed, why));
+            };
+            if (index.imports_changed)
+            {
+                return fail("导入有变化，请保存并按 F5");
+            }
+            for (auto &file : index.files)
+            {
+                if (auto error = file.session.document()->error())
+                {
+                    auto at = ui_error_location(*error);
+                    return fail(file.name + (at ? std::format(":{}:{}", at->line, at->column) : str {}) + "    " +
+                                error->message);
+                }
+            }
+            if (!session.live)
+            {
+                return start_preview(session.alternate);
+            }
+            auto next = session.snapshot / "next";
+            fs::remove_all(next, ec);
+            for (auto &file : index.files)
+            {
+                auto path = next / fs::path(file.name);
+                fs::create_directories(path.parent_path(), ec);
+                std::ofstream stream(path, std::ios::binary);
+                stream << file.session.document()->text();
+                stream.close();
+                if (!stream || ec)
+                {
+                    return fail("无法写入预览快照");
+                }
+            }
+            session.sent = session.source;
+            std::ofstream marker(session.snapshot / "pending");
+            marker << session.sent << " " << session.resources_changed << "\n";
+            marker.close();
+            if (!marker)
+            {
+                return fail("无法发布预览版本");
+            }
+            fs::rename(session.snapshot / "pending", session.snapshot / "update", ec);
+            if (ec)
+            {
+                return fail(ec.message());
+            }
+            session.in_flight         = true;
+            session.resources_changed = false;
+        }
+        const auto exit = session.child.poll();
         if (!exit)
         {
             stop_preview("预览状态读取失败    " + exit.error().message);
@@ -154,6 +278,20 @@ namespace StudioProject
                 {
                     continue;
                 }
+                if (session.in_flight && (line.starts_with("SHOWN ") || line.starts_with("REJECT ")))
+                {
+                    session.in_flight = false;
+                    if (line.starts_with("SHOWN "))
+                    {
+                        session.displayed = session.sent;
+                    }
+                    else
+                    {
+                        session.resources_changed = true;
+                    }
+                    preview_note(std::format("源码 v{}    画面 v{}    {}", session.source, session.displayed,
+                                             line.substr(line.find(' ') + 1)));
+                }
                 if (line.starts_with("ERROR "))
                 {
                     stop_preview("预览失败    " + line.substr(6) + "    F7 重试");
@@ -166,8 +304,8 @@ namespace StudioProject
                 if (line.starts_with("READY "))
                 {
                     // The child has frozen all imports and presented its first frame.
-                    session.release_snapshot();
-                    session.ready = true;
+                    session.displayed = 1;
+                    session.ready     = true;
                     if (index.project_controls != session.controls)
                     {
                         index.project_controls = std::move(session.controls);
@@ -180,7 +318,7 @@ namespace StudioProject
                     }
                     if (!session.stale)
                     {
-                        preview_note("预览已显示    " + line.substr(6) + "    F7 重启");
+                        preview_note("预览已显示    " + line.substr(6) + "    画面 v1");
                     }
                 }
             }

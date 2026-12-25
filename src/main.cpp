@@ -1484,7 +1484,7 @@ try
     std::setlocale(LC_CTYPE, "");
     str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
     str     candidate, workspace_path;
-    bool    help {}, verbose {}, light {}, snapshot_only {}, empty_items {};
+    bool              help {}, verbose {}, light {}, snapshot_only {}, empty_items {}, auto_preview {};
     Subtree subtree;
     CommandLineParser parser;
     take(parser.add_flag("help", help, 'h', "显示帮助"));
@@ -1493,6 +1493,7 @@ try
     take(parser.add_option("project", project, 'd', "DIR", "启用指定项目目录内的源码定位与单值修改"));
     take(parser.add_option("workspace", workspace_path, 0, "FILE", "创建或重开受信任的工作区，重开时无需项目参数"));
     take(parser.add_option("entry", entry, 'i', "PAGE.gui", "打开多文档项目工作台，路径相对于 --project"));
+    take(parser.add_flag("auto-preview", auto_preview, 0, "打开工作台后启动模拟预览"));
     take(parser.add_option("preview-host", preview_host, 0, "EXE", "为 F7 指定受信任的项目预览程序，需配合 --entry"));
     take(parser.add_option("candidate", candidate, 0, "PROFILE", "受信任的 CMake 候选文件，F11 调试，F2 回归"));
     take(parser.add_flag("empty-list", empty_items, 0, "批量预览时将模拟列表置空"));
@@ -1570,6 +1571,10 @@ try
             session.host      = preview_host;
             session.candidate = candidate;
             StudioProject::Workbench workbench(*app, directory, entry, light, verbose, session);
+            if (auto_preview)
+            {
+                workbench.show_preview();
+            }
             std::unique_ptr<Studio>  inspector;
             Connection               retired;
             WindowId                 inspector_id {};

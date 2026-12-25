@@ -1,0 +1,36 @@
+{
+  "width": 560,
+  "height": 510,
+  "sample": {
+    "items": [
+      {
+        "key": "1",
+        "title": "日用品    -78"
+      }
+    ]
+  },
+  "resources": {
+    "script.paper": "#f4f7fb",
+    "script.ink": "#18304a",
+    "script.draft": "日用品, -78",
+    "script.message": "",
+    "script.summary": "收入 3,200    支出 78    结余 3,122",
+    "script.bars": "收入  █████████    支出  █",
+    "script.prompt": "删除 日用品  -78 ？"
+  },
+  "bindings": {
+    "fields": {
+      "script.message": {
+        "type": "string"
+      }
+    },
+    "commands": {
+      "add": [],
+      "dismiss": [],
+      "theme": [],
+      "confirm": [],
+      "export_csv": [],
+      "load_csv": []
+    }
+  }
+}
