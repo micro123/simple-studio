@@ -20,6 +20,8 @@
 #include <charconv>
 #include <deque>
 #include <clocale>
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <iostream>
 
 using namespace Simple;
@@ -189,7 +191,7 @@ namespace
         Application                         &app;
         Window                              &host_window;
         StudioProject::Workbench            *workbench;
-        bool                                 pinned {};
+        bool                                 pinned {}, docked {};
         std::optional<AutomationNode>        failure_target;
         FluentPalette                        colors;
         Subtree                              subtree;
@@ -413,9 +415,11 @@ namespace
             take(application->set_enabled(editable));
             take(endpoint->set_enabled(editable));
             take(connect->set_enabled(editable));
-            take(input_button->set_text(current.input_session ? "停止采集  F9" : "追踪输入  F9"));
+            take(input_button->set_text(docked ? (current.input_session ? "停止采集" : "追踪输入")
+                                               : (current.input_session ? "停止采集  F9" : "追踪输入  F9")));
             take(input_button->set_enabled(!task && !current.frame_session && selected()));
-            take(frame_button->set_text(current.frame_session ? "停止采集  F10" : "分析帧  F10"));
+            take(frame_button->set_text(docked ? (current.frame_session ? "停止采集" : "分析帧")
+                                               : (current.frame_session ? "停止采集  F10" : "分析帧  F10")));
             take(frame_button->set_enabled(!task && !current.input_session && selected()));
             take(trace_button->set_enabled(!task && !recording && selected()));
             if (source_panel)
@@ -1167,14 +1171,21 @@ namespace
     public:
         Studio(Application &host, Window &view, StudioProject::Workbench *documents, str id, str name, bool log,
                bool light, Subtree root_sample, std::filesystem::path directory,
-               std::shared_ptr<InspectionClient> bound = {}, std::optional<AutomationNode> failure = {})
+               std::shared_ptr<InspectionClient> bound = {}, std::optional<AutomationNode> failure = {},
+               DockItem *pane = nullptr)
             : app(host), host_window(view), workbench(documents), colors(fluent_palette(!light)), subtree(root_sample),
               scope(take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}))),
               project(std::move(directory)), verbose(log)
         {
-            take(host_window.set_theme(
-                {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
-            take(host_window.set_background(colors.canvas));
+            if (!pane)
+            {
+                take(host_window.set_theme(
+                    {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
+            }
+            if (!pane)
+            {
+                take(host_window.set_background(colors.canvas));
+            }
             auto root = std::make_unique<Container>(Flow::Grid);
             take(root->set_grid_columns({GridTrack::star()}));
             take(root->set_grid_rows(
@@ -1184,7 +1195,10 @@ namespace
                 .gap     = 16
             }));
             auto *header = add<Container>(*root, {.height = 34, .gap = 10}, Flow::Row);
-            label(*header, "Simple Studio", colors.text, 23, 700, {.vertical_alignment = Alignment::Center});
+            if (!pane)
+            {
+                label(*header, "Simple Studio", colors.text, 23, 700, {.vertical_alignment = Alignment::Center});
+            }
             label(*header, "控件检查器", colors.accent, 16, 500, {.flex = 1, .vertical_alignment = Alignment::Center});
             frame_button = add<Button>(*header,
                                        {
@@ -1192,7 +1206,7 @@ namespace
                                            .height  = 34,
                                            .padding = {10, 4}
             },
-                                       "分析帧  F10");
+                                       pane ? "分析帧" : "分析帧  F10");
             take(apply_fluent_button(*frame_button, colors, false));
             take(links.add(frame_button->clicked.connect(
                 [this]
@@ -1205,7 +1219,7 @@ namespace
                                            .height  = 34,
                                            .padding = {10, 4}
             },
-                                       "追踪输入  F9");
+                                       pane ? "追踪输入" : "追踪输入  F9");
             take(apply_fluent_button(*input_button, colors, false));
             take(links.add(input_button->clicked.connect(
                 [this]
@@ -1218,7 +1232,7 @@ namespace
                                            .height  = 34,
                                            .padding = {10, 4}
             },
-                                       "追踪布局  F8");
+                                       pane ? "追踪布局" : "追踪布局  F8");
             take(apply_fluent_button(*trace_button, colors, false));
             take(links.add(trace_button->clicked.connect(
                 [this]
@@ -1269,7 +1283,7 @@ namespace
                                     }
                                    });
             auto *content = add<Container>(*root, {.gap = 14}, Flow::Grid);
-            take(content->set_grid_columns({GridTrack::star(), GridTrack::pixels(470)}));
+            take(content->set_grid_columns({GridTrack::star(), pane ? GridTrack::star(1.2f) : GridTrack::pixels(470)}));
             take(content->set_grid_rows({GridTrack::star()}));
             auto *left = add<Container>(*content, {.padding = 16, .gap = 12, .flex = 1});
             take(left->set_style({.background = colors.surface}));
@@ -1321,6 +1335,25 @@ namespace
             build_details(*content);
             status = label(*root, "", colors.secondary_text, 14);
             status->set_scroll_on_overflow(true);
+            if (pane)
+            {
+                docked         = true;
+                auto layout    = root->layout();
+                layout.flex    = 1;
+                layout.padding = 8;
+                layout.gap     = 8;
+                take(root->set_layout(layout));
+                for (auto button : {frame_button, input_button, trace_button})
+                {
+                    auto size  = button->layout();
+                    size.width = 88;
+                    take(button->set_layout(size));
+                }
+                pane->append(std::move(root));
+                describe(nullptr);
+                feedback("输入目标应用 ID 后连接，选择控件可查看布局和追踪数据。");
+                return;
+            }
             host_window.set_root(std::move(root));
             if (verbose)
             {
@@ -1460,9 +1493,12 @@ try
     std::setlocale(LC_CTYPE, "");
     str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
     str     candidate, workspace_path;
+    bool              standalone {}, home {};
     bool    help {}, verbose {}, light {}, snapshot_only {}, empty_items {}, auto_preview {};
     Subtree subtree;
     CommandLineParser parser;
+    take(parser.add_flag("inspector", standalone, 0, "单独打开控件检查器"));
+    take(parser.add_flag("home", home, 0, "打开工作台欢迎页，跳过恢复"));
     take(parser.add_flag("help", help, 'h', "显示帮助"));
     take(parser.add_flag("light", light, 'l', "使用浅色主题"));
     take(parser.add_option("frame-report", frame_report_path, 0, "FILE", "将停止采集的帧会话追加到 JSONL 文件"));
@@ -1493,6 +1529,44 @@ try
         return 2;
     }
     StudioProject::Workspace session;
+    const bool launch_home = !standalone && application.empty() && project.empty() && entry.empty() &&
+                             workspace_path.empty() && preview.empty() && record.empty() && endpoint == "native-gui";
+    if ((home && !launch_home) ||
+        (standalone && (!entry.empty() || !workspace_path.empty() || !record.empty() || !preview.empty())))
+    {
+        return 2;
+    }
+    if (launch_home && !home)
+    {
+        auto last =
+            nlohmann::json::parse(std::ifstream(StudioProject::Workspace::state_dir() / "last.json"), nullptr, false);
+        if (last.is_string())
+        {
+            try
+            {
+                session.file = std::filesystem::u8path(last.get<str>());
+                session.load();
+                if (!std::filesystem::is_regular_file(std::filesystem::path(session.project) / session.entry) ||
+                    !StudioProject::read(session.project, session.entry))
+                {
+                    session = {};
+                }
+                else
+                {
+                    project      = session.project;
+                    entry        = session.entry;
+                    candidate    = session.candidate;
+                    preview_host = session.host;
+                    light |= session.light;
+                }
+            }
+            catch (const std::exception &e)
+            {
+                std::cerr << e.what() << '\n';
+                session = {};
+            }
+        }
+    }
     if (!workspace_path.empty())
     {
         session.file = std::filesystem::absolute(workspace_path);
@@ -1522,15 +1596,16 @@ try
     {
         return 2;
     }
-    if (!entry.empty())
+    if (!entry.empty() || launch_home)
     {
-        if (project.empty() || !preview.empty() || !record.empty() || (application.empty() && endpoint != "native-gui"))
+        if ((!launch_home && project.empty()) || !preview.empty() || !record.empty() ||
+            (application.empty() && endpoint != "native-gui"))
         {
             std::cerr << "工作台需要 --project 和 --entry，可用 --application 连接目标。\n";
             return 2;
         }
         take(register_ui_controls());
-        auto               directory = std::filesystem::canonical(project);
+        auto               directory = project.empty() ? std::filesystem::path {} : std::filesystem::canonical(project);
         ApplicationOptions options;
         options.window.title = "Simple Studio - Project";
         options.window.style =
@@ -1548,7 +1623,14 @@ try
             session.host      = preview_host;
             session.candidate = candidate;
             StudioProject::Workbench workbench(*app, directory, entry, light, verbose, session);
-            if (auto_preview)
+            std::unique_ptr<Studio>  embedded;
+            workbench.build_inspector = [&]
+            {
+                embedded =
+                    std::make_unique<Studio>(*app, app->window(), &workbench, "", "native-gui", verbose, light, subtree,
+                                             directory, nullptr, std::nullopt, workbench.inspector_pane);
+            };
+            if (auto_preview && !entry.empty())
             {
                 workbench.show_preview();
             }

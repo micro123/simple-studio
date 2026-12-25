@@ -6,9 +6,14 @@ from pathlib import Path
 import subprocess as sp
 import tempfile
 
-from authoring import ROOT, Plan, atomic, dump
+from authoring import BUILD, INSTALLED, ROOT, Plan, atomic, dump
 import studio_project as projects
 from studio_ci import name
+
+if not INSTALLED and (BUILD / "modules").is_dir():
+    import site
+
+    site.addsitedir(str(BUILD / "modules"))
 
 PROFILE = "windows-x64.json"
 
@@ -71,6 +76,7 @@ class Release:
         self.root = root
         self.action = action
         self.cancelled = False
+        self.succeeded = False
         self.latest = out / "latest.txt"
         if action == "pack":
             _, issues = describe(root)
@@ -159,6 +165,7 @@ class Release:
             )
         report = json.loads(status.read_bytes())
         success = report["status"] == "pass" and self.child.returncode == 0
+        self.succeeded = success
         if self.action == "pack" and success:
             atomic(self.latest, self.folder.name + "/result")
         lines = [

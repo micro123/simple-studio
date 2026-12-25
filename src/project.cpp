@@ -6,6 +6,9 @@
 #include <libsimple/platform/system_font.hpp>
 #include <libsimple/reflection/data/sequence_view.hpp>
 #include <iostream>
+#include <fstream>
+#include <libsimple/core/i18n/source.hpp>
+#include <nlohmann/json.hpp>
 
 namespace StudioProject
 {
@@ -30,7 +33,8 @@ namespace StudioProject
     Workbench::Workbench(Application &host, std::filesystem::path project, std::filesystem::path page_path, bool light,
                          bool verbose, const Workspace &session)
         : app(host), window(app.window()), root(std::move(project)), entry(std::move(page_path)),
-          index(open_project(root, entry, verbose)), colors(fluent_palette(!light)), settings(session)
+          index(entry.empty() ? Index {} : open_project(root, entry, verbose)), colors(fluent_palette(!light)),
+          settings(session)
     {
         const auto &host_path = settings.host;
         const auto &candidate = settings.candidate;
@@ -162,10 +166,6 @@ namespace StudioProject
                 compile_translations();
             })));
 
-        named(boolean, "Boolean");
-        take(boolean->set_options({
-            .entries = {{"true", true, "true    ·    是"}, {"false", false, "false    ·    否"}}
-        }));
         take(links.add(palette->executed.connect(
             [this](const str &)
             {
@@ -182,6 +182,7 @@ namespace StudioProject
             })));
         take(file_menu->append_item(std::move(completion)));
         named(detail, "Detail");
+        named(field_help, "FieldHelp");
         named(input, "Input");
         named(count, "Count");
         named(status, "Status");
@@ -373,56 +374,98 @@ namespace StudioProject
         setup_design(*grid, *drag);
         list(files, "Files");
         list(outline, "Outline");
-        list(properties, "Properties");
-        list(references, "References");
-        take(properties->set_item_context(
-            [this](const Any &, const ItemContext &row, Ref<const ISequenceSnapshot>) -> Result<ItemScope>
+        named(properties, "Properties");
+        named(field_selector, "FieldSelector");
+        named(binding_editor, "BindingEditor");
+        static const auto grid_locale = []
+        {
+            using Json            = nlohmann::json;
+            const str      domain = "libsimple.native_gui";
+            const I18n::Tr tr(domain, "property-grid");
+            Json           base = {
+                {"domain",       domain        },
+                {"sourceLocale", "en"          },
+                {"messages",     Json::object()}
+            };
+            Json catalog = {
+                {"domain",   domain          },
+                {"version",  1               },
+                {"locale",   "zh-CN"         },
+                {"rule",     "zh-cardinal-v1"},
+                {"messages", Json::array()   }
+            };
+            for (const auto &[key, text] : {
+                     std::pair {"Search",                   "筛选"    },
+                     {"Search loaded properties", "筛选属性"},
+                     {"Refresh",                  "刷新"    },
+                     {"Property rows",            "属性行"  },
+                     {"Apply",                    "应用"    },
+                     {"Cancel",                   "取消"    },
+                     {"Null",                     "空值"    },
+                     {"Left",                     "左"      },
+                     {"Top",                      "上"      },
+                     {"Right",                    "右"      },
+                     {"Bottom",                   "下"      }
+            })
             {
-                const auto &field = fields.rows[visible[row.index]];
-                str         category, hint;
-                switch (field.kind)
+                auto msg                 = std::get<Message>(tr(key).value());
+                base["messages"][msg.id] = {
+                    {"parameters", Json::object()},
+                    {"text",       key           }
+                };
+                catalog["messages"].push_back({
+                    {"id",        msg.id       },
+                    {"signature", msg.signature},
+                    {"forms",     {text}       }
+                });
+            }
+            auto definitions = base.dump(), translations = catalog.dump();
+            auto source = take(I18n::load_definitions(std::as_bytes(std::span(definitions))));
+            auto zh     = take(I18n::load_catalog(std::as_bytes(std::span(translations)), *source));
+            return take(I18n::prepare_snapshot("zh-CN", {}, {source}, {zh}));
+        }();
+        properties->set_locale_snapshot(grid_locale);
+        take(properties->set_compact_layout(true, false));
+        take(field_selector->set_editable(false));
+        take(properties->set_palette(colors));
+        group_fields  = command("GroupFields",
+                                [this]
+                                {
+                                   grouped = true;
+                                   update_property_view();
+                                });
+        sort_fields   = command("SortFields",
+                                [this]
+                                {
+                                  grouped = false;
+                                  update_property_view();
+                                });
+        filter_fields = command("FilterFields",
+                                [this]
+                                {
+                                    filtering = !filtering;
+                                    update_property_view();
+                                });
+        command("LocateField",
+                [this]
                 {
-                case Kind::Control:
-                    if (field.key != field.title)
+                    if (selected_field)
                     {
-                        hint = field.key;
+                        select_field(*selected_field, true);
                     }
-                    break;
-                case Kind::Property:
+                });
+        update_property_view();
+        list(references, "References");
+        command("ToggleUses",
+                [this]
+                {
+                    expanded_uses = !expanded_uses;
+                    take(references->set_visibility(expanded_uses ? Visibility::Visible : Visibility::Collapsed));
+                    if (selected_field)
                     {
-                        auto        range = field.site.range;
-                        const auto &doc   = *index.files[field.site.file].session.document();
-                        const auto &text  = doc.text();
-                        if (range.end - range.begin <= 18 &&
-                            (row.index + 1 == visible.size() ||
-                             fields.rows[visible[row.index + 1]].kind == Kind::Property ||
-                             fields.rows[visible[row.index + 1]].kind == Kind::Control))
-                        {
-                            hint = text.substr(range.begin, range.end - range.begin);
-                            if (hint.find_first_of("\r\n") != str::npos)
-                            {
-                                hint.clear();
-                            }
-                        }
-                        break;
+                        take(count->set_text(str(expanded_uses ? "▾  " : "▸  ") + reference_caption));
                     }
-                case Kind::Resource:
-                    category = "资源";
-                    break;
-                case Kind::Model:
-                    category = "模型";
-                    break;
-                case Kind::Translation:
-                    category = "翻译";
-                    break;
-                }
-                ItemScope scope;
-                scope.roots.emplace("heading", Any {field.kind == Kind::Control}.as_const());
-                scope.roots.emplace("binding", Any {!category.empty()}.as_const());
-                scope.roots.emplace("category", Any {std::move(category)}.as_const());
-                scope.roots.emplace("hint", Any {std::move(hint)}.as_const());
-                return scope;
-            }));
+                });
         auto save_action = [this]
         {
             publish();
@@ -579,25 +622,13 @@ namespace StudioProject
         definition_button = structure_command("GoDefinition", StructureEdit::Definition);
         extract_button    = structure_command("ExtractNode", StructureEdit::Extract);
         structure_command("ApplyComponent", StructureEdit::ApplyInput);
-        take(links.add(properties->changed.connect(
-            [this](const str &)
+        take(links.add(field_selector->selection_changed.connect(
+            [this](const auto &choice)
             {
-                if (auto row = properties->selected_index())
+                if (!choice.empty())
                 {
-                    select_field(*row, true);
+                    select_field(std::stoull(choice.front().key), true);
                 }
-            })));
-        take(links.add(properties->activated.connect(
-            [this](const str &)
-            {
-                if (boolean->visible())
-                {
-                    window.focus(boolean->id());
-                    take(boolean->open_choices());
-                    return;
-                }
-                window.focus(input->id());
-                take(input->select({0, input->buffer().text().size()}));
             })));
         take(links.add(references->changed.connect(
             [this](const str &)
@@ -620,8 +651,8 @@ namespace StudioProject
         {
             start_preview(true);
         };
-        command("Preview", run, run_menu, "预览 A", "F7");
-        command("Alternate", alternate, run_menu, "预览 B", "F10");
+        take(command("Preview", run, run_menu, "预览 A", "F7")->set_enabled(!entry.empty()));
+        take(command("Alternate", alternate, run_menu, "预览 B", "F10")->set_enabled(!entry.empty()));
         stop_preview_button = command("StopPreview", stop, run_menu, "停止预览", "Shift+F7");
         take(stop_preview_button->set_enabled(false));
         Container *run_tools;
@@ -710,6 +741,7 @@ namespace StudioProject
         take(dock->append_item(std::move(project_pane)));
         take(dock->append_item(std::move(outline_pane)));
         take(dock->append_item(std::move(property_pane)));
+        auto *shell = page.get();
         window.set_root(std::move(page));
         using namespace Docking;
         LayoutSplit tools {
@@ -722,7 +754,7 @@ namespace StudioProject
             .children = {{"tools", std::move(tools)},
                          {"editors", TabGroup {.central = true}},
                          {"fields", TabGroup {{"properties"}, "properties"}}},
-            .weights  = {22,                          52,         26        }
+            .weights  = {21,                          46,         33        }
         };
         take(dock->set_layout_model({
             LayoutNode {"studio", std::move(layout)}
@@ -825,6 +857,29 @@ namespace StudioProject
                 },
                 ShortcutPhase::BeforeControls)));
         };
+        auto tool_item = [&](MenuButton *menu, str title, str key, auto fn)
+        {
+            auto item = std::make_unique<MenuItem>();
+            take(item->set_text(title));
+            take(item->set_shortcut(key));
+            auto action = [this, fn]
+            {
+                pending.push_back(fn);
+            };
+            take(links.add(item->clicked.connect(action)));
+            take(menu->append_item(std::move(item)));
+            shortcut(key, action);
+        };
+        tool_item(file_menu, "项目中心与发布", "Ctrl+Shift+P",
+                  [this]
+                  {
+                      show_home();
+                  });
+        tool_item(view_menu, "控件检查与追踪", "Ctrl+Shift+I",
+                  [this]
+                  {
+                      show_inspector();
+                  });
         take(view_menu->append_item(std::move(browse_items)));
         auto reset = std::make_unique<MenuItem>();
         take(reset->set_text("还原默认布局"));
@@ -848,15 +903,15 @@ namespace StudioProject
         take(view_menu->append_item(std::move(reset)));
 #ifdef STUDIO_PROJECT_TOOL
         auto center = std::make_unique<MenuItem>();
-        take(center->set_text("项目与源码工具"));
-        take(center->set_shortcut("Ctrl+Shift+P"));
+        take(center->set_text("高级源码工具"));
+        take(center->set_shortcut("Ctrl+Shift+E"));
         take(links.add(center->clicked.connect(
             [this]
             {
                 project_center();
             })));
         take(file_menu->append_item(std::move(center)));
-        shortcut("Ctrl+Shift+P",
+        shortcut("Ctrl+Shift+E",
                  [this]
                  {
                      project_center();
@@ -885,10 +940,8 @@ namespace StudioProject
                      }
                      if (inspecting && properties->visible())
                      {
-                         window.focus(properties->focused() ? (boolean->visible() ? boolean->id() : input->id())
-                                      : (input->focused() || boolean->focused()) ? references->id()
-                                      : references->focused() && active          ? tabs.at(*active).editor->id()
-                                                                                 : properties->id());
+                         window.focus(field_selector->focused() && active ? tabs.at(*active).editor->id()
+                                                                          : field_selector->id());
                          return;
                      }
                      if (files->focused() && outlining && outline->visible())
@@ -972,6 +1025,23 @@ namespace StudioProject
                 })));
         }
         refresh_files();
+        if (entry.empty())
+        {
+            update_buttons();
+            for (auto *name : {"Design", "Problems", "Inspect", "Reload", "Definition", "Explorer", "Symbols"})
+            {
+                auto *control = shell->named(name);
+                if (control)
+                {
+                    take(control->set_enabled(false));
+                }
+            }
+            take(workspace->hide("main", {"outline"}));
+            take(workspace->hide("main", {"project"}));
+            show_home();
+            note("欢迎使用 Simple Studio    Ctrl+Shift+I  打开控件检查器");
+            return;
+        }
         if (settings.layout)
         {
             for (const auto &name : settings.documents)
@@ -1011,17 +1081,9 @@ namespace StudioProject
         }
     }
 
-    void Workbench::project_center(str button)
+    SubProcessOptions Workbench::project_command(std::vector<str> args)
     {
 #ifdef STUDIO_PROJECT_TOOL
-        for (auto &file : index.files)
-        {
-            if (file.session.document()->dirty())
-            {
-                note("请先保存草稿，再打开项目与源码工具");
-                return;
-            }
-        }
         SubProcessOptions options;
         auto              directory = take(current_module_path()).parent();
         auto              tool      = str {STUDIO_PROJECT_TOOL};
@@ -1034,20 +1096,245 @@ namespace StudioProject
             if (!fs::exists(fs::u8path(tool)) || !fs::exists(fs::u8path(options.executable.path())))
             {
                 note("安装目录缺少 python.exe 或 tools/studio_project.py");
-                return;
+                return {};
             }
         }
 #endif
-        options.arguments   = {"-X",       "utf8",
-                               "-B",       tool,
-                               "center",   Path {root.native()}.path(),
-                               "--page",   active ? index.files[*active].name : entry.string(),
-                               "--button", button};
+        options.arguments = {"-X", "utf8", "-B", tool};
+        options.arguments.insert(options.arguments.end(), args.begin(), args.end());
         options.environment = {
             {"STUDIO_BUILD", directory.path()},
             {"STUDIO_LIGHT", dark ? "0" : "1"},
             {"PYTHONUTF8",   "1"             }
         };
+        return options;
+#else
+        return {};
+#endif
+    }
+
+    void Workbench::show_inspector()
+    {
+        if (!inspector_pane)
+        {
+            auto pane = std::make_unique<DockItem>();
+            take(pane->set_key("inspector"));
+            take(pane->set_header("控件检查与追踪"));
+            inspector_pane = pane.get();
+            build_inspector();
+            take(workspace->register_item(std::move(pane)));
+        }
+        if (workspace->snapshot()->hidden.contains("inspector"))
+        {
+            take(workspace->show("inspector"));
+        }
+        take(dock->select("inspector"));
+        note("控件检查器    帧分析、输入与布局追踪");
+    }
+
+    void Workbench::open_project_at(str directory)
+    {
+        SubProcess child;
+        auto       options = project_command({"design", directory});
+        if (auto started = child.start(std::move(options)); !started)
+        {
+            note(started.error().message);
+            return;
+        }
+        take(child.detach_checked());
+        note("已请求打开    " + directory);
+    }
+
+    void Workbench::show_home()
+    {
+        if (!dock->item("home"))
+        {
+            auto pane = std::make_unique<DockItem>();
+            take(pane->set_key("home"));
+            take(pane->set_header("项目中心"));
+            take(pane->set_can_close(!entry.empty()));
+            auto *scroll  = add<Container>(*pane,
+                                           {
+                                               .padding = {32, 36},
+                                               .flex    = 1
+            },
+                                           Flow::Scroll);
+            auto *content = add<Container>(
+                *scroll, {.gap = 12, .max_width = 760, .horizontal_alignment = Alignment::Center}, Flow::Column);
+            auto button = [&](Container &parent, str caption, bool primary, auto action)
+            {
+                auto *b    = add<Button>(parent, {.min_width = 0, .height = 36, .padding = 6, .flex = 1});
+                auto  text = std::make_unique<TextBlock>(caption);
+                text->set_wrap(false);
+                take(text->set_hit_test_visible(false));
+                take(text->set_layout(
+                    {.horizontal_alignment = Alignment::Center, .vertical_alignment = Alignment::Center}));
+                b->set_semantics(caption, Role::Button);
+                take(b->set_content(std::move(text)));
+                take(apply_fluent_button(*b, colors, primary));
+                take(links.add(b->clicked.connect(action)));
+                return b;
+            };
+            label(*content, entry.empty() ? "打开或创建项目" : "项目中心", colors.text, 24, 650, {.height = 44});
+            label(*content, "项目目录", colors.secondary_text);
+            auto *row  = add<Container>(*content, {.height = 38, .gap = 8}, Flow::Row);
+            auto *path = add<TextBox>(*row, {.min_width = 0, .height = 36, .padding = 6, .flex = 4});
+            take(path->set_style({.background = colors.canvas, .border = colors.border, .border_width = 1}));
+            path->set_semantics("项目目录", Role::TextBox);
+            if (!entry.empty())
+            {
+                take(path->set_text(Path {root.native()}.path()));
+            }
+            button(*row, "打开项目", true,
+                   [this, path]
+                   {
+                       str dir(path->buffer().text());
+                       if (dir.empty() || !fs::is_regular_file(fs::u8path(dir) / "app.json"))
+                       {
+                           note("请输入包含 app.json 的项目目录");
+                           return;
+                       }
+                       open_project_at(dir);
+                   });
+            label(*content, "在上方指定的空目录中新建", colors.secondary_text, 14, 500,
+                  {
+                      .padding = {0, 10, 0, 0}
+            });
+            auto *create = add<Container>(*content, {.height = 38, .gap = 8}, Flow::Row);
+            for (str kind : {"python", "lua", "native", "mixed"})
+            {
+                button(
+                    *create,
+                    kind == "python"   ? "Python"
+                    : kind == "lua"    ? "Lua"
+                    : kind == "native" ? "C++"
+                                       : "混合工程",
+                    false,
+                    [this, path, kind]
+                    {
+                        str dir(path->buffer().text());
+                        if (dir.empty())
+                        {
+                            note("请填写新项目目录");
+                            return;
+                        }
+                        start_tool(
+                            "新建工程",
+                            [options = project_command({"new", dir, kind, "blank", "--apply"})](StopToken stop) mutable
+                            {
+                                return run_tool(std::move(options), "新建工程", stop);
+                            },
+                            [this, dir](Result<str> r)
+                            {
+                                if (r)
+                                {
+                                    open_project_at(dir);
+                                }
+                                else
+                                {
+                                    note(r.error().message);
+                                }
+                            });
+                    });
+            }
+            auto *tools = add<Container>(*content, {.height = 38, .gap = 8}, Flow::Row);
+            button(*tools, "控件检查与追踪", false,
+                   [this]
+                   {
+                       pending.push_back(
+                           [this]
+                           {
+                               show_inspector();
+                           });
+                   });
+            if (!entry.empty())
+            {
+                button(*tools, "项目配置与发布", false,
+                       [this]
+                       {
+                           project_center();
+                       });
+                button(*tools, "打包当前项目", true,
+                       [this]
+                       {
+                           if (std::ranges::any_of(index.files,
+                                                   [](auto &f)
+                                                   {
+                                                       return f.session.document()->dirty();
+                                                   }))
+                           {
+                               note("请先保存草稿");
+                               return;
+                           }
+                           start_tool("打包",
+                                      [options = project_command({"pack", Path {root.native()}.path()})](
+                                          StopToken stop) mutable
+                                      {
+                                          return run_tool(std::move(options), "打包", stop);
+                                      });
+                       });
+            }
+            label(*content, "最近项目", colors.text, 17, 600,
+                  {
+                      .padding = {0, 12, 0, 0}
+            });
+            auto recent  = nlohmann::json::parse(std::ifstream(Workspace::state_dir() / "recent.json"), nullptr, false);
+            size_t shown = 0;
+            if (recent.is_array())
+            {
+                for (const auto &item : recent)
+                {
+                    if (!item.is_string())
+                    {
+                        continue;
+                    }
+                    auto dir = item.get<str>();
+                    if (!fs::is_regular_file(fs::u8path(dir) / "app.json"))
+                    {
+                        continue;
+                    }
+                    auto *line = add<Container>(*content, {.height = 42, .gap = 12}, Flow::Grid);
+                    take(line->set_grid_columns({GridTrack::star(), GridTrack::pixels(92)}));
+                    auto *text = label(*line, Path {fs::u8path(dir).filename().native()}.path(), colors.text, 15, 500,
+                                       {.min_width = 0, .flex = 4, .vertical_alignment = Alignment::Center});
+                    text->set_scroll_on_overflow(true);
+                    button(*line, "打开", false,
+                           [this, dir]
+                           {
+                               open_project_at(dir);
+                           });
+                    if (++shown == 6)
+                    {
+                        break;
+                    }
+                }
+            }
+            if (!shown)
+            {
+                label(*content, "打开或创建项目后，会在这里列出。", colors.secondary_text, 14);
+            }
+            take(workspace->register_item(std::move(pane)));
+        }
+        if (workspace->snapshot()->hidden.contains("home"))
+        {
+            take(workspace->show("home"));
+        }
+        take(dock->select("home"));
+    }
+
+    void Workbench::project_center(str button)
+    {
+#ifdef STUDIO_PROJECT_TOOL
+        for (auto &file : index.files)
+        {
+            if (file.session.document()->dirty())
+            {
+                note("请先保存草稿，再打开项目与源码工具");
+                return;
+            }
+        }
+        auto       options = project_command({"center", Path {root.native()}.path(), "--page",
+                                              active ? index.files[*active].name : entry.string(), "--button", button});
         SubProcess child;
         if (auto result = child.start(std::move(options)); !result)
         {
@@ -1068,14 +1355,13 @@ namespace StudioProject
 
     void Workbench::populate(ListBox &box, std::vector<str> rows)
     {
-        auto source = take(make_reflected_sequence_view(Any {std::move(rows)}, {71, ++revision},
-                                                        {.mode       = (&box == properties || &box == attribute_list)
-                                                                           ? SequencePublishMode::Items
-                                                                           : SequencePublishMode::Fields,
-                                                         .stable_key = [](const Any &, u64 row) -> Result<str>
-                                                         {
-                                                             return std::to_string(row);
-                                                         }}));
+        auto source = take(make_reflected_sequence_view(
+            Any {std::move(rows)}, {71, ++revision},
+            {.mode       = (&box == attribute_list) ? SequencePublishMode::Items : SequencePublishMode::Fields,
+             .stable_key = [](const Any &, u64 row) -> Result<str>
+             {
+                 return std::to_string(row);
+             }}));
         take(box.set_source(std::move(source)));
         take(box.set_selected_key({}));
         take(box.scroll_to(0));

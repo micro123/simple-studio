@@ -1,8 +1,44 @@
 #include "workbench.hpp"
+#include <libsimple/native_gui/source_inspector.hpp>
 
 namespace StudioProject
 {
     using namespace StudioUi;
+
+    void Workbench::update_property_view()
+    {
+        auto highlight = StylePatch {.foreground   = colors.info_text,
+                                     .background   = colors.info_surface,
+                                     .border       = colors.focus,
+                                     .border_width = 1};
+        take(group_fields->set_style(grouped ? highlight : StylePatch {}));
+        take(sort_fields->set_style(grouped ? StylePatch {} : highlight));
+        take(filter_fields->set_style(filtering ? highlight : StylePatch {}));
+        std::function<str(const str &)> category;
+        if (grouped)
+        {
+            category = [](const str &name) -> str
+            {
+                if (name == "Background" || name == "Foreground" || name == "Accent" || name.starts_with("Font") ||
+                    name.starts_with("Border") || name == "CornerRadius" || name == "Opacity")
+                {
+                    return "外观";
+                }
+                if (name == "Margin" || name == "Padding" || name == "Flex" || name == "Gap" ||
+                    name.ends_with("Width") || name.ends_with("Height") || name.ends_with("Alignment") ||
+                    name.starts_with("Grid."))
+                {
+                    return "布局";
+                }
+                if (name.starts_with("Is") || name == "Visibility" || name == "Wrap")
+                {
+                    return "行为";
+                }
+                return "内容";
+            };
+        }
+        properties->set_table_view(std::move(category), filtering);
+    }
 
     void Workbench::sync_panels()
     {
@@ -73,7 +109,7 @@ namespace StudioProject
         window.focus(key == "project"   ? files->id()
                      : key == "outline" ? outline->id()
                      : designing        ? search_attribute->id()
-                                        : properties->id());
+                                        : field_selector->id());
     }
 
     void Workbench::sync_properties(bool rebuild)
@@ -87,6 +123,24 @@ namespace StudioProject
         bool        refresh   = rebuild || inspected != active || inspected_revision != doc.revision();
         if (!refresh && selection == last_selection)
         {
+            if (grid_node)
+            {
+                auto path = properties->focused_path();
+                if (!path.empty() && (!selected_field || fields.rows[visible[*selected_field]].title != path))
+                {
+                    auto item = std::ranges::find_if(visible,
+                                                     [&](auto id)
+                                                     {
+                                                         auto &field = fields.rows[id];
+                                                         return field.kind == Kind::Property &&
+                                                                field.node == *grid_node && field.title == path;
+                                                     });
+                    if (item != visible.end())
+                    {
+                        select_field(item - visible.begin(), false);
+                    }
+                }
+            }
             return;
         }
         last_selection = selection;
@@ -96,17 +150,27 @@ namespace StudioProject
             inspected_revision = doc.revision();
             fields             = inspect(index);
             visible.clear();
-            std::vector<str> labels;
+            grid_node.reset();
+            selected_field.reset();
+            LookupSpec options;
             for (size_t i = 0; i < fields.rows.size(); ++i)
             {
-                if (fields.rows[i].site.file != *active)
+                const auto &item = fields.rows[i];
+                if (item.site.file != *active)
                 {
                     continue;
                 }
+                auto key = std::to_string(visible.size());
+                if (item.kind != Kind::Property)
+                {
+                    auto title = item.kind == Kind::Control
+                                     ? (item.title == item.key ? item.title : item.title + "   ·   " + item.key)
+                                     : "    ↳ " + item.key;
+                    options.entries.push_back({key, key, title});
+                }
                 visible.push_back(i);
-                labels.push_back(fields.rows[i].title);
             }
-            populate(*properties, std::move(labels));
+            take(field_selector->set_options(std::move(options)));
         }
         size_t              cursor = take(doc.raw_offset(std::min(selection.anchor, selection.caret)));
         const auto          source = doc.snapshot();
@@ -123,22 +187,25 @@ namespace StudioProject
         }
         if (visible.empty() || (node && node->properties.empty()) || (!node && selection.anchor != selection.caret))
         {
-            take(properties->set_selected_key({}));
+            take(field_selector->set_selection({}));
+            selected_field.reset();
             value.reset();
             uses.clear();
             populate(*references, {});
-            take(detail->set_text(doc.error()       ? "请先修复语法错误"
-                                  : node            ? "当前控件无直接属性"
-                                  : visible.empty() ? "当前文件无直接属性"
-                                                    : "请在源码中编辑当前声明"));
+            take(detail->set_text(doc.error() ? "请先修复语法错误" : "选择控件以查看属性"));
             take(count->set_text("项目引用"));
-            take(boolean->set_visibility(Visibility::Collapsed));
-            take(input->set_visibility(Visibility::Visible));
-            take(input->set_text(""));
-            take(input->set_read_only(true));
-            take(write->set_visibility(Visibility::Collapsed));
-            take(apply->set_visibility(Visibility::Visible));
-            take(apply->set_enabled(false));
+            take(field_help->set_text(""));
+            properties->select_path({});
+            take(binding_editor->set_visibility(Visibility::Collapsed));
+            if (node && !node->dynamic && index.files[*active].session.path())
+            {
+                bind_source(node->id);
+            }
+            else
+            {
+                grid_node.reset();
+                properties->clear_target();
+            }
             return;
         }
         size_t best    = 1; // 每个控件标题之后至少有一个可选属性。
@@ -162,20 +229,42 @@ namespace StudioProject
                 matched = true;
             }
         }
-        if (!refresh && properties->selected_index() == best)
+        if (!refresh && selected_field == best)
         {
             return;
         }
-        take(properties->set_selected_key(std::to_string(best)));
-        if (refresh)
-        {
-            take(properties->scroll_to(best > 2 ? best - 2 : 0));
-        }
-        else
-        {
-            take(properties->reveal(best));
-        }
         select_field(best, rebuild && matched);
+    }
+
+    void Workbench::bind_source(size_t node)
+    {
+        if (grid_node == node)
+        {
+            return;
+        }
+        auto id     = *active;
+        auto source = NativeDesigner::make_source_inspector(
+            index.files[id].session.document(), TypeDB::instance().snapshot(), node,
+            [this, id]
+            {
+                if (active != id)
+                {
+                    return;
+                }
+                take(tabs.at(id).editor->synchronize_document());
+                edited = true;
+                window.invalidate_close_approval();
+            },
+            {}, true);
+        if (!source)
+        {
+            properties->clear_target();
+            grid_node.reset();
+            note(source.error().message);
+            return;
+        }
+        take(properties->set_source(*source));
+        grid_node = node;
     }
 
     void Workbench::select_field(size_t row, bool highlight)
@@ -189,6 +278,31 @@ namespace StudioProject
         if (doc.revision() != inspected_revision)
         {
             return;
+        }
+        selected_field = row;
+        auto target    = row;
+        if (field.kind == Kind::Property)
+        {
+            auto owner = std::ranges::find_if(visible,
+                                              [&](auto i)
+                                              {
+                                                  const auto &item = fields.rows[i];
+                                                  return item.kind == Kind::Control && item.node == field.node;
+                                              });
+            target     = owner - visible.begin();
+        }
+        auto key = std::to_string(target);
+        take(field_selector->set_selection({
+            {key, key}
+        }));
+        if (index.files[*active].session.path() && !doc.snapshot()->nodes.at(field.node - 1).dynamic)
+        {
+            bind_source(field.node);
+        }
+        else
+        {
+            properties->clear_target();
+            grid_node.reset();
         }
         if (highlight)
         {
@@ -214,11 +328,12 @@ namespace StudioProject
             uses.push_back(i);
         }
         populate(*references, std::move(labels));
-        take(count->set_text(std::format("{}    {} 处{}",
-                                         field.kind == Kind::Control    ? "同类型控件"
-                                         : field.kind == Kind::Property ? "同类型属性"
-                                                                        : "项目引用",
-                                         uses.size(), fields.incomplete ? "  ·  部分" : "")));
+        reference_caption = std::format("{}    {} 处{}",
+                                        field.kind == Kind::Control    ? "同类型控件"
+                                        : field.kind == Kind::Property ? "同类型属性"
+                                                                       : "项目引用",
+                                        uses.size(), fields.incomplete ? "  ·  部分" : "");
+        take(count->set_text(str(expanded_uses ? "▾  " : "▸  ") + reference_caption));
         auto found = lookup(index, field, root);
         value.reset();
         if (found)
@@ -227,23 +342,11 @@ namespace StudioProject
         }
         const bool editable = value && value->writable && index.files[*active].session.path();
         const bool config   = field.kind == Kind::Resource || field.kind == Kind::Model;
-        bool       use_bool = false;
-        if (field.kind == Kind::Property && editable)
-        {
-            auto scalar = doc.read_literal(TypeDB::instance().snapshot(), doc.revision(), field.node, field.title);
-            if (scalar)
-            {
-                if (auto b = scalar->try_get<bool>())
-                {
-                    use_bool = true;
-                    take(boolean->set_selection({
-                        {*b ? "true" : "false", *b}
-                    }));
-                }
-            }
-        }
-        take(input->set_visibility(use_bool ? Visibility::Collapsed : Visibility::Visible));
-        take(boolean->set_visibility(use_bool ? Visibility::Visible : Visibility::Collapsed));
+        const bool expression =
+            field.kind == Kind::Property &&
+            !doc.read_literal(TypeDB::instance().snapshot(), doc.revision(), field.node, field.title);
+        take(binding_editor->set_visibility((config || expression) && editable ? Visibility::Visible
+                                                                               : Visibility::Collapsed));
         take(input->set_text(value ? value->text : ""));
         take(input->set_read_only(!editable));
         take(apply->set_visibility(config ? Visibility::Collapsed : Visibility::Visible));
@@ -252,6 +355,27 @@ namespace StudioProject
         take(write->set_enabled(editable && config));
         auto hint = value ? value->location : found.error().message;
         take(detail->set_text(value && !value->caption.empty() ? value->caption : hint));
+        properties->select_path(field.kind == Kind::Property ? field.title : str {});
+        static const std::map<str, str> help {
+            {"Background",   "控件背景色。点击色块调整颜色和透明度。"                  },
+            {"Foreground",   "控件的前景色，用于文字和图标。"                          },
+            {"Flex",         "控件在父容器主轴上分配剩余空间的权重。"                  },
+            {"Gap",          "相邻子项之间的间距，单位为 dp。"                         },
+            {"Padding",      "内容与控件边界之间的距离。展开可分别编辑左、上、右、下。"},
+            {"Margin",       "控件边界外的留白。展开可分别编辑左、上、右、下。"        },
+            {"Text",         "控件显示的文本。"                                        },
+            {"FontSize",     "文字的字号，单位为 dp。"                                 },
+            {"Width",        "控件的指定宽度，单位为 dp。"                             },
+            {"Height",       "控件的指定高度，单位为 dp。"                             },
+            {"CornerRadius", "控件边框的圆角半径，单位为 dp。"                         },
+            {"BorderWidth",  "控件边框的宽度，单位为 dp。"                             }
+        };
+        auto description = help.find(field.title);
+        take(field_help->set_text(config                        ? "修改并保存预览配置中的 JSON 值。"
+                                  : expression                  ? "此值由表达式提供。转到源码可查看绑定。"
+                                  : field.kind == Kind::Control ? "选择属性查看说明，或展开下方引用。"
+                                  : description != help.end()   ? description->second
+                                                                : hint));
         note(hint + (editable ? (config ? "    JSON 标量，保存到配置" : "    应用后按 Ctrl+S 保存") : "    只读"));
     }
 
@@ -262,7 +386,7 @@ namespace StudioProject
         {
             return;
         }
-        auto prop = properties->selected_index();
+        auto prop = selected_field;
         if (!prop)
         {
             return;
@@ -279,7 +403,7 @@ namespace StudioProject
 
     void Workbench::apply_field()
     {
-        auto row = properties->selected_index();
+        auto row = selected_field;
         if (!active || !row || !value || !value->writable || inspected != active)
         {
             return;
@@ -301,7 +425,7 @@ namespace StudioProject
             note("源码已变化，请重新选择");
             return;
         }
-        str text = boolean->visible() ? boolean->selection().front().key : str(input->buffer().text());
+        str text(input->buffer().text());
         if (text == value->text)
         {
             note("值没有变化");

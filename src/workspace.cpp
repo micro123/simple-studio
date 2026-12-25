@@ -41,6 +41,20 @@ namespace StudioProject
         return {};
     }
 
+    fs::path Workspace::state_dir()
+    {
+        if (auto base = std::getenv("XDG_STATE_HOME"); base && *base)
+        {
+            return fs::path(base) / "simple-studio";
+        }
+#ifdef _WIN32
+        auto home = std::getenv("USERPROFILE");
+#else
+        auto home = std::getenv("HOME");
+#endif
+        return (home ? fs::path(home) : fs::temp_directory_path()) / ".local/state/simple-studio";
+    }
+
     void Workspace::load()
     {
         const auto data = Json::parse(std::ifstream(file));
@@ -282,6 +296,16 @@ namespace StudioProject
             note("工作区保存失败    " + result.error().message);
             std::cerr << result.error().describe() << '\n';
             return;
+        }
+        if (!checkpoint_drafts)
+        {
+            std::error_code ec;
+            auto            base = Workspace::state_dir();
+            fs::create_directories(base, ec);
+            if (!ec)
+            {
+                (void)publish_json(base / "last.json", Path {settings.file.native()}.path());
+            }
         }
         if (recovery_blocked)
         {

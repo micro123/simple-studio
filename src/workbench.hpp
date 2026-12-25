@@ -1,5 +1,6 @@
 #pragma once
 #include "project_properties.hpp"
+#include <libsimple/native_gui/property_grid.hpp>
 #include "selection_properties.hpp"
 #include <libsimple/native_gui/value_editors.hpp>
 #include "regression.hpp"
@@ -36,10 +37,11 @@ namespace StudioProject
             Point         scroll;
         };
 
-        std::set<str>       favorites;
-        std::map<str, View> views;
-        bool                light {};
-        void                load();
+        std::set<str>                favorites;
+        std::map<str, View>          views;
+        bool                         light {};
+        void                         load();
+        static std::filesystem::path state_dir();
     };
 
     class Workbench
@@ -133,9 +135,17 @@ namespace StudioProject
         Button                  *stop_preview_button {};
         void                     preview_changed(bool resources = false);
         void                     start_preview(bool alternate = false);
-        ItemsView               *properties {};
+        PropertyGrid            *properties {};
+        ComboBox                *field_selector {};
+        Container               *binding_editor {};
+        std::optional<size_t>    selected_field, grid_node;
+        str                      reference_caption;
+        bool                     expanded_uses {};
         ListBox                 *references {};
-        TextBlock               *detail {}, *count {};
+        TextBlock               *detail {}, *count {}, *field_help {};
+        Button                  *group_fields {}, *sort_fields {}, *filter_fields {};
+        bool                     grouped {true}, filtering {};
+        void                     update_property_view();
         TextBox                 *input {};
         Button                  *apply {}, *write {};
         bool                     inspecting {};
@@ -147,6 +157,7 @@ namespace StudioProject
         TextSelection            last_selection {};
         void                     toggle_panel(const str &key);
         void                     sync_properties(bool rebuild = false);
+        void                     bind_source(size_t node);
         void                     select_field(size_t row, bool highlight);
         void                     follow_use();
         void                     apply_field();
@@ -228,8 +239,8 @@ namespace StudioProject
                                         std::function<void(Result<str>)> complete = {});
         Popup               *suggestions {};
         CommandPalette      *palette {};
-        ComboBox            *boolean {};
-        void                 suggest();
+
+        void suggest();
         enum class StructureEdit
         {
             Insert,
@@ -340,7 +351,13 @@ namespace StudioProject
             start_preview();
         }
 
-        void project_center(str button = {});
+        void                  project_center(str button = {});
+        void                  show_home();
+        void                  show_inspector();
+        DockItem             *inspector_pane {};
+        std::function<void()> build_inspector;
+        SubProcessOptions     project_command(std::vector<str> args);
+        void                  open_project_at(str directory);
 
         ~Workbench()
         {

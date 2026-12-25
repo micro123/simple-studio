@@ -494,6 +494,7 @@ def main():
         "operation",
         choices=[
             "center",
+            "pack",
             "new",
             "wizard",
             "recent",
@@ -525,6 +526,20 @@ def main():
     a = parser.parse_args()
     plan = Plan(a.root)
     op = a.operation
+    if op == "pack":
+        import release_panel
+        import time
+
+        os.environ.setdefault("STUDIO_PYTHON_HOME", sys.base_prefix)
+        os.environ["STUDIO_PYTHON"] = sys.executable
+        job = release_panel.Release(plan.root, "pack")
+        while not job.done():
+            time.sleep(0.1)
+        status, report = job.result()
+        if not job.succeeded:
+            raise ValueError(status + " " + report)
+        print(status, job.folder)
+        return
     if op == "center":
         env = dict(
             os.environ,
