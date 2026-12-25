@@ -3,9 +3,9 @@ component Main {
         Padding: 20; Gap: resource("space"); Flex: 1; Background: resource("background");
         FontFamily: resource("family"); Foreground: resource("ink");
         TextBlock Heading { Text: resource("amountLabel"); FontSize: 22; Wrap: false; }
-        TextBox Amount { Height: 38; Text: resource("script.amount"); CompleteOnEnter: true;
-            on EditCompleted { script.CallText("save", arg0) }
+        TextBox Amount { Height: 38; Text: script.amount; CompleteOnEnter: true;
+            on EditCompleted { script.save(arg0) }
         }
-        TextBlock Message { Text: resource("script.message"); Wrap: false; }
+        TextBlock Message { Text: script.message; Wrap: false; }
     }
 }

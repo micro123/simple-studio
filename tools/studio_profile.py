@@ -224,7 +224,7 @@ def benchmark(out):
         page.write_text(
             (project / "Main.gui")
             .read_text()
-            .replace('on Click { script.Call("toggle") }', "")
+            .replace("on Click { script.toggle() }", "")
         )
         return dict(
             scene="Scope / 600x320 / 32 points / 120 ms / frames 2..21",

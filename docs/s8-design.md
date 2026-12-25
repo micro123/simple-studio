@@ -24,3 +24,17 @@ cmake --build build-s1 --target simple-studio studio-project-tests
 ctest --test-dir build-s1 --output-on-failure
 python -B tests/project_design_win32.py build-s1/simple-studio.exe
 ```
+
+## M19 绑定与事件
+
+拆分视图中，选中控件并筛选目标属性，点「绑定」查看可用字段、类型及写入限制。模型字段直接使用 `script.count` 等路径。可写文本可用 `bind(script.draft)`，显式 setter 沿用配置的单文本参数命令。自定义写回需在源码核对。点「事件」可定位已有声明，给 Button 的 Click 或 TextBox 的 EditCompleted 选择参数匹配的命令。已有标准脚本调用可跳到方法。具名按钮没有 Click 时可通过项目工具预览并生成页面和脚本改动，应用后回到工作台按 F5 重读。命令由预览配置描述，任意事件表达式仍通过源码维护。
+
+基于 Studio `1777881` 增加 M19 改动。Windows x64、150% 缩放，开发构建目录中复跑。
+
+```powershell
+$env:STUDIO_BUILD = (Resolve-Path build-m6).Path
+python -B tests/m15_script_acceptance.py
+python -B tests/project_events_win32.py build-m6/simple-studio.exe build-m6/_deps/libsimple/tools/simple-app-host/simple-app-host.exe
+```
+
+两组通过。静态生成覆盖 Python 和 Lua 的事件、跳转位置和撤销。实际窗口从无事件、固定文本的临时计数器生成字段和 Click，保存后用 Lua 宿主打开，点击前后检查数字区域变化，实看读数 0 变为 1。另实看深浅主题的字段、事件菜单，核对键盘选择、搜索焦点、遮挡与文字裁切，定位到 Lua 第 11 行的 increment。另用 Python 宿主启动迁移后的 ledger，核对两条记录和金额。未执行 X11 脚本。

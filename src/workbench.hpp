@@ -229,7 +229,7 @@ namespace StudioProject
 
         TextBlock           *palette_title {};
         void                 browse_resources();
-        void                 design_options(bool theme);
+        void                 design_options(bool theme, bool events = false);
         bool                 empty_items {};
         std::optional<bool>  preview_dark;
         std::optional<str>   preview_language;

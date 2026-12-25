@@ -60,7 +60,8 @@ namespace
                     color = {.5f, .86f, .76f, 1};
                 }
                 else if (previous == "def" || previous == "class" ||
-                         (lua && pos >= 14 && source.substr(pos - 14, 14) == "function self:"))
+                         (lua && ((pos >= 14 && source.substr(pos - 14, 14) == "function self:") ||
+                                  (pos >= 9 && source.substr(pos - 9, 9) == ".actions:"))))
                 {
                     members[word] = pos;
                     color         = {.5f, .78f, 1, 1};
@@ -86,7 +87,7 @@ namespace
 int main(int argc, char **argv)
 try
 {
-    if (argc < 2 || argc > 3)
+    if (argc < 2 || argc > 4 || (argc == 4 && str(argv[2]) != "--member"))
     {
         return 2;
     }
@@ -232,6 +233,20 @@ try
             return false;
         });
     window.focus(editor->id());
+    if (argc == 4)
+    {
+        language.scan(doc->view());
+        auto it = language.members.find(argv[3]);
+        if (it != language.members.end())
+        {
+            take(editor->select({it->second, it->second + it->first.size()}));
+            take(info->set_text("Definition    " + it->first));
+        }
+        else
+        {
+            take(info->set_text("No matching member"));
+        }
+    }
     if (argc == 3)
     {
         size_t pos = std::min<size_t>(std::stoull(argv[2]), doc->view().size());

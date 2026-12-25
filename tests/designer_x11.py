@@ -244,7 +244,7 @@ def bindings(root):
         v.key("F6")
         v.xdo("type", "--delay", 45, "text")
         v.expect("Text   ·   只读 绑定")
-        v.click(995, 426)
+        v.click(951, 426)
         v.expect("数据绑定")
         v.key("ctrl+a")
         v.xdo("type", "--delay", 45, "script.message")
@@ -254,15 +254,15 @@ def bindings(root):
         v.expect("dirty=0")
         v.click(373, 210)
         v.expect("Button  Add")
-        v.click(995, 426)
-        v.expect("数据绑定")
+        v.click(1001, 426)
+        v.expect("事件")
         v.key("ctrl+a", *"query", "Return")
         # The next layout can replace the status message before presentation.
         # Verify the edit itself, then verify its inverse on disk.
         v.expect("dirty=1")
         v.key("ctrl+s")
         v.expect("dirty=0")
-        assert 'on Click { script.Call("query") }' in next(
+        assert "on Click { script.query() }" in next(
             line for line in page.read_text().splitlines() if "Button Add" in line
         )
         v.key("ctrl+z")
@@ -284,8 +284,10 @@ def bindings(root):
         v.close()
     assert page.read_bytes() == (EXAMPLES / "ledger" / "Main.gui").read_bytes()
     edit = project / "Edit.gui"
-    text = edit.read_text().replace('Text: resource("script.amount"); CompleteOnEnter: true;', 'Text: "demo";')
-    text = text.replace('on EditCompleted { script.CallText("save", arg0) }', '')
+    text = edit.read_text().replace(
+        "Text: script.amount; CompleteOnEnter: true;", 'Text: "demo";'
+    )
+    text = text.replace("on EditCompleted { script.save(arg0) }", "")
     edit.write_text(text)
     with design(project, "Edit.gui") as v:
         v.click(430, 210)
@@ -293,7 +295,7 @@ def bindings(root):
         v.key("F6")
         v.xdo("type", "--delay", 45, "text")
         v.expect("Text   ·")
-        v.click(995, 426)
+        v.click(951, 426)
         v.expect("数据绑定")
         v.key("ctrl+a")
         v.xdo("type", "--delay", 45, "EditCompleted")
@@ -302,10 +304,10 @@ def bindings(root):
         v.key("ctrl+s")
         v.expect("dirty=0")
         saved = edit.read_text()
-        assert 'resource("script.amount")' in saved and 'script.CallText("save", arg0)' in saved
+        assert "script.amount" in saved and "script.save(arg0)" in saved
         # Switching to one-way must remove the generated writeback in the same undo step.
         v.click(430, 210)
-        v.click(995, 426)
+        v.click(951, 426)
         v.expect("数据绑定")
         v.key("ctrl+a")
         v.xdo("type", "--delay", 45, "script.message")
@@ -313,7 +315,7 @@ def bindings(root):
         v.expect("dirty=1")
         v.key("ctrl+s")
         v.expect("dirty=0")
-        assert 'script.CallText("save"' not in edit.read_text()
+        assert "script.save(" not in edit.read_text()
         v.close()
 
 

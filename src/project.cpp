@@ -311,6 +311,11 @@ namespace StudioProject
                       {
                           design_options(false);
                       });
+        design_action("EventAttribute",
+                      [this]
+                      {
+                          design_options(false, true);
+                      });
         design_action("ThemeAttribute",
                       [this]
                       {

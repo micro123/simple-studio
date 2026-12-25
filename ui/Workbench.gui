@@ -402,10 +402,13 @@ component PropertyPane {
                 Grid.Row: 0; Grid.Column: 0; ColumnSpec: "*"; RowSpec: "auto,*,1,auto";
                 Padding: "4 4"; Gap: 2; Style: "Side";
                 Grid SelectionHeader { Visibility: "Collapsed"; Grid.Row: 0; Grid.Column: 0; Height: 60; ColumnSpec: "*"; RowSpec: "26,30"; Gap: 4;
-                    Grid { ColumnSpec: "*,46,46"; RowSpec: "*"; Gap: 4;
+                    Grid { ColumnSpec: "*,46,46,46"; RowSpec: "*"; Gap: 4;
                         TextBlock SelectionLabel { FontWeight: 600; VerticalAlignment: "Center"; Wrap: false; ScrollOnOverflow: true; }
-                        Button BindAttribute { SemanticName: "绑定字段与命令"; MinHeight: 0; MinWidth: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                        Button BindAttribute { SemanticName: "绑定数据字段"; MinHeight: 0; MinWidth: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
                             TextBlock { Text: "绑定"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
+                        }
+                        Button EventAttribute { SemanticName: "配置控件事件"; MinHeight: 0; MinWidth: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                            TextBlock { Text: "事件"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                         }
                         Button ThemeAttribute { SemanticName: "主题与资源"; MinHeight: 0; MinWidth: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
                             TextBlock { Text: "主题"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }

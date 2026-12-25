@@ -9,7 +9,7 @@ namespace StudioProject
     using StudioProfile::Json;
     namespace fs = std::filesystem;
 
-    void Workbench::design_options(bool theme)
+    void Workbench::design_options(bool theme, bool events)
     {
         if (!current_design())
         {
@@ -33,7 +33,7 @@ namespace StudioProject
             options.push_back({std::to_string(actions.size()), std::move(title), std::move(detail), bool(action)});
             actions.push_back(std::move(action));
         };
-        auto title = theme ? str("主题与资源") : str("数据绑定");
+        auto title = theme ? str("主题与资源") : events ? str("事件") : str("数据绑定");
         if (theme)
         {
             auto night = preview_dark.value_or(config.value("dark", dark));
@@ -168,7 +168,7 @@ namespace StudioProject
         }
         else
         {
-            if (config.contains("sample") && config.at("sample").contains("items"))
+            if (!events && config.contains("sample") && config.at("sample").contains("items"))
             {
                 add(empty_items ? "恢复模拟列表" : "预览空列表", "不启动业务脚本",
                     [this]
@@ -177,213 +177,246 @@ namespace StudioProject
                         design_file.reset();
                     });
             }
-            if (selected.size() != 1 || !attribute_index)
+            if (selected.size() != 1 || (!events && !attribute_index))
             {
                 note("请先选择一个控件和目标属性");
                 return;
             }
-            const auto &field = attributes[*attribute_index];
-            const auto &node  = index.files[*active].session.document()->snapshot()->nodes.at(design_node - 1);
-            title += "    ·    " + node.type + "." + field.name;
-            auto schema   = config.value("bindings", Json::object());
-            auto fields   = schema.value("fields", Json::object());
-            auto commands = schema.value("commands", Json::object());
-#ifdef STUDIO_PROJECT_TOOL
-            if (node.type == "Button" && !node.name.empty() && !node.dynamic)
+
+            const auto &node = index.files[*active].session.document()->snapshot()->nodes.at(design_node - 1);
+            title += "    ·    " + (node.name.empty() ? node.type : node.name);
+            auto       schema   = config.value("bindings", Json::object());
+            auto       fields   = schema.value("fields", Json::object());
+            auto       commands = schema.value("commands", Json::object());
+            const bool input    = node.type == "TextBox";
+            const bool button   = node.type == "Button";
+            if (events)
             {
-                add("新建脚本命令    " + node.name, "预览 Click 和脚本方法",
-                    [this, name = node.name]
-                    {
-                        project_center(name);
-                    });
-            }
-#endif
-            if (options.empty() &&
-                (!fields.is_object() || !commands.is_object() || (fields.empty() && commands.empty())))
-            {
-                note("缺少 bindings.fields 或 commands 静态描述    仍可查看源码");
-                return;
-            }
-            const auto id        = field.type ? field.type->id() : null_type_id();
-            const bool input     = node.type == "TextBox";
-            const bool button    = node.type == "Button";
-            auto       writeback = [&](const str &path, const Json &spec) -> str
-            {
-                if (!spec.value("writable", false))
+                auto event = button ? "Click" : "EditCompleted";
+
+                str existing;
+                for (const auto &item : node.events)
                 {
-                    return {};
-                }
-                auto       setter = spec.value("setter", str {});
-                const bool script = path.starts_with("script.");
-                if (!setter.empty() && commands.contains(setter) && commands.at(setter) == Json::array({"string"}))
-                {
-                    return script ? "script.CallText(" + Json(setter).dump() + ", arg0)" : "model." + setter + "(arg0)";
-                }
-                if (script && setter.empty() && path.find('.', 7) == str::npos)
-                {
-                    return "script.SetText(" + Json(path.substr(7)).dump() + ", arg0)";
-                }
-                return {};
-            };
-            // Only replace an existing writeback if it matches the selected field and the generated action exactly.
-            std::vector<UiSourceReplacement> remove;
-            bool                             custom = false;
-            if (input && field.name == "Text")
-            {
-                auto literal = field.literal;
-                for (const auto &handler : node.events)
-                {
-                    if (handler.name != "Changed" && handler.name != "EditCompleted")
-                    {
-                        continue;
-                    }
-                    const auto range = handler.declaration;
+                    const auto range = item.declaration;
                     auto       source =
                         index.files[*active].session.document()->text().substr(range.begin, range.end - range.begin);
-                    bool generated = false;
-                    for (const auto &[path, spec] : fields.items())
+                    if (item.name == event)
                     {
-                        auto expression = path.starts_with("script.") ? "resource(" + Json(path).dump() + ")" : path;
-                        auto action     = writeback(path, spec);
-                        if (literal == expression && !action.empty() &&
-                            source == "on " + handler.name + " { " + action + " }")
-                        {
-                            remove.push_back({range, source, {}});
-                            generated = true;
-                            break;
-                        }
+                        existing = source;
                     }
-                    custom |= !generated;
+                    add("定位    " + item.name, source,
+                        [this, range]
+                        {
+                            auto file = *active;
+                            toggle_design();
+                            open(file, range, true);
+                        });
                 }
-            }
-            auto mock =
-                StudioProfile::resources(root, config, preview_language.value_or(config.value("language", str("en"))),
-                                         preview_dark.value_or(config.value("dark", dark)));
-            if (!mock)
-            {
-                note(mock.error().message);
-                return;
-            }
-            for (auto &[path, spec] : fields.items())
-            {
-                if (!spec.is_object() || !spec.contains("type") || !spec.at("type").is_string())
+#ifdef STUDIO_PROJECT_TOOL
+                if (button && !node.name.empty() && !node.dynamic && existing.empty())
                 {
-                    continue;
+                    add("新建脚本命令    " + node.name, "预览 Click 和脚本方法",
+                        [this, name = node.name]
+                        {
+                            project_center(name);
+                        });
                 }
-                auto type   = spec.at("type").get<str>();
-                bool script = path.starts_with("script.");
-                if (script && type != "items")
+#endif
+                for (auto &[name, args] : commands.items())
                 {
-                    if (!mock->contains(path))
+
+                    const auto script = schema.value("root", str("script")) == "script";
+                    if ((!input && !button) || (button && args != Json::array()) ||
+                        (input && !args.empty() && args != Json::array({"string"})))
                     {
-                        add(path, "未配置对应的模拟资源");
+                        add(str(existing.empty() ? "绑定命令    " : "替换事件    ") + name,
+                            args.dump() + " · 事件参数不匹配");
                         continue;
                     }
-                    auto &sample = mock->at(path);
-                    if ((type == "string" && !sample.is_string()) || (type == "number" && !sample.is_number()) ||
-                        (type == "bool" && !sample.is_boolean()))
+                    auto action = str(script ? "script." : "model.") + name + (args.empty() ? "()" : "(arg0)");
+                    if (script && existing == "on " + str(event) + " { " + action + " }")
                     {
-                        add(path, "模拟资源与字段类型不匹配");
+                        add("转到方法    " + name, "打开脚本定义",
+                            [this, name]
+                            {
+                                auto app_path = StudioProfile::local(root, "app.json");
+                                if (!app_path)
+                                {
+                                    note("找不到项目 app.json");
+                                    return;
+                                }
+                                auto file = read_ui_source_file(*app_path);
+                                if (!file)
+                                {
+                                    note(file.error().message);
+                                    return;
+                                }
+                                auto app = Json::parse(file->text, nullptr, false);
+                                if (!app.contains("script") || !app["script"].contains("entry") ||
+                                    !app["script"]["entry"].is_string())
+                                {
+                                    note("项目缺少脚本入口");
+                                    return;
+                                }
+                                auto path = StudioProfile::local(root, app["script"]["entry"].get<fs::path>());
+                                if (!path)
+                                {
+                                    note(path.error().message);
+                                    return;
+                                }
+                                SubProcessOptions options;
+#ifdef _WIN32
+                                options.executable = take(current_module_path()).parent() / "studio-script-editor.exe";
+#else
+                        options.executable=take(current_module_path()).parent()/"studio-script-editor";
+#endif
+                                options.arguments = {path->path(), "--member", name};
+                                SubProcess child;
+                                if (auto status = child.start(std::move(options)); !status)
+                                {
+                                    note(status.error().message);
+                                    return;
+                                }
+                                take(child.detach_checked());
+                                note("已打开脚本方法    " + name);
+                            });
                         continue;
                     }
-                }
-                bool compatible = (type == "string" && id == get_type_id<str>()) ||
-                                  (type == "bool" && id == get_type_id<bool>()) ||
-                                  (type == "number" &&
-                                   (field.name == "Text" || id == get_type_id<float>() || id == get_type_id<double>()));
-                auto expression = script ? "resource(" + Json(path).dump() + ")" : path;
-                str  detail     = type + (spec.value("writable", false) ? " · 可写    " : " · 只读    ") +
-                                  spec.value("constraint", str {});
-                auto apply      = [this, expression, name = field.name, remove](str event, str action)
-                {
-                    auto   doc   = take(projection->candidate(index.files[*active]));
-                    auto   types = TypeDB::instance().snapshot();
-                    Status status;
-                    if (!remove.empty())
-                    {
-                        status = doc->apply(doc->revision(), remove);
-                    }
-                    if (status)
-                    {
-                        status = doc->set_expression(types, doc->revision(), design_node, name, expression, true);
-                    }
-                    if (status && event == "EditCompleted")
-                    {
-                        status =
-                            doc->set_expression(types, doc->revision(), design_node, "CompleteOnEnter", "true", true);
-                    }
-                    if (status && !event.empty())
-                    {
-                        status = doc->set_event(types, doc->revision(), design_node, event, action, true);
-                    }
-                    if (!status)
-                    {
-                        note(status.error().message);
-                        return;
-                    }
-                    commit_design(doc->text(), design_node);
-                    note("已配置绑定    " + name + "    " + expression + "    " + event);
-                };
-                if (!compatible)
-                {
-                    add(path, detail + " · 目标类型不匹配");
-                    continue;
-                }
-                if (custom)
-                {
-                    add(path, "已有自定义输入事件，请在源码核对写回逻辑");
-                    continue;
-                }
-                add("单向    " + path, detail,
-                    [apply]
-                    {
-                        apply({}, {});
-                    });
-                if (!input || field.name != "Text" || !spec.value("writable", false))
-                {
-                    continue;
-                }
-                auto action = writeback(path, spec);
-                if (action.empty())
-                {
-                    add("双向    " + path, "缺少单文本参数的写回命令");
-                    continue;
-                }
-                for (str event : {"EditCompleted", "Changed"})
-                {
-                    add("双向    " + path + (event == "Changed" ? "    输入时" : "    回车确认"),
-                        detail + "    " + event,
-                        [apply, event, action]
+                    add(str(existing.empty() ? "绑定命令    " : "替换事件    ") + name, str(event) + "    " + action,
+                        [this, action, event, input]
                         {
-                            apply(event, action);
+                            auto   doc   = take(projection->candidate(index.files[*active]));
+                            auto   types = TypeDB::instance().snapshot();
+                            Status status;
+                            if (input)
+                            {
+                                status = doc->set_expression(types, doc->revision(), design_node, "CompleteOnEnter",
+                                                             "true", true);
+                            }
+                            if (status)
+                            {
+                                status = doc->set_event(types, doc->revision(), design_node, event, action, true);
+                            }
+                            if (!status)
+                            {
+                                note(status.error().message);
+                                return;
+                            }
+                            commit_design(doc->text(), design_node);
+                            note("已配置事件    " + action);
                         });
                 }
             }
-            for (auto &[name, args] : commands.items())
+            else
             {
-                auto       event  = button ? "Click" : "EditCompleted";
-                const auto script = schema.value("root", str("script")) == "script";
-                if ((!input && !button) || (button && args != Json::array()) ||
-                    (input && args != Json::array({"string"})))
+                const auto &field = attributes[*attribute_index];
+                title += "." + field.name;
+                const auto id        = field.type ? field.type->id() : null_type_id();
+                auto       writeback = [&](const str &path, const Json &spec) -> str
                 {
-                    add("命令    " + name, args.dump() + " · 事件参数不匹配");
-                    continue;
+                    if (!spec.value("writable", false))
+                    {
+                        return {};
+                    }
+                    auto       setter = spec.value("setter", str {});
+                    const bool script = path.starts_with("script.");
+                    if (!setter.empty() && commands.contains(setter) && commands.at(setter) == Json::array({"string"}))
+                    {
+                        return str(script ? "script." : "model.") + setter + "(arg0)";
+                    }
+
+                    return {};
+                };
+                // Only replace an existing writeback if it matches the selected field and the generated action exactly.
+                std::vector<UiSourceReplacement> remove;
+                bool                             custom = false;
+                if (input && field.name == "Text")
+                {
+                    auto literal = field.literal;
+                    for (const auto &handler : node.events)
+                    {
+                        if (handler.name != "Changed" && handler.name != "EditCompleted")
+                        {
+                            continue;
+                        }
+                        const auto range = handler.declaration;
+                        auto source = index.files[*active].session.document()->text().substr(range.begin,
+                                                                                             range.end - range.begin);
+                        bool generated = false;
+                        for (const auto &[path, spec] : fields.items())
+                        {
+                            const auto &expression = path;
+                            auto        action     = writeback(path, spec);
+                            if (literal == expression && !action.empty() &&
+                                source == "on " + handler.name + " { " + action + " }")
+                            {
+                                remove.push_back({range, source, {}});
+                                generated = true;
+                                break;
+                            }
+                        }
+                        custom |= !generated;
+                    }
                 }
-                auto action = script ? (button ? "script.Call(" : "script.CallText(") + Json(name).dump() +
-                                           (button ? ")" : ", arg0)")
-                                     : "model." + name + (button ? "()" : "(arg0)");
-                add("命令    " + name, str(event) + "    " + action,
-                    [this, action, event, input]
+                auto mock = StudioProfile::resources(root, config,
+                                                     preview_language.value_or(config.value("language", str("en"))),
+                                                     preview_dark.value_or(config.value("dark", dark)));
+                if (!mock)
+                {
+                    note(mock.error().message);
+                    return;
+                }
+                for (auto &[path, spec] : fields.items())
+                {
+                    if (!spec.is_object() || !spec.contains("type") || !spec.at("type").is_string())
+                    {
+                        continue;
+                    }
+                    auto type   = spec.at("type").get<str>();
+                    bool script = path.starts_with("script.");
+                    if (script && type != "items")
+                    {
+                        if (!mock->contains(path))
+                        {
+                            add(path, "未配置对应的模拟资源");
+                            continue;
+                        }
+                        auto &sample = mock->at(path);
+                        if ((type == "string" && !sample.is_string()) || (type == "number" && !sample.is_number()) ||
+                            (type == "bool" && !sample.is_boolean()))
+                        {
+                            add(path, "模拟资源与字段类型不匹配");
+                            continue;
+                        }
+                    }
+                    bool        compatible = (type == "string" && id == get_type_id<str>()) ||
+                                             (type == "bool" && id == get_type_id<bool>()) ||
+                                             (type == "number" && (field.name == "Text" || id == get_type_id<float>() ||
+                                                                   id == get_type_id<double>()));
+                    const auto &expression = path;
+                    str         detail     = type + (spec.value("writable", false) ? " · 可写    " : " · 只读    ") +
+                                             spec.value("constraint", str {});
+                    auto        apply      = [this, expression, name = field.name, remove](str event, str action)
                     {
                         auto   doc   = take(projection->candidate(index.files[*active]));
                         auto   types = TypeDB::instance().snapshot();
                         Status status;
-                        if (input)
+                        if (!remove.empty())
+                        {
+                            status = doc->apply(doc->revision(), remove);
+                        }
+                        if (status)
+                        {
+                            status =
+                                doc->set_expression(types, doc->revision(), design_node, name,
+                                                    event == "bind" ? "bind(" + expression + ")" : expression, true);
+                        }
+                        if (status && event == "EditCompleted")
                         {
                             status = doc->set_expression(types, doc->revision(), design_node, "CompleteOnEnter", "true",
                                                          true);
                         }
-                        if (status)
+                        if (status && !event.empty() && event != "bind")
                         {
                             status = doc->set_event(types, doc->revision(), design_node, event, action, true);
                         }
@@ -393,8 +426,52 @@ namespace StudioProject
                             return;
                         }
                         commit_design(doc->text(), design_node);
-                        note("已配置事件    " + action);
-                    });
+                        note("已配置绑定    " + name + "    " + expression + "    " + event);
+                    };
+                    if (!compatible)
+                    {
+                        add(path, detail + " · 目标类型不匹配");
+                        continue;
+                    }
+                    if (custom)
+                    {
+                        add(path, "已有自定义输入事件，请在源码核对写回逻辑");
+                        continue;
+                    }
+                    add("单向    " + path, detail,
+                        [apply]
+                        {
+                            apply({}, {});
+                        });
+                    if (!input || field.name != "Text" || !spec.value("writable", false))
+                    {
+                        continue;
+                    }
+                    if (script && spec.value("setter", str {}).empty())
+                    {
+                        add("双向    " + path, "输入时写回模型",
+                            [apply]
+                            {
+                                apply("bind", {});
+                            });
+                        continue;
+                    }
+                    auto action = writeback(path, spec);
+                    if (action.empty())
+                    {
+                        add("双向    " + path, "缺少单文本参数的写回命令");
+                        continue;
+                    }
+                    for (str event : {"EditCompleted", "Changed"})
+                    {
+                        add("双向    " + path + (event == "Changed" ? "    输入时" : "    回车确认"),
+                            detail + "    " + event,
+                            [apply, event, action]
+                            {
+                                apply(event, action);
+                            });
+                    }
+                }
             }
         }
         if (options.empty())
