@@ -87,7 +87,7 @@ class ObservableList(list):
 
     def _publish(self):
         if self._changed:
-            self._changed(deepcopy(self))
+            self._changed(deepcopy(list(self)))
 
     def append(self, value):
         super().append(value)
