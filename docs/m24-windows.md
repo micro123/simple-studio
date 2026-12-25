@@ -26,3 +26,21 @@ python -B tools/windows_delivery.py build-m6 build-m6/Studio24Final.zip build-m6
 - [x] 本机持续回归。Studio CTest 11 项通过，框架源码、运行时与分析三个测试目标通过。搬移、独立工具、七份 ZIP 和共享 DLL 核验通过。截图和日志由上述命令重建，未提交运行产物。
 - [ ] S29 仍需独立全新 Windows。当前只在开发机执行了受限环境启动和两轮应用交互。
 - [ ] S30 仍需 100% 和 200% 物理桌面复测。当前会话只能证明 150% 实测结果，未执行其他平台验收。
+
+## S29 独立交互验收包
+
+以 Studio 141177e 的安装包和测试、libsimple 753ccb9d 为基线。复用发布面板的部署器、回归计划和 Windows 交互用例。交付工具新增 interaction.zip，含独立测试解释器、观察程序和测试脚本。五份应用 ZIP 内容不变。生成交付目录时仍需开发环境。
+
+```powershell
+python -B tools/windows_delivery.py build-m6 build-m6/Studio24Final.zip build-m6/sdk23 build-m6/delivery29 --samples build-m6/samples24
+```
+
+在目标机仅复制五份应用 ZIP、interaction.zip、manifest.json 和 clean_windows.ps1 至同一目录。保留交互式桌面，在可信交付目录运行以下命令，输出目录每次使用新名称。无需安装 Studio、SDK 或系统 Python。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\clean_windows.ps1 -Output ".\独立 验收1" -Interaction
+```
+
+脚本先逐包核对摘要、通过 start.cmd 启动并正常关闭，之后才解压独立测试环境。加上 -Interaction 后每包另行部署、连续运行两轮，共用该包自己的数据目录。应用 PATH 仅含系统目录。检查每包的 `<kind>-interaction/status.json` 和 run-1、run-2 下的 results/results.json。启动日志为 startup.log，交互日志及截图位于 results/deployed/main/interaction。任一用例失败时命令以非零状态退出。
+
+本机 Windows PowerShell 5.1 限制 PATH 后复测，五包启动与退出通过，十轮结果逐项核对通过。实际查看原生仪表盘、Lua 和 Python 计数 2、混合波形恢复后的 32 根柱、账本编辑窗和导入后的列表与页脚，两枚 CSV 按钮均可见。桌面 3840 × 2160，144 DPI。此结果只覆盖开发机，独立全新系统仍待复测。

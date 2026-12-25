@@ -1,8 +1,12 @@
 # Use only with a trusted delivery. No SDK or system Python required.
-param([Parameter(Mandatory)][string]$Output)
+param(
+    [Parameter(Mandatory)][string]$Output,
+    [switch]$Interaction
+)
 
 $ErrorActionPreference = 'Stop'
-$packages = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') -Raw | ConvertFrom-Json | Where-Object kind)
+$manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') -Raw | ConvertFrom-Json
+$packages = @($manifest | Where-Object kind)
 if (($packages.kind | Sort-Object) -join ',' -ne 'books,lua,mixed,native,python') {
     throw 'Expected exactly five sample packages'
 }
@@ -40,4 +44,22 @@ foreach ($package in $packages) {
         throw "Exit failed for $exe"
     }
     Write-Output ("PASS {0} {1} {2}" -f $package.kind, $meta.version, $package.sha256)
+}
+
+if ($Interaction) {
+    $runner = Join-Path $work.FullName 'observer'
+    $archive = Join-Path $PSScriptRoot 'interaction.zip'
+    $record = $manifest | Where-Object file -eq 'interaction.zip'
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne $record.sha256) {
+        throw 'Invalid interaction archive'
+    }
+    Expand-Archive -LiteralPath $archive -DestinationPath $runner
+    foreach ($package in $packages) {
+        $result = Join-Path $work.FullName ($package.kind + '-interaction')
+        $zip = Join-Path $PSScriptRoot $package.file
+        & (Join-Path $runner 'python.exe') -E -s -B -X utf8 (Join-Path $runner 'tools/studio_release.py') deploy $zip `
+            --version $package.version --plan (Join-Path $runner 'tests/release.json') `
+            --observe 'count,stats,action,summary' --restart --out $result
+        if ($LASTEXITCODE) { throw "Interaction failed for $($package.kind) in $result" }
+    }
 }

@@ -3,10 +3,10 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import shutil
 import subprocess as sp
 import zipfile
+from pathlib import Path
 
 KINDS = ("native", "lua", "python", "mixed", "books")
 
@@ -122,7 +122,7 @@ def main():
     records = []
     for archive in out.glob("*.zip"):
         with archive.open("rb") as stream:
-            records.append(dict(file=archive.name, sha256=sha(stream)))
+            records.append({"file": archive.name, "sha256": sha(stream)})
     if args.samples:
         for kind in KINDS:
             base = args.samples / kind / "build-release-windows"
@@ -156,9 +156,48 @@ def main():
             name = f"{kind}-{meta['version']}.zip"
             shutil.copy2(package, out / name)
             records.append(
-                dict(file=name, sha256=digest, kind=kind, version=meta["version"])
+                {
+                    "file": name,
+                    "sha256": digest,
+                    "kind": kind,
+                    "version": meta["version"],
+                }
             )
         shutil.copy2(Path(__file__).with_name("clean_windows.ps1"), out)
+        # Keep the observer separate from the five application search paths.
+        runner = out / "interaction.zip"
+        with (
+            zipfile.ZipFile(args.studio) as z,
+            zipfile.ZipFile(runner, "w", zipfile.ZIP_DEFLATED) as bundle,
+        ):
+            for member in z.namelist():
+                if not member.startswith(prefix) or member.endswith("/"):
+                    continue
+                name = member[len(prefix) :]
+                if (
+                    name.startswith(("DLLs/", "Lib/", "python3", "vcruntime", "msvcp"))
+                    or name == "python.exe"
+                    or name
+                    in {
+                        "tools/authoring.py",
+                        "tools/diagnostics.py",
+                        "tools/minimal_project.py",
+                        "tools/studio_ci.py",
+                        "tools/studio_project.py",
+                        "tools/studio_release.py",
+                    }
+                ):
+                    bundle.writestr(name, z.read(member))
+            tests = Path(__file__).resolve().parents[1] / "tests"
+            for name in (
+                "release.json",
+                "release_win32.py",
+                "project_navigation_win32.py",
+                "picker_win32.py",
+            ):
+                bundle.write(tests / name, "tests/" + name)
+        with runner.open("rb") as stream:
+            records.append({"file": runner.name, "sha256": sha(stream)})
     (out / "manifest.json").write_text(
         json.dumps(records, indent=2) + "\n", encoding="utf8"
     )
