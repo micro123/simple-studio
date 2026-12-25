@@ -87,6 +87,8 @@ elif kind == "mixed":
     )
     main.click(524, 44)
     wait(lambda v: v.get("action") == "Start")
+    # Allow the button to leave its busy state before a separate resume click.
+    time.sleep(0.25)
     main.click(524, 44)
     wait(lambda v: v.get("action") == "Pause")
 elif kind in ("lua", "python"):

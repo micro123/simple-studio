@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import filecmp
 import json
 import os
 import shutil
@@ -308,6 +309,14 @@ def check(plan, cfg):
         )
         if not sdk.is_file():
             errors.append("studio.json sdk 路径无效 " + str(sdk))
+        elif INSTALLED:
+            runtime = sdk.resolve().parents[3] / "bin/native_gui.dll"
+            if not runtime.is_file() or not filecmp.cmp(
+                runtime, BUILD / "native_gui.dll", shallow=False
+            ):
+                errors.append(
+                    f"SDK 与工作台的 native_gui.dll 不匹配，请使用同批 SDK：{runtime}"
+                )
     if cfg["preview_host"] and not Path(cfg["preview_host"]).is_file():
         errors.append("preview_host 不存在")
     if errors:
@@ -468,6 +477,8 @@ def main():
             STUDIO_OBSERVE=a.observe,
             STUDIO_TOOLS=str(ROOT / "tools"),
         )
+        if INSTALLED:
+            env["PYTHONHOME"] = str(ROOT)
         return sp.call(
             [HOST, ROOT / "ui/project", *HOST_OPTIONS],
             env=env,

@@ -11,6 +11,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.environ["STUDIO_TOOLS"])
 import studio_project as projects
+import release_panel as release
 from diagnostics import Diagnostics
 from authoring import BUILD, Plan, STATE, dump, local, pages_of, parse, references
 
@@ -27,6 +28,9 @@ fields = dict(
     binding=False,
     exception=False,
     undoable=False,
+    busy=False,
+    idle=True,
+    dark=os.environ.get("STUDIO_LIGHT") != "1",
 )
 descriptor = {
     "module_id": "studio.projects",
@@ -60,6 +64,14 @@ descriptor = {
             "run",
             "recent",
             "check",
+            "profile",
+            "pack",
+            "deploy",
+            "test",
+            "cancel",
+            "output",
+            "logs",
+            "theme",
         )
     ],
 }
@@ -69,6 +81,8 @@ class Center:
     def __init__(self, host, args):
         self.host = host
         self.set = host.properties.set
+        self.task = self.last = None
+        self.light = not fields["dark"]
         self.engine = "python"
         self.layout = "blank"
         self.plan = self.reverse = self.process = self.log = None
@@ -97,7 +111,7 @@ class Center:
         self.set("title", f"{self.root.name}    /    {self.page}")
         self.set(
             "report",
-            "输入命令可预览变更，应用前会再次核对文件版本。\n\nreplace 旧文字 新文字\nselect page Settings.gui\nselect configuration Debug\nselect target design\nselect sdk source\nselect host /path/to/simple-app-host\nselect preview_host /path/to/preview\n\n新建时在上方输入空目录路径，选择语言与模板。",
+            "输入命令可预览变更，应用前会再次核对文件版本。\n\nreplace 旧文字 新文字\nselect page Settings.gui\nselect configuration Debug\nselect target design\nselect sdk installed\nselect host /path/to/simple-app-host\nselect preview_host /path/to/preview\n\n新建时在上方输入空目录路径，选择语言与模板。",
         )
         self.set("status", "设计和预览不会运行项目脚本。请仅运行受信任的项目。")
 
@@ -154,6 +168,16 @@ class Center:
         )
 
     def dispatch_inspect(self, text):
+        if text.startswith("release "):
+            _, key, value = text.split(" ", 2)
+            if key not in ("version", "output", "runtime", "python", "plan", "observe"):
+                raise ValueError("未知发布字段 " + key)
+            plan, profile, _ = release.settings(self.root)
+            if key == "version":
+                release.name(value)
+            profile[key] = value.split(";") if key == "runtime" else value
+            plan.put(release.PROFILE, dump(profile))
+            return self.preview(plan)
         op, *args = shlex.split(text)
         p = Plan(self.root)
         if op in ("search", "references"):
@@ -297,7 +321,77 @@ class Center:
         self.set("status", f"运行目标退出    {code}")
         self.process = None
 
+    def dispatch_theme(self):
+        self.light = not self.light
+        self.set("dark", not self.light)
+
+    def dispatch_profile(self):
+        report, issues = release.describe(self.root)
+        self.set("title", "Windows 发布    /    " + self.root.name)
+        self.set("report", report)
+        self.set(
+            "status",
+            "请修复列出的文件问题"
+            if issues
+            else "配置只读预览    仅对可信项目执行打包或回归",
+        )
+
+    def start_release(self, action):
+        if self.task:
+            raise ValueError("发布进行中")
+        self.task = release.Release(self.root, action)
+        self.last = self.task.folder
+        self.set("busy", True)
+        self.set("idle", False)
+        self.set("status", "正在执行    " + action + "    " + str(self.last))
+        self.host.timers.after(150, "release_tick")
+
+    def dispatch_pack(self):
+        self.start_release("pack")
+
+    def dispatch_deploy(self):
+        self.start_release("deploy")
+
+    def dispatch_test(self):
+        self.start_release("test")
+
+    def dispatch_cancel(self):
+        if self.task:
+            self.task.cancel()
+            self.set("status", "正在等待子进程退出")
+
+    def dispatch_output(self):
+        os.startfile(release.settings(self.root)[2])
+
+    def dispatch_logs(self):
+        if not self.last:
+            raise ValueError("本次会话还没有发布日志")
+        self.set(
+            "report",
+            (self.last / "release.log").read_bytes()[-10000:].decode(errors="replace"),
+        )
+        self.set("status", str(self.last))
+
+    def release_tick(self, event):
+        if not self.task.done():
+            self.host.timers.after(150, "release_tick")
+            return
+        task, self.task = self.task, None
+        self.set("busy", False)
+        self.set("idle", True)
+        try:
+            status, report = task.result()
+            self.set("status", status + "    " + str(task.folder))
+            self.set("title", task.root.name + "    /    " + task.action)
+            self.set("report", report)
+        except (OSError, ValueError, KeyError) as error:
+            self.set("status", "读取发布报告失败")
+            self.set("report", str(error))
+
     def on_stop(self, *args):
+        if self.task:
+            self.task.cancel()
+            self.task.child.wait(timeout=6)
         if self.process and self.process.poll() is None:
             self.process.terminate()
             self.process.wait(timeout=6)
@@ -309,7 +403,15 @@ class Center:
 
 def guarded(method):
     def action(self, *args):
-        if method.__name__ not in ("dispatch_apply", "dispatch_undo"):
+        if self.plan and method.__name__ in (
+            "dispatch_pack",
+            "dispatch_deploy",
+            "dispatch_test",
+            "dispatch_profile",
+        ):
+            self.set("status", "有未应用变更    " + ", ".join(self.plan.after))
+            return
+        if method.__name__ not in ("dispatch_apply", "dispatch_undo", "dispatch_theme"):
             self.plan = None
             self.set("ready", False)
         try:

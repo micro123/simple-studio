@@ -1045,6 +1045,7 @@ namespace StudioProject
                                "--button", button};
         options.environment = {
             {"STUDIO_BUILD", directory.path()},
+            {"STUDIO_LIGHT", dark ? "0" : "1"},
             {"PYTHONUTF8",   "1"             }
         };
         SubProcess child;
