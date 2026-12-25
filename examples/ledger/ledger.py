@@ -1,49 +1,17 @@
 """In-memory ledger. Only the application host imports this module."""
 
-LIBSIMPLE_ABI = 1
-descriptor = {
-    "module_id": "studio.ledger",
-    "properties": [
-        {"name": "rows", "kind": "array", "element": "any", "default": []},
-        {
-            "name": "amount",
-            "kind": "string",
-            "default": "0",
-            "writable": True,
-            "setter_callback": "save",
-        },
-        {"name": "message", "kind": "string", "default": ""},
-        {"name": "loading", "kind": "bool", "default": False},
-        {"name": "filter", "kind": "string", "default": ""},
-    ],
-    "methods": [
-        {
-            "name": name,
-            "callback": name,
-            "result": "void",
-            "parameters": (
-                [{"name": "key", "kind": "string"}]
-                if name in ("edit", "remove", "save")
-                else []
-            ),
-        }
-        for name in (
-            "add",
-            "edit",
-            "remove",
-            "save",
-            "filter_expenses",
-            "query",
-            "fail",
-            "cancel",
-        )
-    ],
-}
+from simple import Model, ObservableList, action
 
 
-class Ledger:
+class Ledger(Model):
+    rows = ObservableList()
+    amount = "0"
+    message = ""
+    loading = False
+    filter = ""
+
     def __init__(self, host, args):
-        self.host = host
+        super().__init__(host, args)
         self.records = {"1": ("Salary", 3200), "2": ("Groceries", -78)}
         self.next_id = 3
         self.selected = "2"
@@ -56,15 +24,14 @@ class Ledger:
             for key, (name, amount) in self.records.items()
             if not self.expenses or amount < 0
         ]
-        self.host.properties.set("rows", rows)
-        self.host.properties.set(
-            "filter", "All records" if self.expenses else "Expenses only"
-        )
+        self.rows = rows
+        self.filter = "All records" if self.expenses else "Expenses only"
 
     def on_start(self):
         self.publish()
         self.edit(self.selected)
 
+    @action
     def add(self):
         key = str(self.next_id)
         self.next_id += 1
@@ -72,53 +39,59 @@ class Ledger:
         self.publish()
         self.edit(key)
 
-    def edit(self, key):
+    @action
+    def edit(self, key: str):
         self.selected = key
         name, amount = self.records[key]
-        self.host.properties.set("amount", str(amount))
-        self.host.properties.set("message", "Editing " + name)
+        self.amount = str(amount)
+        self.message = "Editing " + name
 
-    def remove(self, key):
+    @action
+    def remove(self, key: str):
         del self.records[key]
         if self.selected == key:
             self.selected = None
-            self.host.properties.set("amount", "")
+            self.amount = ""
         self.publish()
-        self.host.properties.set("message", "Record removed")
+        self.message = "Record removed"
 
-    def save(self, text):
+    @action
+    def save(self, text: str):
         if not self.selected:
-            self.host.properties.set("message", "Select a record")
+            self.message = "Select a record"
             return
         if not text.removeprefix("-").isdecimal() or len(text) > 9:
-            self.host.properties.set("message", "Enter a whole number")
+            self.message = "Enter a whole number"
             return
         name = self.records[self.selected][0]
         self.records[self.selected] = (name, int(text))
-        self.host.properties.set("amount", str(int(text)))
-        self.host.properties.set("message", "Saved " + name)
+        self.amount = str(int(text))
+        self.message = "Saved " + name
         self.publish()
 
+    @action
     def filter_expenses(self):
         self.expenses = not self.expenses
         self.publish()
 
     def begin(self, callback):
         if self.pending is None:
-            self.pending = self.host.timers.after(1200, callback)
-            self.host.properties.set("loading", True)
-            self.host.properties.set("message", "Loading...")
+            self.pending = self.after(1200, callback)
+            self.loading = True
+            self.message = "Loading..."
 
+    @action
     def query(self):
-        self.begin("loaded")
+        self.begin(self.loaded)
 
+    @action
     def fail(self):
-        self.begin("failed")
+        self.begin(self.failed)
 
     def finish(self, message):
         self.pending = None
-        self.host.properties.set("loading", False)
-        self.host.properties.set("message", message)
+        self.loading = False
+        self.message = message
 
     def loaded(self, event):
         self.publish()
@@ -127,10 +100,8 @@ class Ledger:
     def failed(self, event):
         self.finish("Query failed")
 
+    @action
     def cancel(self):
         if self.pending is not None:
-            self.host.timers.cancel(self.pending)
+            self._host.timers.cancel(self.pending)
             self.finish("Cancelled")
-
-
-create = Ledger

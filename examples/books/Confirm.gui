@@ -1,10 +1,10 @@
 component Main {
-    Panel { Flex: 1; Padding: 24; Gap: 18; Background: resource("script.paper"); Foreground: resource("script.ink");
-        TextBlock { Text: resource("script.prompt"); FontSize: 18; Wrap: false; ScrollOnOverflow: true; }
+    Panel { Flex: 1; Padding: 24; Gap: 18; Background: script.paper; Foreground: script.ink;
+        TextBlock { Text: script.prompt; FontSize: 18; Wrap: false; ScrollOnOverflow: true; }
         TextBlock { Text: "删除后无法恢复"; }
         Row { Height: 38; Gap: 10;
-            Button { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.Call("dismiss") } TextBlock { Text: "取消"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
-            Button { CornerRadius: 7; BorderWidth: 0; Flex: 1; Background: "#ae3441"; Foreground: "#ffffff"; on Click { script.Call("confirm") } TextBlock { Text: "确认删除"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            Button { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.dismiss() } TextBlock { Text: "取消"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            Button { CornerRadius: 7; BorderWidth: 0; Flex: 1; Background: "#ae3441"; Foreground: "#ffffff"; on Click { script.confirm() } TextBlock { Text: "确认删除"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         }
     }
 }

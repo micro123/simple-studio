@@ -128,10 +128,10 @@ def new(plan, kind, style):
             profile = json.loads((COUNTER / "Main.preview.json").read_text())
             profile.update(width=480, height=340)
             action = """Row { Gap: 16; Height: 44;
-            Button Action { CornerRadius: 7; BorderWidth: 0; Background: "#285dc4"; Foreground: "#ffffff"; Width: 140; on Click { script.Call("increment") } TextBlock { Text: "Increment"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
-            TextBlock Count { Text: resource("script.count"); FontSize: 26; FontWeight: 600; Foreground: "#2256af"; VerticalAlignment: "Center"; }
+            Button Action { CornerRadius: 7; BorderWidth: 0; Background: "#285dc4"; Foreground: "#ffffff"; Width: 140; on Click { script.increment() } TextBlock { Text: "Increment"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            TextBlock Count { Text: script.count; FontSize: 26; FontWeight: 600; Foreground: "#2256af"; VerticalAlignment: "Center"; }
         }
-        TextBlock { Text: resource("script.phase"); }
+        TextBlock { Text: script.phase; }
         Button Another { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Height: 40; TextBlock { Text: "New command"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; } }"""
         plan.put(
             page,

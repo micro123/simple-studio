@@ -64,19 +64,12 @@ def screenshot(window, name):
 def save_error(center):
     project = shutil.copytree(ROOT / "examples/books", root / "project")
     source = project / "books.py"
-    text = (
-        source.read_text()
-        .replace(
-            "self.set = host.properties.set",
-            "self.host = host\n        self.set = host.properties.set",
-        )
-        .replace(
-            "            values = validated",
-            """            if category == "Crash":
-                self.host.log.info("checking save")
+    text = source.read_text().replace(
+        "            values = validated",
+        """            if category == "Crash":
+                self._host.log.info("checking save")
                 raise RuntimeError("Save test failure")
             values = validated""",
-        )
     )
     source.write_text(text)
     lineno = text[: text.index('raise RuntimeError("Save test')].count("\n") + 1
@@ -137,7 +130,7 @@ def save_error(center):
                 ui.xdo("windowraise", main)
                 screenshot(main, "exception.png")
                 for x, name, needle in [
-                    (447, "Edit.gui", 'script.CallText("save", state.draft)'),
+                    (447, "Edit.gui", "script.save()"),
                     (556, "books.py", "raise RuntimeError"),
                 ]:
                     ui.xdo("windowraise", main)

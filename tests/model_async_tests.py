@@ -1,10 +1,10 @@
 import asyncio
-from pathlib import Path
-import sys
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from simple_model import Model
+
+from model_runtime import simple
+
+Model = simple.Model
 
 
 class Files:

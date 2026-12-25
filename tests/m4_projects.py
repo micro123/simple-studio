@@ -9,6 +9,8 @@ import sys
 import tempfile
 from types import SimpleNamespace
 
+from model_runtime import simple  # noqa: F401
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from authoring import Plan, ROOT, parse, pages_of, references
 import studio_project as projects
@@ -123,22 +125,30 @@ def books(root):
         changes.append(k)
         values[k] = v
 
-    host = SimpleNamespace(properties=SimpleNamespace(set=changed))
+    host = SimpleNamespace(
+        properties=SimpleNamespace(
+            set=changed,
+            update=lambda fields: [changed(k, v) for k, v in fields.items()],
+        )
+    )
     model = module.Books(host, None)
     model.on_start()
     model.add()
     model.dismiss()
     assert len(values["rows"]) == 2
     model.edit("2")
-    model.save("Food, bad")
+    model.draft = "Food, bad"
+    model.save()
     assert model.mode == "edit" and changes.count("rows") == 1
-    model.save("Food, -125")
+    model.draft = "Food, -125"
+    model.save()
     assert changes.count("rows") == changes.count("bars") == 2
     model.remove("2")
     model.dismiss()
     assert len(values["rows"]) == 2
     model.add()
-    model.save("Bonus, 500")
+    model.draft = "Bonus, 500"
+    model.save()
     model.theme()
     export = root / "out.csv"
     for choose in (model.export_csv, model.load_csv):

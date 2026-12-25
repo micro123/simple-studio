@@ -1,27 +1,27 @@
 component Main {
     Panel Root {
-        Flex: 1; Padding: 24; Gap: 14; Background: resource("script.paper"); Foreground: resource("script.ink");
+        Flex: 1; Padding: 24; Gap: 14; Background: script.paper; Foreground: script.ink;
         Row { Height: 40; Gap: 10;
             TextBlock { Text: "收支账本"; Flex: 1; FontWeight: 600; FontSize: 24; }
-            Button Theme { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Width: 78; on Click { script.Call("theme") } TextBlock { Text: "明暗"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
-            Button Add { CornerRadius: 7; BorderWidth: 0; Width: 112; Background: "#2360ba"; Foreground: "#ffffff"; on Click { script.Call("add") } TextBlock { Text: "新增记录"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            Button Theme { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Width: 78; on Click { script.theme() } TextBlock { Text: "明暗"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            Button Add { CornerRadius: 7; BorderWidth: 0; Width: 112; Background: "#2360ba"; Foreground: "#ffffff"; on Click { script.add() } TextBlock { Text: "新增记录"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         }
-        TextBlock Summary { Text: resource("script.summary"); FontSize: 18; Wrap: false; }
-        TextBlock Ratio { Text: resource("script.bars"); Foreground: "#498bdd"; Wrap: false; }
+        TextBlock Summary { Text: script.summary; FontSize: 18; Wrap: false; }
+        TextBlock Ratio { Text: script.bars; Foreground: "#498bdd"; Wrap: false; }
         Scroll Records { Flex: 1; Gap: 6;
-            repeat row in script.Items key row.key {
+            repeat row in script.rows key row.key {
                 Grid { ColumnSpec: "*,82"; RowSpec: "*"; Height: 40; Gap: 8;
-                    Button { MinWidth: 0; BorderWidth: 0; Background: resource("script.card"); Foreground: resource("script.ink"); CornerRadius: 7; on Click { script.CallText("edit", row.key) }
+                    Button { MinWidth: 0; BorderWidth: 0; Background: script.card; Foreground: script.ink; CornerRadius: 7; on Click { script.edit(row.key) }
                         TextBlock { Text: row.title; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: "Center"; IsHitTestVisible: false; }
                     }
-                    Button { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Width: 82; on Click { script.CallText("remove", row.key) } TextBlock { Text: "删除"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+                    Button { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Width: 82; on Click { script.remove(row.key) } TextBlock { Text: "删除"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
                 }
             }
         }
-        TextBlock { Text: resource("script.message"); Wrap: false; ScrollOnOverflow: true; }
+        TextBlock { Text: script.message; Wrap: false; ScrollOnOverflow: true; }
         Row { Height: 38; Gap: 10;
-            Button Import { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.Call("load_csv") } TextBlock { Text: "导入 CSV"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
-            Button Export { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.Call("export_csv") } TextBlock { Text: "导出 CSV"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            Button Import { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.load_csv() } TextBlock { Text: "导入 CSV"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            Button Export { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.export_csv() } TextBlock { Text: "导出 CSV"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         }
     }
 }

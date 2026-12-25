@@ -1,11 +1,11 @@
 """Validate the small Python model facade without a GUI host."""
 
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from simple_model import Model, action, descriptor
+
+from model_runtime import simple
+
+Model, action, descriptor = simple.Model, simple.action, simple.descriptor
 
 
 class Properties:

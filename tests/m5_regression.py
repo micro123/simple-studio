@@ -92,9 +92,7 @@ def check_ci(tmp):
 def check_startup(tmp):
     project = shutil.copytree(ROOT / "examples/books", tmp / "binding")
     page = project / "Main.gui"
-    page.write_text(
-        page.read_text().replace('resource("script.paper")', 'resource("missing")')
-    )
+    page.write_text(page.read_text().replace("script.paper", 'resource("missing")'))
     result = sp.run(
         [
             HOST,

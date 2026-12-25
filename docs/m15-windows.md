@@ -35,8 +35,25 @@ ctest --test-dir build-m6 --output-on-failure
 - CTest 5/5。新建项目不再复制 Python 工具原型。两种模板都能静态插入动作并撤销。
 - 无 GUI 命令行宿主分别加载 Python 和 Lua 服务模型，调用 add(7) 得到 10，错误类型被拒绝。旧描述符样例另行复测通过。
 
+## M11 公共模型与 M12 实测
+
+libsimple 的 77f83af3 和 Studio 的 2aa4054 增加公共 ScriptModel、ScriptModelContext 和同上下文双模块测试。
+两个后端都验证了 setter 隔离、错误类型拒绝、订阅、写回、调用、停止与第二实例继续运行。
+
+libsimple 的 01d91226 支持直接读字段和调用动作、TextBox 文本写回、批量快照及可观察列表。
+工具测试与插件使用同一份 Python 源码。Windows x64 Release 复跑命令如下。
+
+~~~powershell
+cmake --build build-m6 --target studio-script-models libsimple_script_tool
+ctest --test-dir build-m6 --output-on-failure
+python -B tests/books_model_win32.py build-m6
+~~~
+
+CTest 7/7。账本输入框连续键入三位数字，保存为 -1234，重开后查询 SQLite 验证值。
+检查浅色编辑窗、明暗主窗和深色确认窗，插入点、负数、按钮文字和行对齐正常。关闭确认窗后数据库不变。
+列表复用稳定键对应的未变行，脚本与宿主之间仍按数组快照传输，未实现跨语言差量传输。
+
 ## 尚未验收
 
-M11 已验证标量模型在两个宿主中的基本使用，尚未完成设计中的公共模型接口及全部合同测试。
-M12～M15 的双向写回、集合增量、异步服务生命周期、三文件工程集成、全部应用迁移、安装和发布仍未验收。
+M13～M15 异步服务、三文件工程、其余应用迁移、安装与发布待验证。
 全新 Windows 系统与 100%/200% 物理缩放未复验。

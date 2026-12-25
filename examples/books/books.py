@@ -5,50 +5,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-LIBSIMPLE_ABI = 1
-fields = dict(
-    preferences="",
-    window="",
-    fileDialog="",
-    draft="",
-    message="",
-    summary="",
-    bars="",
-    card="#ffffff",
-    paper="#f4f7fb",
-    ink="#18304a",
-    prompt="",
-    revision="0",
-)
-descriptor = {
-    "module_id": "studio.books",
-    "properties": [dict(name=k, kind="string", default=v) for k, v in fields.items()]
-    + [dict(name="rows", kind="array", element="any", default=[])],
-    "methods": [
-        dict(
-            name=k,
-            callback=k,
-            result="void",
-            parameters=(
-                [dict(name="value", kind="string")]
-                if k in ("edit", "remove", "save", "file_selected")
-                else []
-            ),
-        )
-        for k in (
-            "add",
-            "edit",
-            "save",
-            "dismiss",
-            "remove",
-            "confirm",
-            "theme",
-            "load_csv",
-            "export_csv",
-            "file_selected",
-        )
-    ],
-}
+from simple import Model, ObservableList, action
 
 
 def validated(category, amount):
@@ -60,10 +17,23 @@ def validated(category, amount):
     return category, int(amount)
 
 
-class Books:
+class Books(Model):
+    preferences = ""
+    window = ""
+    fileDialog = ""
+    draft = ""
+    message = ""
+    summary = ""
+    bars = ""
+    card = "#ffffff"
+    paper = "#f4f7fb"
+    ink = "#18304a"
+    prompt = ""
+    revision = "0"
+    rows = ObservableList()
+
     def __init__(self, host, args):
-        self.set = host.properties.set
-        self.preferences = args
+        super().__init__(host, args)
         self.mode = ""
         self.key = None
         self.pending = ""
@@ -99,17 +69,18 @@ class Books:
             ).fetchone()[0]
             == "dark"
         )
-        if self.preferences in ("dark", "light"):
-            self.dark = self.preferences == "dark"
+        if self.args in ("dark", "light"):
+            self.dark = self.args == "dark"
         self.palette()
         self.publish("选择记录进行编辑")
 
     def palette(self):
-        self.set("preferences", "dark" if self.dark else "light")
-        self.set("card", "#223752" if self.dark else "#ffffff")
-        self.set("paper", "#152336" if self.dark else "#f4f7fb")
-        self.set("ink", "#f1f6ff" if self.dark else "#18304a")
+        self.preferences = "dark" if self.dark else "light"
+        self.card = "#223752" if self.dark else "#ffffff"
+        self.paper = "#152336" if self.dark else "#f4f7fb"
+        self.ink = "#f1f6ff" if self.dark else "#18304a"
 
+    @action
     def theme(self):
         with self.db:
             self.db.execute(
@@ -123,59 +94,61 @@ class Books:
         rows = list(
             self.db.execute("select id,category,amount from records order by id desc")
         )
-        self.set(
-            "rows", [dict(key=str(i), title=f"{c}     {a:+,}") for i, c, a in rows]
-        )
-        income = sum(max(a, 0) for _, _, a in rows)
-        expense = sum(max(-a, 0) for _, _, a in rows)
-        width = round(20 * income / max(1, income + expense))
-        self.set(
-            "summary",
-            f"收入   {income:,}       支出   {expense:,}       结余   {income - expense:,}",
-        )
-        self.set(
-            "bars",
-            "收入  " + "█" * width + "   支出  " + "█" * (20 - width if expense else 0),
-        )
-        self.version += 1
-        self.set("revision", str(self.version))
-        self.set("message", message)
+        with self.update():
+            self.rows = [dict(key=str(i), title=f"{c}     {a:+,}") for i, c, a in rows]
+            income = sum(max(a, 0) for _, _, a in rows)
+            expense = sum(max(-a, 0) for _, _, a in rows)
+            width = round(20 * income / max(1, income + expense))
+            self.summary = f"收入   {income:,}       支出   {expense:,}       结余   {income - expense:,}"
+            self.bars = (
+                "收入  "
+                + "█" * width
+                + "   支出  "
+                + "█" * (20 - width if expense else 0)
+            )
+            self.version += 1
+            self.revision = str(self.version)
+            self.message = message
 
     def navigate(self, mode, key=None):
         if self.mode:
             return
         self.key = key
         self.mode = mode
-        self.set("message", "")
-        self.set("window", mode)
+        self.message = ""
+        self.window = mode
 
+    @action
     def add(self):
         if self.mode:
             return
-        self.set("draft", "新分类, -1")
+        self.draft = "新分类, -1"
         self.navigate("edit")
 
-    def edit(self, key):
+    @action
+    def edit(self, key: str):
         if self.mode:
             return
         category, amount = self.db.execute(
             "select category,amount from records where id=?", (key,)
         ).fetchone()
-        self.set("draft", f"{category}, {amount}")
+        self.draft = f"{category}, {amount}"
         self.navigate("edit", key)
 
+    @action
     def dismiss(self):
         self.key = None
         self.mode = ""
-        self.set("draft", "")
-        self.set("window", "")
-        self.set("message", "")
+        self.draft = ""
+        self.window = ""
+        self.message = ""
 
-    def save(self, text):
+    @action
+    def save(self):
         if self.mode != "edit":
             return
         try:
-            category, _, amount = text.replace("，", ",").partition(",")
+            category, _, amount = self.draft.replace("，", ",").partition(",")
             values = validated(category, amount)
             with self.db:
                 if self.key is None:
@@ -188,20 +161,22 @@ class Books:
                         (*values, self.key),
                     )
         except (ValueError, sqlite3.Error) as error:
-            self.set("message", str(error))
+            self.message = str(error)
             return
         self.dismiss()
         self.publish("已保存")
 
-    def remove(self, key):
+    @action
+    def remove(self, key: str):
         if self.mode:
             return
         category, amount = self.db.execute(
             "select category,amount from records where id=?", (key,)
         ).fetchone()
-        self.set("prompt", f"删除 {category}   {amount:+,} ？")
+        self.prompt = f"删除 {category}   {amount:+,} ？"
         self.navigate("confirm", key)
 
+    @action
     def confirm(self):
         if self.mode != "confirm":
             return
@@ -210,23 +185,26 @@ class Books:
         self.dismiss()
         self.publish("已删除")
 
+    @action
     def load_csv(self):
         if not self.mode and not self.pending:
             self.pending = "open"
-            self.set("fileDialog", self.pending)
+            self.fileDialog = self.pending
 
+    @action
     def export_csv(self):
         if not self.mode and not self.pending:
             self.pending = "save"
-            self.set("fileDialog", self.pending)
+            self.fileDialog = self.pending
 
-    def file_selected(self, path):
+    @action
+    def file_selected(self, path: str):
         request, self.pending = self.pending, ""
-        self.set("fileDialog", "")
+        self.fileDialog = ""
         if not request:
             return
         if not path:
-            self.set("message", "选取已取消或系统文件选择器不可用")
+            self.message = "选取已取消或系统文件选择器不可用"
             return
         try:
             if request == "open":
@@ -251,12 +229,9 @@ class Books:
                             "select category,amount from records order by id"
                         )
                     )
-                self.set("message", "已导出 CSV")
+                self.message = "已导出 CSV"
         except (OSError, ValueError, sqlite3.Error, csv.Error) as error:
-            self.set("message", str(error))
+            self.message = str(error)
 
     def on_stop(self, *args):
         self.db.close()
-
-
-create = Books
