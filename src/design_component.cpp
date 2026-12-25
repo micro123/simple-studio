@@ -1,5 +1,6 @@
 #include "workbench.hpp"
 #include "source.hpp"
+#include "profile.hpp"
 #include <algorithm>
 
 namespace StudioProject
@@ -209,6 +210,10 @@ namespace StudioProject
                 note("目标已存在或无法访问  " + plan->relative);
                 return;
             }
+            if (fs::exists(root / "assets.json", ec))
+            {
+                plan->diff.insert(0, "assets.json    登记组件 " + plan->relative + "\n");
+            }
             proposed = std::move(*plan);
             take(mount_message->set_visibility(Visibility::Collapsed));
             take(changes->set_text(proposed->diff));
@@ -313,6 +318,65 @@ namespace StudioProject
             note("检测到外部修改    " + file.name + "    保留两份草稿");
             return true;
         }
+        std::optional<NativeDesigner::SourceFile> manifest;
+        std::error_code                           ec;
+        if (fs::exists(root / "assets.json", ec))
+        {
+            auto path = StudioProfile::local(root, "assets.json");
+            if (!path)
+            {
+                note(path.error().message);
+                return true;
+            }
+            auto opened = NativeDesigner::SourceFile::open(*path);
+            if (!opened)
+            {
+                note(opened.error().message);
+                return true;
+            }
+            auto &buffer = *opened->document();
+            auto  data   = StudioProfile::parse_object(buffer.text());
+            if (!data || !data->contains("files") || !data->at("files").is_array())
+            {
+                note("请先修复 assets.json 的 files 列表");
+                return true;
+            }
+            auto &files  = data->at("files");
+            bool  listed = false;
+            for (const auto &item : files)
+            {
+                if (item.contains("path") && item.at("path") == plan.relative)
+                {
+                    if (!item.contains("source") || item.at("source") != plan.relative)
+                    {
+                        note("资源路径已被占用    " + plan.relative);
+                        return true;
+                    }
+                    listed = true;
+                }
+            }
+            if (!listed)
+            {
+                const auto                at = files.end_pos() - 1;
+                const StudioProfile::Json item {
+                    {"path",   plan.relative},
+                    {"source", plan.relative}
+                };
+                auto insert = str(files.empty() ? "" : ",") + (buffer.text().contains("\r\n") ? "\r\n" : "\n") +
+                              "    " + item.dump();
+                UiSourceReplacement change {
+                    {at, at},
+                    "",
+                    insert
+                };
+                if (auto applied = buffer.apply(buffer.revision(), {&change, 1}); !applied)
+                {
+                    note(applied.error().message);
+                    return true;
+                }
+                manifest = std::move(*opened);
+            }
+        }
         auto target = Path {root.native()} / plan.relative;
         auto result = child.session.save(target);
         if (!result.published())
@@ -323,6 +387,13 @@ namespace StudioProject
         if (tabs.contains(index.files.size() - 1))
         {
             take(tabs.at(index.files.size() - 1).editor->set_read_only(false));
+        }
+        if (manifest && !manifest->save_current().succeeded())
+        {
+            note("组件已创建，清单保存失败，请在 assets.json 登记 " + plan.relative + " 后保存调用方");
+            extraction.reset();
+            design_file.reset();
+            return true;
         }
         extraction.reset();
         design_file.reset();

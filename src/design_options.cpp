@@ -216,18 +216,37 @@ namespace StudioProject
             const bool button   = node.type == "Button";
             if (events)
             {
-                auto event = button ? "Click" : "EditCompleted";
-
-                str existing;
+                std::map<str, size_t> signatures;
+                if (definition)
+                {
+                    auto source = index.files[*definition].session.document()->snapshot();
+                    if (source)
+                    {
+                        auto component = std::ranges::find(source->components, node.type, &UiSourceComponent::name);
+                        if (component != source->components.end())
+                        {
+                            for (const auto &emission : component->emissions)
+                            {
+                                auto [it, added] = signatures.emplace(emission.name, emission.arity);
+                                if (!added)
+                                {
+                                    it->second = std::min(it->second, emission.arity);
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (button || input)
+                {
+                    signatures.emplace(button ? "Click" : "EditCompleted", input ? 1 : 0);
+                }
+                std::map<str, str> declarations;
                 for (const auto &item : node.events)
                 {
                     const auto range = item.declaration;
                     auto       source =
                         index.files[*active].session.document()->text().substr(range.begin, range.end - range.begin);
-                    if (item.name == event)
-                    {
-                        existing = source;
-                    }
+                    declarations[item.name] = source;
                     add("定位    " + item.name, source,
                         [this, range]
                         {
@@ -236,99 +255,110 @@ namespace StudioProject
                             open(file, range, true);
                         });
                 }
+                for (const auto &[event, arity] : signatures)
+                {
+                    const auto &existing = declarations[event];
 #ifdef STUDIO_PROJECT_TOOL
-                if (button && !node.name.empty() && !node.dynamic && existing.empty())
-                {
-                    add("新建脚本命令    " + node.name, "预览 Click 和脚本方法",
-                        [this, name = node.name]
-                        {
-                            project_center(name);
-                        });
-                }
-#endif
-                for (auto &[name, args] : commands.items())
-                {
-
-                    const auto script = schema.value("root", str("script")) == "script";
-                    if ((!input && !button) || (button && args != Json::array()) ||
-                        (input && !args.empty() && args != Json::array({"string"})))
+                    if (!definition && button && !node.name.empty() && !node.dynamic && existing.empty())
                     {
-                        add(str(existing.empty() ? "绑定命令    " : "替换事件    ") + name,
-                            args.dump() + " · 事件参数不匹配");
-                        continue;
-                    }
-                    auto action = str(script ? "script." : "model.") + name + (args.empty() ? "()" : "(arg0)");
-                    if (script && existing == "on " + str(event) + " { " + action + " }")
-                    {
-                        add("转到方法    " + name, "打开脚本定义",
-                            [this, name]
+                        add("新建脚本命令    " + node.name, "预览 Click 和脚本方法",
+                            [this, name = node.name]
                             {
-                                auto app_path = StudioProfile::local(root, "app.json");
-                                if (!app_path)
+                                project_center(name);
+                            });
+                    }
+#endif
+                    for (auto &[name, args] : commands.items())
+                    {
+
+                        const auto script = schema.value("root", str("script")) == "script";
+                        if (args.size() > arity ||
+                            (!definition && input && !args.empty() && args != Json::array({"string"})))
+                        {
+                            add(str(existing.empty() ? "绑定命令    " : "替换事件    ") + name,
+                                event + " " + args.dump() + " · 事件参数不匹配");
+                            continue;
+                        }
+                        auto action = str(script ? "script." : "model.") + name + "(";
+                        for (size_t i = 0; i < args.size(); ++i)
+                        {
+                            action += (i ? ", arg" : "arg") + std::to_string(i);
+                        }
+                        action += ")";
+                        if (script && existing == "on " + str(event) + " { " + action + " }")
+                        {
+                            add("转到方法    " + name, "打开脚本定义",
+                                [this, name]
                                 {
-                                    note("找不到项目 app.json");
-                                    return;
-                                }
-                                auto file = read_ui_source_file(*app_path);
-                                if (!file)
-                                {
-                                    note(file.error().message);
-                                    return;
-                                }
-                                auto app = Json::parse(file->text, nullptr, false);
-                                if (!app.contains("script") || !app["script"].contains("entry") ||
-                                    !app["script"]["entry"].is_string())
-                                {
-                                    note("项目缺少脚本入口");
-                                    return;
-                                }
-                                auto path = StudioProfile::local(root, app["script"]["entry"].get<fs::path>());
-                                if (!path)
-                                {
-                                    note(path.error().message);
-                                    return;
-                                }
-                                SubProcessOptions options;
+                                    auto app_path = StudioProfile::local(root, "app.json");
+                                    if (!app_path)
+                                    {
+                                        note("找不到项目 app.json");
+                                        return;
+                                    }
+                                    auto file = read_ui_source_file(*app_path);
+                                    if (!file)
+                                    {
+                                        note(file.error().message);
+                                        return;
+                                    }
+                                    auto app = Json::parse(file->text, nullptr, false);
+                                    if (!app.contains("script") || !app["script"].contains("entry") ||
+                                        !app["script"]["entry"].is_string())
+                                    {
+                                        note("项目缺少脚本入口");
+                                        return;
+                                    }
+                                    auto path = StudioProfile::local(root, app["script"]["entry"].get<fs::path>());
+                                    if (!path)
+                                    {
+                                        note(path.error().message);
+                                        return;
+                                    }
+                                    SubProcessOptions options;
 #ifdef _WIN32
-                                options.executable = take(current_module_path()).parent() / "studio-script-editor.exe";
+                                    options.executable =
+                                        take(current_module_path()).parent() / "studio-script-editor.exe";
 #else
                         options.executable=take(current_module_path()).parent()/"studio-script-editor";
 #endif
-                                options.arguments = {path->path(), "--member", name};
-                                SubProcess child;
-                                if (auto status = child.start(std::move(options)); !status)
+                                    options.arguments = {path->path(), "--member", name};
+                                    SubProcess child;
+                                    if (auto status = child.start(std::move(options)); !status)
+                                    {
+                                        note(status.error().message);
+                                        return;
+                                    }
+                                    take(child.detach_checked());
+                                    note("已打开脚本方法    " + name);
+                                });
+                            continue;
+                        }
+                        add(str(existing.empty() ? "绑定命令    " : "替换事件    ") + name,
+                            str(event) + "    " + action,
+                            [this, action, event, input = input && !definition]
+                            {
+                                auto   doc   = take(projection->candidate(index.files[*active]));
+                                auto   types = TypeDB::instance().snapshot();
+                                Status status;
+                                if (input)
+                                {
+                                    status = doc->set_expression(types, doc->revision(), design_node, "CompleteOnEnter",
+                                                                 "true", true);
+                                }
+                                if (status)
+                                {
+                                    status = doc->set_event(types, doc->revision(), design_node, event, action, true);
+                                }
+                                if (!status)
                                 {
                                     note(status.error().message);
                                     return;
                                 }
-                                take(child.detach_checked());
-                                note("已打开脚本方法    " + name);
+                                commit_design(doc->text(), design_node);
+                                note("已配置事件    " + action);
                             });
-                        continue;
                     }
-                    add(str(existing.empty() ? "绑定命令    " : "替换事件    ") + name, str(event) + "    " + action,
-                        [this, action, event, input]
-                        {
-                            auto   doc   = take(projection->candidate(index.files[*active]));
-                            auto   types = TypeDB::instance().snapshot();
-                            Status status;
-                            if (input)
-                            {
-                                status = doc->set_expression(types, doc->revision(), design_node, "CompleteOnEnter",
-                                                             "true", true);
-                            }
-                            if (status)
-                            {
-                                status = doc->set_event(types, doc->revision(), design_node, event, action, true);
-                            }
-                            if (!status)
-                            {
-                                note(status.error().message);
-                                return;
-                            }
-                            commit_design(doc->text(), design_node);
-                            note("已配置事件    " + action);
-                        });
                 }
             }
             else

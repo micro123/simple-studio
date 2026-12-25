@@ -75,3 +75,17 @@ python -B tests/project_selection_win32.py build-m6/simple-studio.exe
 ```
 
 两套主题的视图切换、结构编辑、动态拒绝、样式定位和多选回归通过。真实窗口中 Gap 从 10 调到 11，拖动右下角将按钮从 160 × 40 改为 200 × 60 dp。切回拆分和源码后仍选中同一按钮。保存后两次撤销再保存，文件恢复原始字节。实看完整画布、选区手柄、工具栏高亮和源码区。发现浅色 920 dp 窗口的关闭文字裁切，收窄视图按钮后复查完整显示。未覆盖其他平台。
+
+## M21 实例事件与提取发布
+
+在拆分视图选中组件调用，上方输入栏设置实例覆盖值或共享默认值，右侧「事件」列出定义内 emit 转发的事件及项目命令。命令从 arg0 起按顺序接收参数，同名事件只使用各处均可提供的参数。类型由实际宿主验证。保存提取前可在差异中检查新增导入和资源登记。存在 assets.json 时按相同的逻辑路径和源路径加入 files，同名路径已映射到其他文件时停止。三个文件独立保存，清单保存失败会提示已创建的组件，调用方仍是草稿。自定义资源映射需人工核对。
+
+基于 Studio 6a5a90d 和 libsimple 753ccb9d，Windows x64 Release、150% 缩放。源码快照布局变化后需重建所有消费者。首次漏编 studio-design-tests 导致异常退出，重新构建后 11 项 CTest 全部通过。复跑使用同一构建的宿主和 DLL。
+
+```powershell
+ctest --test-dir build-m6 --output-on-failure
+python -B tests/project_components_win32.py build-m6/simple-studio.exe build-m6/_deps/libsimple/tools/simple-app-host/simple-app-host.exe
+python -B tests/project_events_win32.py build-m6/simple-studio.exe build-m6/_deps/libsimple/tools/simple-app-host/simple-app-host.exe
+```
+
+两组实窗通过。临时计数器复用 Action，第一处绑定 Chosen、撤销重做并覆盖 label，保存重开后定位定义。另提取标题，确认撤销未写清单或新文件，重做保存后以 Lua 宿主实跑。Next 不改变计数，Add 使 0 变成 1。实看浅色事件菜单、输入焦点、实例覆盖、定义、深色差异和运行画面，鼠标和回车均能完成操作，菜单和差异内容可读，实际应用两个按钮均完整显示。截图在构建目录复跑生成。
