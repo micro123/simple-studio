@@ -290,6 +290,24 @@ if(WIN32 AND TARGET studio-script-examples)
   install(DIRECTORY tools templates examples DESTINATION "${CMAKE_INSTALL_BINDIR}"
           PATTERN "__pycache__" EXCLUDE PATTERN "*.workspace" EXCLUDE)
   if(BUILD_TESTING)
+    studio_executable(studio-offscreen-models tests/offscreen_models.cpp)
+    target_link_libraries(studio-offscreen-models PRIVATE libsimple::native_gui_script libsimple::image libsimple::runtime)
+    add_dependencies(studio-offscreen-models studio-script-examples)
+    foreach(example IN ITEMS counter books)
+      foreach(language IN ITEMS lua python)
+        if(example STREQUAL "books" AND language STREQUAL "lua")
+          continue()
+        endif()
+        set(test_name studio_offscreen_${example}_${language})
+        add_test(NAME ${test_name} COMMAND "${Python3_EXECUTABLE}" -B
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/offscreen_run.py" "$<TARGET_FILE:studio-offscreen-models>"
+          "$<TARGET_FILE_DIR:libsimple_app_host>" ${language} ${example} "${CMAKE_CURRENT_BINARY_DIR}/offscreen")
+        set_tests_properties(${test_name} PROPERTIES
+          WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/${example}"
+          ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${Python3_ROOT_DIR}"
+          TIMEOUT 30)
+      endforeach()
+    endforeach()
     add_executable(studio-script-models tests/script_models.cpp)
     target_compile_features(studio-script-models PRIVATE cxx_std_23)
     target_link_libraries(studio-script-models PRIVATE libsimple::script libsimple::runtime)
