@@ -206,6 +206,22 @@ def script_method(text, lang, name):
         service = classes[0]
         if any(getattr(item, "name", None) == name for item in service.body):
             raise ValueError("已有方法 " + name)
+        if any(
+            isinstance(base, ast.Name) and base.id == "Model" for base in service.bases
+        ):
+            if any(
+                isinstance(node, ast.Name)
+                and node.id == name
+                and isinstance(node.ctx, ast.Store)
+                for node in ast.walk(service)
+            ):
+                raise ValueError("已有同名字段 " + name)
+            lines = text.splitlines(True)
+            at = sum(map(len, lines[: service.end_lineno]))
+            body = f"\n    @action\n    def {name}(self):\n        pass\n"
+            text = text[:at] + body + text[at:]
+            ast.parse(text)
+            return text, at + body.index("pass")
         descriptor = next(
             (
                 s.value
@@ -242,6 +258,15 @@ def script_method(text, lang, name):
         raise ValueError("需要 Python 或 Lua 模块")
     if re.search(r"\b" + name + r"\b", text):
         raise ValueError("已有同名标识符 " + name)
+    model = re.search(r"(?m)^local\s+(\w+)\s*=\s*simple\.model\s*\{", text)
+    if model:
+        target = model.group(1)
+        end = re.search(r"(?m)^return\s+" + target + r"\s*\Z", text)
+        if not end:
+            raise ValueError("需要返回模型 " + target)
+        body = f"function {target}.actions:{name}()\n  -- TODO\nend\n\n"
+        at = end.start()
+        return text[:at] + body + text[at:], at + body.index("-- TODO")
     methods = list(re.finditer(r"(?m)^\s*methods\s*=\s*\{", text))
     end = list(re.finditer(r"(?m)^ +return self\s*$", text))
     if len(methods) != 1 or len(end) != 1:

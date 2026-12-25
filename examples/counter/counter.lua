@@ -1,25 +1,15 @@
-return {
-  abi = 1,
-  descriptor = {
-    module_id = "studio.counter",
-    properties = {
-      {name = "count", kind = "i64", default = 0},
-      {name = "phase", kind = "string", default = "Starting"},
-    },
-    methods = {{name = "increment", callback = "increment"}},
-  },
-  create = function(host)
-    local self = { count = 0 }
-    function self:on_start()
-      assert(host.timers:after(600, "on_ready"))
-    end
-    function self:on_ready()
-      assert(host.properties:set("phase", "Ready"))
-    end
-    function self:increment()
-      self.count = self.count + 1
-      assert(host.properties:set("count", self.count))
-    end
-    return self
-  end,
-}
+local Counter = simple.model { count = 0, phase = "Starting" }
+
+function Counter:on_start()
+  self:after(600, self.on_ready)
+end
+
+function Counter:on_ready()
+  self.phase = "Timer ready"
+end
+
+function Counter.actions:increment()
+  self.count = self.count + 1
+end
+
+return Counter

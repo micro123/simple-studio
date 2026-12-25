@@ -1,4 +1,4 @@
-from simple_model import Model, action, descriptor
+from simple import Model, action
 
 
 class Counter(Model):
@@ -8,13 +8,9 @@ class Counter(Model):
     def on_start(self):
         self.after(600, self.on_ready)
 
-    def on_ready(self, event):
-        self.phase = "Ready"
+    def on_ready(self):
+        self.phase = "Timer ready"
 
     @action
     def increment(self):
         self.count += 1
-
-
-descriptor = descriptor("studio.counter", Counter)
-create = Counter

@@ -76,6 +76,7 @@ def templates(root):
                 continue
             page = project / "Main.gui"
             module = next(project.glob("model.*"))
+            assert not (project / "simple_model.py").exists()
             originals = (page.read_bytes(), module.read_bytes())
             plan = projects.change(Plan(project), "event", ["Another", "refresh"])
             module.write_bytes(originals[1] + b"\n")
@@ -85,7 +86,12 @@ def templates(root):
             undo = plan.apply()
             assert (
                 'script.Call("refresh")' in page.read_text()
-                and "refresh" in module.read_text()
+                and (
+                    "@action\n    def refresh"
+                    if kind == "python"
+                    else "Counter.actions:refresh"
+                )
+                in module.read_text()
             )
             rejected(
                 lambda: projects.change(Plan(project), "event", ["Another", "refresh"])
