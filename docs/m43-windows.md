@@ -56,3 +56,19 @@ python -B tests/isolated_win32.py tests/canvas_arrange_win32.py build-m6/simple-
 
 - 模型验证小数、外边距、右对齐、垂直居中、间距不足和表达式保护。初次实窗在命令弹层关闭时读取布局失败，调整为打开面板时取得同帧几何。两种主题框选三个控件，水平等距后中项 X 从 200 变为 250，顶端对齐后 Y 都为 80，逐字节核对原文、注释、撤销、重做、保存及重开。
 - 实看选框边缘、三项高亮、主项键盘焦点和缩放后边界。选区放大至约 170%，重开后水平偏移约 153.52 dp，主选项和滚动位置一致。复跑单项缩放时首次出现多选，单独复跑通过。尚未逐项实测全部方向、源码折叠和跨文件不同尺寸画布。
+
+## M43.3 行列与子项约束补测
+
+Studio e3b0a72，libsimple f359a83f，Windows 11 x64、MSVC Release、144 DPI。使用同批构建的安装版及运行库，在独立桌面测试。没有变更系统缩放。执行前按 S30 准备开发环境。
+
+```powershell
+cmake --build build-m6 --target simple-studio
+& "$env:STUDIO_PYTHON_HOME/python.exe" -B tools/portable.py build-m6 build-m6/p1/delivery-grid/Studio build-m6/modules
+$exe = 'build-m6/p1/delivery-grid/Studio/bin/simple-studio.exe'
+python -B tests/isolated_win32.py tests/grid_designer_win32.py $exe build-m6/p1/grid-installed
+```
+
+- 扩展选区命令后，“第 3 列 删除”曾同时匹配第一、二列的内部命令序号，误选第一列。因为仍有独占子项而拒绝删除。框架改为查找可见标题和说明，空标题仍按显示的编号查找。复拍只有第三列被选中，执行后原文与追加前一致。框架命令面板 31 项断言及三组 CTest 通过。
+- 深浅主题实窗分别拖动行列，追加及删除第三行和第三列，拒绝删除有独占子项的第二行及第一列。第一行和第一列均切换 Auto、比例和固定再恢复。向右再向下扩大跨度到两行两列，右下角原控件仍在上层。拆分后行列跨度均为 1。实看颜色、选择边缘、手柄与命令焦点。
+- 多选改尺寸后撤销，重开工作区，筛选并点击属性表编辑第一项的 MinWidth、MaxWidth、MinHeight、MaxHeight。实际宽高从 170 × 92 变为 125 × 66 dp，状态栏分别显示 90–125 和 40–66。实看选框和文本，保存保留注释。撤销最大高度恢复 125 × 92，重做重新保存后原文字节一致。
+- 独立桌面快速连续用 F6 切换时，曾有焦点仍留在筛选框的情况。正式用例通过鼠标点入行内编辑器，连续键盘编辑仍在 M44.1 跟踪。尺寸约束为 Grid 子项的边框盒限制。GridTrack 本身只有单位与数值，没有轨道上下限，此项继续保留。
