@@ -113,6 +113,7 @@ if args.desktop:
     # Exercise the authoring tools against the same build as the distribution.
     workbench = build / "simple-studio.exe"
     host = build / "_deps/libsimple/tools/simple-app-host/simple-app-host.exe"
+    test("commands", workbench)
     test("project_selection", workbench)
     test("resize", workbench)
     test("project_views", workbench)

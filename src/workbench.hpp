@@ -109,6 +109,7 @@ namespace StudioProject
             str        baseline;
             Point      canvas_scroll {};
             float      canvas_zoom {};
+            bool       pinned {};
         };
 
         struct Preview
@@ -200,6 +201,15 @@ namespace StudioProject
         std::deque<std::function<void()>> pending;
         ConnectionGroup                   links;
 
+        struct WorkbenchAction
+        {
+            PaletteCommand        option;
+            Button               *button;
+            std::function<void()> run;
+        };
+
+        std::vector<WorkbenchAction>                actions;
+        void                                        quick_open(const str &kind);
         std::vector<std::pair<Control *, Button *>> menu_buttons;
         const Workspace                            &settings;
         TimerHandle                                 checkpoint;

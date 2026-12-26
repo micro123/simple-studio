@@ -110,6 +110,11 @@ namespace StudioProject
             if (menu)
             {
                 auto item = std::make_unique<MenuItem>();
+                actions.push_back({
+                    {name, label, key},
+                    button,
+                    action
+                });
                 take(item->set_text(std::move(label)));
                 take(item->set_shortcut(key));
                 take(links.add(item->clicked.connect(action)));
@@ -170,7 +175,10 @@ namespace StudioProject
             [this](const str &)
             {
                 suggestions->close();
-                window.focus(tabs.at(*active).editor->id());
+                if (active)
+                {
+                    window.focus(tabs.at(*active).editor->id());
+                }
             })));
         auto completion = std::make_unique<MenuItem>();
         take(completion->set_text("源码补全"));
@@ -511,16 +519,32 @@ namespace StudioProject
                     });
             }
         };
-        undo  = command("Undo",
-                        [this]
-                        {
+        undo = command("Undo",
+                       [this]
+                       {
                            take(tabs.at(*active).editor->undo());
-                        });
-        redo  = command("Redo",
-                        [this]
-                        {
+                       });
+        redo = command("Redo",
+                       [this]
+                       {
                            take(tabs.at(*active).editor->redo());
-                        });
+                       });
+        actions.push_back({
+            {"undo", "撤销", "Ctrl+Z"},
+            undo,
+            [this]
+            {
+                take(tabs.at(*active).editor->undo());
+             }
+        });
+        actions.push_back({
+            {"redo", "重做", "Ctrl+Y"},
+            redo,
+            [this]
+            {
+                take(tabs.at(*active).editor->redo());
+             }
+        });
         save  = command("Save", save_action, file_menu, "保存", "Ctrl+S");
         close = command("CloseTab", close_active, file_menu, "关闭文档", "Ctrl+W");
         command("Reload", refresh_action, file_menu, "刷新项目", "F5");
@@ -874,9 +898,14 @@ namespace StudioProject
             };
             take(links.add(item->clicked.connect(action)));
             take(menu->append_item(std::move(item)));
+            actions.push_back({
+                {title, title, key},
+                nullptr,
+                action
+            });
             shortcut(key, action);
         };
-        tool_item(file_menu, "项目中心与发布", "Ctrl+Shift+P",
+        tool_item(file_menu, "项目中心与发布", "Ctrl+Alt+P",
                   [this]
                   {
                       show_home();
@@ -929,6 +958,88 @@ namespace StudioProject
                      project_center();
                  });
 #endif
+        for (auto name : {"QuickFile", "QuickCommand", "QuickLayout", "CanvasView", "SplitView", "CodeView"})
+        {
+            auto *tip = dynamic_cast<ToolTip *>(shell->named(str(name) + "Tip"));
+            take(tip->attach_to(*shell->named(name)));
+        }
+        for (auto mode : {str("设计"), str("代码"), str("调试")})
+        {
+            actions.push_back({
+                {"layout." + mode, mode + "布局", "工作台"},
+                nullptr,
+                [this, mode]
+                {
+                    if (!active)
+                    {
+                        return;
+                    }
+                    select_view(mode == "设计", false);
+                    for (auto key : {str("project"), str("outline"), str("properties")})
+                    {
+                        const bool show = key == "project" || (mode == "设计" && key == "outline") ||
+                                          (mode != "代码" && key == "properties");
+                        if (!workspace->snapshot()->hidden.contains(key) != show)
+                        {
+                            toggle_panel(key);
+                        }
+                    }
+                    if (mode == "调试")
+                    {
+                        show_inspector();
+                    }
+                    else
+                    {
+                        open(*active, {}, true);
+                    }
+                    note(mode + "布局");
+                 }
+            });
+        }
+        tool_item(file_menu, "固定或取消固定文档", "Ctrl+Alt+T",
+                  [this]
+                  {
+                      if (!active)
+                      {
+                          return;
+                      }
+                      auto &tab  = tabs.at(*active);
+                      tab.pinned = !tab.pinned;
+                      take(tab.item->set_can_close(!tab.pinned));
+                      update_buttons();
+                      note(tab.pinned ? "文档已固定" : "已取消固定");
+                  });
+        tool_item(file_menu, "关闭其他未修改文档", "Ctrl+Alt+W",
+                  [this]
+                  {
+                      if (!active)
+                      {
+                          return;
+                      }
+                      for (auto it = tabs.begin(); it != tabs.end();)
+                      {
+                          const auto &[id, tab] = *it++;
+                          if (id != *active && !tab.pinned && !index.files[id].session.document()->dirty())
+                          {
+                              remove(id);
+                          }
+                      }
+                      note("已保留当前、固定与未保存文档");
+                  });
+        for (auto name : {"QuickFile", "QuickCommand", "QuickLayout"})
+        {
+            auto action = [this, name]
+            {
+                quick_open(name);
+            };
+            auto *button = dynamic_cast<Button *>(shell->named(name));
+            take(button->set_pointer_focus(false));
+            take(links.add(button->clicked.connect(action)));
+            if (str(name) != "QuickLayout")
+            {
+                shortcut(str(name) == "QuickFile" ? "Ctrl+P" : "Ctrl+Shift+P", action);
+            }
+        }
         shortcut("Ctrl+Q",
                  [this]
                  {
@@ -1514,7 +1625,7 @@ namespace StudioProject
         take(undo->set_enabled(doc && doc->can_undo()));
         take(redo->set_enabled(doc && doc->can_redo()));
         take(save->set_enabled(doc && (doc->dirty() || !index.files[*active].session.path())));
-        take(close->set_enabled(active.has_value()));
+        take(close->set_enabled(active && !tabs.at(*active).pinned));
         take(caption->set_text(active ? (doc->dirty() ? "•  " : "") + index.files[*active].name : str {}));
         take(back->set_enabled(!history.empty()));
     }
@@ -1783,6 +1894,73 @@ namespace StudioProject
         editor->set_text_scroll(scroll);
     }
 
+    void Workbench::quick_open(const str &kind)
+    {
+        if (window.has_text_composition())
+        {
+            return;
+        }
+        const bool files_only = kind == "QuickFile";
+        const bool layouts    = kind == "QuickLayout";
+        take(palette->set_source(
+            [this, files_only, layouts]
+            {
+                std::vector<PaletteCommand> options;
+                if (files_only)
+                {
+                    for (size_t i = 0; i < index.files.size(); ++i)
+                    {
+                        options.push_back(
+                            {std::to_string(i), index.files[i].name, tabs.contains(i) ? "已打开" : "项目文件"});
+                    }
+                }
+                else
+                {
+                    for (const auto &action : actions)
+                    {
+                        auto option = action.option;
+                        if (layouts && !option.id.starts_with("layout."))
+                        {
+                            continue;
+                        }
+                        option.enabled = action.button ? action.button->enabled()
+                                                       : !option.id.starts_with("layout.") || active.has_value();
+                        options.push_back(std::move(option));
+                    }
+                }
+                return options;
+            },
+            [this, files_only](const str &id) -> Status
+            {
+                if (files_only)
+                {
+                    pending.push_back(
+                        [this, i = std::stoull(id)]
+                        {
+                            open(i, {}, true);
+                        });
+                }
+                else
+                {
+                    for (const auto &action : actions)
+                    {
+                        if (action.option.id == id)
+                        {
+                            pending.push_back(action.run);
+                            break;
+                        }
+                    }
+                }
+                return {};
+            }));
+        str title = files_only ? "快速打开" : layouts ? "工作台布局" : "命令面板";
+        take(palette_title->set_text(title + "    ·    输入筛选，Enter 确认"));
+        take(palette->set_query(""));
+        take(suggestions->open_from(*popup_anchor));
+        window.focus(palette->query_box().id());
+        note(title);
+    }
+
     void Workbench::suggest()
     {
         if (!active || !index.files[*active].session.path() || window.has_text_composition())
@@ -1960,7 +2138,7 @@ namespace StudioProject
 
     void Workbench::remove(size_t id, bool discard_changes)
     {
-        if (!tabs.contains(id))
+        if (!tabs.contains(id) || tabs.at(id).pinned)
         {
             return;
         }

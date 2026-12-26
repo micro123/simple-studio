@@ -187,6 +187,21 @@ component Main {
                         TextBlock { Text: "设计"; FontSize: 12; HorizontalAlignment: "Center"; }
                     }
                 }
+                Button QuickFile {
+                    SemanticName: "快速打开  Ctrl+P"; Width: 46; Height: 36; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5;
+                    Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    Icon { Glyph: "\ue617"; FontFamily: "Studio Icons"; FontSize: 21; Width: 22; Height: 22; IsHitTestVisible: false; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; }
+                }
+                Button QuickCommand {
+                    SemanticName: "命令面板  Ctrl+Shift+P"; Width: 46; Height: 36; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5;
+                    Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    Icon { Glyph: "\ue618"; FontFamily: "Studio Icons"; FontSize: 21; Width: 22; Height: 22; IsHitTestVisible: false; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; }
+                }
+                Button QuickLayout {
+                    SemanticName: "工作台布局"; Width: 46; Height: 36; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5;
+                    Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    Icon { Glyph: "\ue619"; FontFamily: "Studio Icons"; FontSize: 21; Width: 22; Height: 22; IsHitTestVisible: false; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; }
+                }
             }
             Border { Style: "Rule"; }
             Grid DocumentArea {
@@ -199,9 +214,9 @@ component Main {
                         MenuButton ViewMenu { Text: "视图"; Width: 56; }
                         MenuButton RunMenu { Text: "运行"; Width: 56; }
                     }
-                    Button CanvasView { Text: "设计"; Width: 36; Height: 28; VerticalAlignment: "Center"; MinWidth: 0; MinHeight: 0; Padding: 2; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; }
-                    Button SplitView { Text: "拆分"; Width: 36; Height: 28; VerticalAlignment: "Center"; MinWidth: 0; MinHeight: 0; Padding: 2; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; }
-                    Button CodeView { Text: "源码"; Width: 36; Height: 28; VerticalAlignment: "Center"; MinWidth: 0; MinHeight: 0; Padding: 2; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; }
+                    Button CanvasView { SemanticName: "设计"; Width: 36; Height: 28; VerticalAlignment: "Center"; MinWidth: 0; MinHeight: 0; Padding: 2; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Icon { Glyph: "\ue61a"; FontFamily: "Studio Icons"; FontSize: 21; Width: 22; Height: 22; IsHitTestVisible: false; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; } }
+                    Button SplitView { SemanticName: "拆分"; Width: 36; Height: 28; VerticalAlignment: "Center"; MinWidth: 0; MinHeight: 0; Padding: 2; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Icon { Glyph: "\ue61b"; FontFamily: "Studio Icons"; FontSize: 21; Width: 22; Height: 22; IsHitTestVisible: false; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; } }
+                    Button CodeView { SemanticName: "源码"; Width: 36; Height: 28; VerticalAlignment: "Center"; MinWidth: 0; MinHeight: 0; Padding: 2; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Icon { Glyph: "\ue61c"; FontFamily: "Studio Icons"; FontSize: 21; Width: 22; Height: 22; IsHitTestVisible: false; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; } }
                     Border PopupAnchor { Flex: 1; Style: "Side"; IsHitTestVisible: false; }
                     Button Reload {
                         MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
@@ -335,6 +350,12 @@ component Main {
                 DockLayout Documents { Grid.Row: 3; Grid.Column: 0; Style: "Paper"; }
             }
         }
+        ToolTip QuickFileTip { Style: "Side"; TextBlock { Text: "快速打开  Ctrl+P"; } }
+        ToolTip QuickCommandTip { Style: "Side"; TextBlock { Text: "命令面板  Ctrl+Shift+P"; } }
+        ToolTip QuickLayoutTip { Style: "Side"; TextBlock { Text: "工作台布局"; } }
+        ToolTip CanvasViewTip { Style: "Side"; TextBlock { Text: "设计视图"; } }
+        ToolTip SplitViewTip { Style: "Side"; TextBlock { Text: "拆分视图"; } }
+        ToolTip CodeViewTip { Style: "Side"; TextBlock { Text: "源码视图"; } }
         Popup Suggestions {
             Width: 420; MaxHeight: 350; Padding: 8; Style: "Side"; BodyVerticalScrollBarVisibility: "Disabled";
             TextBlock PaletteTitle { Text: "源码补全    ·    输入筛选，Enter 插入"; Style: "Accent"; Height: 25; }

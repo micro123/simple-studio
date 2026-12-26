@@ -3,13 +3,14 @@
 # dependencies = ["fonttools==4.69.1", "shapely==2.2.0"]
 # ///
 
-from math import cos, sin, radians
+import json
+from math import cos, radians, sin
 from pathlib import Path
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from shapely import LineString, Point, Polygon, box, orient_polygons, union_all
 from shapely.affinity import scale
-from shapely import LineString, Point, Polygon, box, orient_polygons
 
 
 def stroke(*points):
@@ -175,6 +176,15 @@ icons = {
         | stroke((17, 12), (22, 12)),
     ),
 }
+
+
+for code, (name, polygons) in enumerate(
+    json.loads(Path(__file__).with_name("workbench_icons.json").read_bytes()), 0xE617
+):
+    icons[code] = (
+        name,
+        union_all([Polygon(shell, holes) for shell, *holes in polygons]),
+    )
 
 
 def glyph(shape):
