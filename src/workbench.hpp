@@ -321,7 +321,8 @@ namespace StudioProject
             Parent,
             Extract,
             ApplyInput,
-            Definition
+            Definition,
+            Instances
         };
         Container *design_surface {}, *source_header {}, *source_footer {}, *selection_header {}, *selection_footer {},
             *theme_value_row {};

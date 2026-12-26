@@ -954,7 +954,8 @@ namespace StudioProject
         }
         else if (kind == Options::Components)
         {
-            title      = "项目组件    ·    插入、定义与引用";
+            const str instances = std::exchange(query, {});
+            title      = instances.empty() ? "项目组件    ·    插入、定义与引用" : "组件实例    ·    " + instances;
             auto &file = index.files[*active];
             auto  src  = file.session.document()->snapshot();
             for (size_t id = 0; id < index.files.size(); ++id)
@@ -971,7 +972,49 @@ namespace StudioProject
                 for (auto &component : parsed->components)
                 {
                     const auto &name = component.name;
-                    if (name == src->nodes[design_node - 1].component)
+                    if (!instances.empty() && instances != name)
+                    {
+                        continue;
+                    }
+                    const bool       own   = name == src->nodes[design_node - 1].component;
+                    size_t           count = 0;
+                    std::set<size_t> owners;
+                    for (size_t owner = 0; owner < index.files.size(); ++owner)
+                    {
+                        const auto &caller = index.files[owner];
+                        for (const auto &symbol : caller.symbols)
+                        {
+                            if (symbol.target != Position {id, component.name_range})
+                            {
+                                continue;
+                            }
+                            ++count;
+                            owners.insert(owner);
+                            auto page = caller.session.document()->snapshot();
+                            auto node = std::ranges::find(page->nodes, symbol.range, &UiSourceNode::type_range);
+                            if (node == page->nodes.end())
+                            {
+                                continue;
+                            }
+                            const auto line =
+                                1 + std::count(page->text.begin(), page->text.begin() + symbol.range.begin, '\n');
+                            add("引用  " + name + "    " + (node->name.empty() ? "匿名" : node->name),
+                                std::format("{}  第 {} 行  ·  {}", caller.name, line, node->component),
+                                [this, owner, range = symbol.range]
+                                {
+                                    auto *editor = tabs.at(*active).editor;
+                                    history.push_back({
+                                        {*active, {}},
+                                        design_revision,
+                                        editor->buffer().selection(),
+                                        editor->text_scroll()
+                                    });
+                                    open(owner, range, true);
+                                    window.focus(structure->id());
+                                });
+                        }
+                    }
+                    if (own || !instances.empty())
                     {
                         continue;
                     }
@@ -1004,19 +1047,6 @@ namespace StudioProject
                         }
                         inputs.emplace_back(field.name, value);
                         detail += "   " + field.name + "=" + value;
-                    }
-                    size_t           count = 0;
-                    std::set<size_t> owners;
-                    for (size_t owner = 0; owner < index.files.size(); ++owner)
-                    {
-                        for (auto &symbol : index.files[owner].symbols)
-                        {
-                            if (symbol.target == Position {id, component.name_range})
-                            {
-                                ++count;
-                                owners.insert(owner);
-                            }
-                        }
                     }
                     detail      = std::format("{} 处引用 · {} 文件 · {} 槽   {}", count, owners.size(),
                                               component.slots.size(), detail);
@@ -1059,21 +1089,6 @@ namespace StudioProject
                         {
                             open(id, range, true);
                         });
-                    for (size_t owner = 0; owner < index.files.size(); ++owner)
-                    {
-                        for (auto &symbol : index.files[owner].symbols)
-                        {
-                            if (symbol.target != Position {id, component.name_range})
-                            {
-                                continue;
-                            }
-                            add("引用  " + name, index.files[owner].name + "   " + symbol.title,
-                                [this, owner, range = symbol.range]
-                                {
-                                    open(owner, range, true);
-                                });
-                        }
-                    }
                 }
             }
         }
@@ -1558,7 +1573,7 @@ namespace StudioProject
         }
         if (options.empty())
         {
-            note("没有可用描述");
+            note(kind == Options::Components ? "没有可定位的组件实例" : "没有可用描述");
             return;
         }
         auto selection = design_node;

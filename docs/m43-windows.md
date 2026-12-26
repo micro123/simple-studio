@@ -88,3 +88,21 @@ foreach ($suite in 'canvas_visibility','canvas_arrange','structure_commands','tr
 
 - 深浅主题分别锁定蓝色 A，选中绿色 B 后点 A，选区仍在 B。隐藏 B，实看控件树标记、焦点、画布颜色、选择边缘和手柄。重开后蓝色保持，绿色位置与周围底色一致，框选三个区域只选中 C。恢复全部后重新点选 A，B 的颜色与原声明一致。工作区两项集合均清空，页面逐字节不变。
 - 首次以根节点选中时的叠加色作比对，导致锁定后的原始蓝色被判错。改为直接校验未高亮时的声明颜色。另复跑多选排列、控件树、结构命令和 CTest 12/12。
+
+## M43.1 组件定义、实例与跨容器移动
+
+Studio 0bf38b4 加本次改动，libsimple 1e172110，Windows 11 x64、MSVC Release、144 DPI。用控件树右键“转到定义”进入组件，编辑的内容作用于全部引用。工具栏“返回”恢复调用点。在组件定义内部或选中实例时右键“查看组件实例”，可按实例名、文件、行号和所属组件搜索。列表由已有项目符号的目标位置建立，未解析和歧义引用不参与跳转。动态生成的同一调用按源码声明列一次。
+
+```powershell
+foreach ($suite in 'component_navigation','structure_commands') {
+    python -B tests/isolated_win32.py "tests/${suite}_win32.py" build-m6/simple-studio.exe "build-m6/p1/$suite"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+foreach ($suite in 'library','templates') {
+    python -B tests/isolated_win32.py "tests/${suite}_win32.py" build-m6/simple-studio.exe
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+```
+
+- 独立桌面上深浅主题都从 First 进入 Action，按下键进入子按钮，F2 改名 Confirm 并保存。实看树节点焦点、两个引用的画布高亮、源码选区与菜单末行。返回 First，再打开定义，在两处实例中搜索 Second，回车跳到第 5 行第二个实例，返回仍在定义。逐字节核对定义只改声明名、调用页未改。
+- 结构命令补测拖动 Counter 进入新包裹的 Panel1，检查子树缩进、焦点与保存顺序。撤销后解包，右键从工具箱插入按钮，Delete 删除；单独复制 Total 后粘贴生成新名字，撤销。复跑剪切粘贴、多选重排、非法后代放置、冲突提示和重开。新增末行滚入树可见范围，拆分视图画布仍需向下滚动才能看到末尾控件。另复跑模板和控件库插入。未验证拖出可视区域自动滚动。

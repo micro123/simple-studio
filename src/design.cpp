@@ -832,10 +832,16 @@ namespace StudioProject
             }
             return;
         }
+        if (action == E::Instances)
+        {
+            design_options(Options::Components, definition ? node.type : node.component);
+            return;
+        }
         if (action == E::Definition)
         {
             pick_design(node.id);
             follow();
+            window.focus(structure->id());
             return;
         }
         if (node.dynamic || !file.session.path())

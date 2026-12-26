@@ -136,6 +136,7 @@ namespace StudioProject
         entry("下移", E::Down);
         entry("转到定义", E::Definition);
         entry("删除    Delete", E::Remove);
+        entry("查看组件实例", E::Instances);
         take(links.add(control_name->input.connect(
             [this](InputEvent &e)
             {
@@ -151,8 +152,8 @@ namespace StudioProject
                 }
             })));
         take(tree->set_factory(
-            [this, tree, tip,
-             hint](const SequenceRow &source, Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
+            [this, tree, tip, hint](const SequenceRow           &source,
+                                    Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
             {
                 const auto &item = tree_rows.at(source.source_row);
                 auto        row  = take(tree->make_list_row(source, snapshot->info(), item.caption,
