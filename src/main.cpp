@@ -1619,6 +1619,13 @@ try
                                                                                     .family     = "Studio UI",
                                                                                     .face_index = font.face_index};
         auto app                                = take(Application::create(std::move(options)));
+#ifdef _WIN32
+        auto rounded = app->window().native_window()->set_corner_preference(Platform::CornerPreference::Round);
+        if (!rounded && !rounded.error().is(ErrorKind::Unsupported))
+        {
+            take(std::move(rounded));
+        }
+#endif
         {
             session.host      = preview_host;
             session.candidate = candidate;
