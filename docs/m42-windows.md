@@ -45,3 +45,18 @@ Studio 31fefa5、libsimple 750773c6 工作区。在独立 Windows 桌面运行�
 python -B tests/isolated_win32.py tests/dock_documents_win32.py build-m6/simple-studio.exe build-m6/m42drag
 python -B tests/isolated_win32.py tests/documents_win32.py build-m6/simple-studio.exe build-m6/m43docs
 ```
+
+## 十种文档与状态栏
+
+Studio `e1d0e0c` 加本次改动，联编 libsimple `6aae3188` 工作区，Windows 11 x64、144 DPI、MSVC Release。使用现有文档会话、TextBlock、ImageView 和图像服务。图片文件不参与保存。ICO 支持内嵌 PNG 或带掩码的 32 位 BI_RGB，选面积最大的一页。SVG 以文本编辑。
+
+```powershell
+cmake --build build-m6 --target simple-studio
+ctest --test-dir build-m6 --output-on-failure
+python -B tests/isolated_win32.py tests/documents_win32.py build-m6/simple-studio.exe build-m6/p1/doc-status
+python -B tests/isolated_win32.py tests/dock_documents_win32.py build-m6/simple-studio.exe build-m6/p1/dock-docs
+```
+
+- 首次看图发现左下角始终写着 GUI，图片也显示行列与编码。状态栏改为跟随活动标签，图片隐藏光标信息并显示只读。切回 Python 后恢复行列和编码。实看深浅主题下的选中标签、文件列表、行号、脚本大纲、状态栏图标与文字、差异弹层、拆分视图和设计画布。ICO 居中呈方形，PNG 等比留白，采样颜色与输入相符。
+- 每种主题打开 GUI、Python、Lua、C++、项目配置 app.json、启动装配 XML、PO、SVG、ICO、PNG 十个标签。七种非 GUI 文本逐一输入、撤销、重做和保存，恢复原文并逐字节核对。GUI 编辑和保存见[空白页搭建](m43-windows.md)。复核重复打开、批量关闭、磁盘冲突保留草稿、拆分合并及工作区重开。已验证的图标范围限上述 ICO 与 SVG，未验收系统图标资源容器。
+- 本轮 Studio CTest 12/12。消息驱动独立桌面的窗口，未覆盖切换其他应用的物理前台焦点。

@@ -3,20 +3,41 @@
 import ctypes
 import json
 import os
-from pathlib import Path
 import shutil
 import sys
 import tempfile
 import time
+from pathlib import Path
 
-from PIL import Image
 import win32con as key
-import win32gui
+from PIL import Image
 from project_navigation_win32 import View, capture, launch
+from project_selection_win32 import type_text
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-exe, out = map(lambda p: Path(p).resolve(), sys.argv[1:])
+exe, out = (Path(p).resolve() for p in sys.argv[1:])
 out.mkdir(parents=True, exist_ok=True)
+
+
+def choose(v, wait, text, result, command=False):
+    time.sleep(0.25)
+    v.click(26, 429 if command else 386)
+    wait("命令面板" if command else "快速打开")
+    time.sleep(0.2)
+    type_text(v, text)
+    wait(f"palette_bytes={len(text.encode())} selected=1")
+    v.press(key.VK_RETURN)
+    wait(result)
+    time.sleep(0.25)
+
+
+def shot(v, theme, name):
+    time.sleep(0.3)
+    image = capture(v)
+    image.save(out / f"{theme}-{name}.png")
+    return image
+
+
 with tempfile.TemporaryDirectory(dir=out) as tmp:
     root = Path(tmp)
     os.environ["XDG_STATE_HOME"] = str(root / "state")
@@ -27,6 +48,12 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
     )
     (root / "labels.po").write_text('msgid "Title"\nmsgstr "Name"\n')
     Image.new("RGB", (124, 64), "#2aa890").save(root / "sample.png")
+    Image.new("RGB", (64, 64), "#da5645").save(
+        root / "badge.ico", sizes=[(32, 32), (64, 64)]
+    )
+    (root / "badge.svg").write_bytes(
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>'
+    )
     for theme in ("dark", "light"):
         workspace = root / f"{theme}.workspace"
         args = [exe, "--verbose", "--workspace", workspace]
@@ -41,29 +68,11 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
             wait("file=Main.gui")
             v = View(p, "Simple Studio - Project")
 
-            def type_text(text):
-                for ch in text:
-                    win32gui.PostMessage(v.window, key.WM_CHAR, ord(ch), 1)
-
-            def choose(text, result, command=False):
-                time.sleep(0.25)
-                v.click(26, 429 if command else 386)
-                wait("命令面板" if command else "快速打开")
-                time.sleep(0.2)
-                type_text(text)
-                wait(f"palette_bytes={len(text.encode())} selected=1")
-                v.press(key.VK_RETURN)
-                wait(result)
-                time.sleep(0.25)
-
-            def shot(name):
-                time.sleep(0.3)
-                capture(v).save(out / f"{theme}-{name}.png")
-
-            choose("counter.py", "file=counter.py")
+            choose(v, wait, "counter.py", "file=counter.py")
             wait("tabs=2")
-            shot("python")
-            type_text("#")
+            wait("type=PY mode=UTF-8 caret_visible=1")
+            shot(v, theme, "python")
+            type_text(v, "#")
             wait("dirty=1")
             v.command("undo")
             wait("dirty=0")
@@ -73,12 +82,12 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
             wait("已保存")
             assert page.read_bytes() == b"#" + initial
             page.write_bytes(initial)
-            choose("磁盘差异", "磁盘差异    保留编辑器内容", True)
-            shot("diff")
+            choose(v, wait, "磁盘差异", "磁盘差异    保留编辑器内容", True)
+            shot(v, theme, "diff")
             v.press(key.VK_RETURN)
             wait("range=0-")
-            choose("从磁盘重载", "已重载    counter.py", True)
-            choose("counter.py", "file=counter.py")
+            choose(v, wait, "从磁盘重载", "已重载    counter.py", True)
+            choose(v, wait, "counter.py", "file=counter.py")
             wait("tabs=2")
             for i, name in enumerate(
                 (
@@ -87,36 +96,70 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
                     "app.json",
                     "startup.xml",
                     "labels.po",
+                    "badge.svg",
+                    "badge.ico",
                     "sample.png",
                 ),
                 3,
             ):
-                choose(name, "file=" + name)
+                choose(v, wait, name, "file=" + name)
                 wait(f"tabs={i}")
-            wait("图片预览")
-            shot("image")
-            choose("counter.py", "file=counter.py")
-            choose("关闭右侧", "关闭 6 项", True)
-            choose("Main.gui", "file=Main.gui")
+                ext = Path(name).suffix[1:].upper()
+                if ext in ("ICO", "PNG"):
+                    wait(f"type={ext} mode=只读 caret_visible=0")
+                    wait("图片预览    " + name)
+                    rgb = shot(v, theme, name)
+                    color = (218, 86, 69) if name.endswith(".ico") else (42, 168, 144)
+                    assert (
+                        rgb.getpixel((round(490 * v.scale), round(344 * v.scale)))
+                        == color
+                    )
+                    continue
+                wait(f"type={ext} mode=UTF-8 caret_visible=1")
+                textfile = root / name
+                before = textfile.read_bytes()
+                type_text(v, " ")
+                wait("dirty=1")
+                v.command("undo")
+                wait("dirty=0")
+                v.command("redo")
+                wait("dirty=1")
+                v.command("save")
+                wait("已保存")
+                assert textfile.read_bytes() == b" " + before, (
+                    name,
+                    textfile.read_bytes()[:24],
+                )
+                shot(v, theme, name)
+                v.command("undo")
+                wait("dirty=1")
+                v.command("save")
+                wait("已保存")
+                assert textfile.read_bytes() == before
+            choose(v, wait, "counter.py", "file=counter.py")
+            wait("type=PY mode=UTF-8 caret_visible=1")
+            choose(v, wait, "关闭右侧", "关闭 8 项", True)
+            choose(v, wait, "Main.gui", "file=Main.gui")
+            wait("type=GUI mode=UTF-8 caret_visible=1")
             v.click(27, 330)
             wait("design=1 ")
-            shot("canvas")
-            choose("counter.py", "file=counter.py")
-            type_text("#")
+            shot(v, theme, "canvas")
+            choose(v, wait, "counter.py", "file=counter.py")
+            type_text(v, "#")
             wait("dirty=1")
             page.write_bytes(initial + b"\n# external")
             v.command("save")
             wait("检测到外部修改")
-            choose("从磁盘重载", "保留草稿", True)
+            choose(v, wait, "从磁盘重载", "保留草稿", True)
             v.command("close")
             wait("放弃并关闭")
             v.command("discard")
             wait("tabs=1")
-            choose("counter.py", "file=counter.py")
-            choose("从磁盘重载", "已重载", True)
-            choose("向右拆分", "文档已拆分", True)
-            shot("split")
-            choose("移回主文档组", "已移回主文档组", True)
+            choose(v, wait, "counter.py", "file=counter.py")
+            choose(v, wait, "从磁盘重载", "已重载", True)
+            choose(v, wait, "向右拆分", "文档已拆分", True)
+            shot(v, theme, "split")
+            choose(v, wait, "移回主文档组", "已移回主文档组", True)
             v.close()
             assert p.wait(6) == 0
         data = json.loads(workspace.read_bytes())
@@ -125,7 +168,7 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
             wait("file=counter.py")
             wait("tabs=2")
             v = View(p, "Simple Studio - Project")
-            choose("关闭全部未修改", "关闭 2 项", True)
+            choose(v, wait, "关闭全部未修改", "关闭 2 项", True)
             v.close()
             assert p.wait(6) == 0
         page.write_bytes(initial)

@@ -198,7 +198,8 @@ namespace StudioProject
         TextBlock                       *summary {}, *status {}, *runtime {}, *question {};
         Container                       *body {}, *bar {}, *confirm {};
         Control                         *popup_anchor {};
-        TextBlock                       *position {}, *caption {};
+        TextBlock                       *position {}, *caption {}, *document_type {}, *document_mode {};
+        Container                       *caret_info {};
         Button                          *explorer {}, *inspect_button {}, *symbols_button {};
         bool                             dark {}, browsing {}, outlining {};
         std::optional<size_t>            caret;

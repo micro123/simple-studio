@@ -7,6 +7,7 @@
 #include <libsimple/native_gui/image.hpp>
 #include <libsimple/platform/system_font.hpp>
 #include <libsimple/reflection/data/sequence_view.hpp>
+#include <cctype>
 #include <iostream>
 #include <fstream>
 #include <libsimple/core/i18n/source.hpp>
@@ -218,6 +219,9 @@ namespace StudioProject
         named(popup_anchor, "PopupAnchor");
         named(caption, "DocumentTitle");
         named(position, "Position");
+        named(document_type, "DocumentType");
+        named(document_mode, "DocumentMode");
+        named(caret_info, "CaretInfo");
         auto list = [&](auto *&target, const char *name)
         {
             named(target, name);
@@ -1429,6 +1433,8 @@ namespace StudioProject
                     {
                         std::cout << " preview_pid=" << preview->child.id();
                     }
+                    std::cout << " type=" << document_type->text() << " mode=" << document_mode->text()
+                              << " caret_visible=" << (caret_info->visibility() == Visibility::Visible);
                     std::cout << " panels=" << (files->visible() ? "P" : "-") << (outline->visible() ? "O" : "-")
                               << (dock->item("properties")->visible() ? "I" : "-");
                     std::cout << " " << summary->text() << " " << status->text() << " " << question->text() << " "
@@ -1949,6 +1955,21 @@ namespace StudioProject
                                (doc->dirty() || !index.files[*active].session.path())));
         take(close->set_enabled(active && !tabs.at(*active).pinned));
         take(caption->set_text(active ? (doc->dirty() ? "•  " : "") + index.files[*active].name : str {}));
+        const bool image = active && index.files[*active].image;
+        str        suffix;
+        if (active)
+        {
+            const auto &name = index.files[*active].name;
+            suffix           = name.substr(name.rfind('.') + 1);
+            std::ranges::transform(suffix, suffix.begin(),
+                                   [](unsigned char c)
+                                   {
+                                       return static_cast<char>(std::toupper(c));
+                                   });
+        }
+        take(document_type->set_text(std::move(suffix)));
+        take(document_mode->set_text(!active ? "" : image ? "只读" : "UTF-8"));
+        take(caret_info->set_visibility(active && !image ? Visibility::Visible : Visibility::Collapsed));
         take(back->set_enabled(!history.empty()));
     }
 
@@ -2177,7 +2198,7 @@ namespace StudioProject
                     break;
                 }
             }
-            if (active)
+            if (active && !index.files[*active].image)
             {
                 auto &editor = *tabs.at(*active).editor;
                 auto  offset = editor.buffer().selection().caret;

@@ -417,16 +417,18 @@ component Main {
         Border { Style: "Rule"; }
         Row StatusLine {
             Padding: "0 0 14 0"; Gap: 12; Style: "Chrome";
-            Row { Width: 68; Gap: 5; Padding: "8 0"; Background: "#3265d7";
+            Row { Width: 80; Gap: 5; Padding: "8 0"; Background: "#3265d7";
                 Icon { Glyph: "\ue614"; FontFamily: "Studio Icons"; FontSize: 16; Width: 16; Height: 17; VerticalAlignment: "Center"; Foreground: "#ffffff"; }
-                TextBlock { Text: "GUI"; FontSize: 12; FontWeight: 600; Foreground: "#ffffff"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; }
+                TextBlock DocumentType { Text: "GUI"; Wrap: false; FontSize: 12; FontWeight: 600; Foreground: "#ffffff"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; }
             }
             TextBlock Summary { Text: "1 个文件    1 个组件    0 处待核对"; Style: "Muted"; Wrap: false; VerticalAlignment: "Center"; }
             Border { Width: 1; Height: 14; Style: "Rule"; VerticalAlignment: "Center"; }
             TextBlock Status { Text: "就绪"; Flex: 1; Style: "Accent"; FontSize: 13; Wrap: false; ScrollOnOverflow: true; VerticalAlignment: "Center"; }
-            Icon { Glyph: "\ue616"; Width: 15; Height: 16; FontFamily: "Studio Icons"; FontSize: 15; VerticalAlignment: "Center"; Foreground: resource("dark") ? "#a0aec4" : "#566582"; }
-            TextBlock Position { Text: "行 1    列 1"; Style: "Muted"; Wrap: false; VerticalAlignment: "Center"; }
-            TextBlock { Text: "UTF-8"; Style: "Muted"; Wrap: false; VerticalAlignment: "Center"; }
+            Row CaretInfo { Gap: 12;
+                Icon { Glyph: "\ue616"; Width: 15; Height: 16; FontFamily: "Studio Icons"; FontSize: 15; VerticalAlignment: "Center"; Foreground: resource("dark") ? "#a0aec4" : "#566582"; }
+                TextBlock Position { Text: "行 1    列 1"; Style: "Muted"; Wrap: false; VerticalAlignment: "Center"; }
+            }
+            TextBlock DocumentMode { Text: "UTF-8"; Style: "Muted"; Wrap: false; VerticalAlignment: "Center"; }
         }
     }
 }
