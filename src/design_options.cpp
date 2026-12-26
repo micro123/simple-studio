@@ -9,9 +9,10 @@ namespace StudioProject
     using StudioProfile::Json;
     namespace fs = std::filesystem;
 
-    void Workbench::design_options(bool theme, bool events)
+    void Workbench::design_options(Options kind)
     {
-        if (!current_design())
+        const bool theme = kind == Options::Theme, events = kind == Options::Event;
+        if (!current_design() || !design_node)
         {
             return;
         }
@@ -34,7 +35,125 @@ namespace StudioProject
             actions.push_back(std::move(action));
         };
         auto title = theme ? str("主题与资源") : events ? str("事件") : str("数据绑定");
-        if (theme)
+        if (kind == Options::Controls)
+        {
+            title            = "控件库    ·    选择后添加到当前容器";
+            const auto types = TypeDB::instance().snapshot();
+            for (auto name : ui_control_names(types))
+            {
+                name      = name.substr(name.find_last_of(".:") + 1);
+                auto info = describe_ui_control(types, name);
+                if (!info || !info->creatable)
+                {
+                    continue;
+                }
+                auto check = index.files[*active].session.document()->check_insert_child(types, design_revision,
+                                                                                         design_node, name);
+                if (!check)
+                {
+                    add(name, check.error().message);
+                    continue;
+                }
+                add(name,
+                    info->content_shape == UiContentShape::Sequence ? "布局容器"
+                    : info->content_shape == UiContentShape::Single ? "单内容容器"
+                                                                    : "控件",
+                    [this, name]
+                    {
+                        take(toolbox->set_selection({
+                            {name, name}
+                        }));
+                        change_structure(StructureEdit::Insert);
+                    });
+            }
+        }
+        else if (kind == Options::Components)
+        {
+            title      = "项目组件    ·    插入、定义与引用";
+            auto &file = index.files[*active];
+            auto  src  = file.session.document()->snapshot();
+            for (size_t id = 0; id < index.files.size(); ++id)
+            {
+                const auto parsed = index.files[id].session.document()->snapshot();
+                if (!parsed)
+                {
+                    continue;
+                }
+                for (auto &component : parsed->components)
+                {
+                    const auto &name = component.name;
+                    if (name == src->nodes[design_node - 1].component)
+                    {
+                        continue;
+                    }
+                    str detail = std::format("{}   {} 输入 · {} 事件", index.files[id].name, component.inputs.size(),
+                                             component.emissions.size());
+                    std::vector<std::pair<str, str>> inputs;
+                    for (auto &field : component.inputs)
+                    {
+                        if (field.fallback)
+                        {
+                            continue;
+                        }
+                        str value;
+                        for (auto &node : src->nodes)
+                        {
+                            if (node.type != name)
+                            {
+                                continue;
+                            }
+                            auto prop = std::ranges::find(node.properties, field.name, &UiSourceProperty::name);
+                            if (prop != node.properties.end() && prop->literal)
+                            {
+                                value = src->text.substr(prop->value.begin, prop->value.end - prop->value.begin);
+                                break;
+                            }
+                        }
+                        if (value.empty())
+                        {
+                            value = ""
+                                    "";
+                        }
+                        inputs.emplace_back(field.name, value);
+                        detail += "   " + field.name + "=" + value;
+                    }
+                    add("插入  " + name, detail,
+                        [this, name, inputs]
+                        {
+                            auto doc      = take(projection->candidate(index.files[*active]));
+                            auto inserted = doc->insert_component(TypeDB::instance().snapshot(), doc->revision(),
+                                                                  design_node, name, inputs);
+                            if (!inserted)
+                            {
+                                note(inserted.error().message);
+                                return;
+                            }
+                            commit_design(doc->text(), *inserted);
+                        });
+                    add("定义  " + name, index.files[id].name,
+                        [this, id, range = component.name_range]
+                        {
+                            open(id, range, true);
+                        });
+                    for (size_t owner = 0; owner < index.files.size(); ++owner)
+                    {
+                        for (auto &symbol : index.files[owner].symbols)
+                        {
+                            if (symbol.target != Position {id, component.name_range})
+                            {
+                                continue;
+                            }
+                            add("引用  " + name, index.files[owner].name + "   " + symbol.title,
+                                [this, owner, range = symbol.range]
+                                {
+                                    open(owner, range, true);
+                                });
+                        }
+                    }
+                }
+            }
+        }
+        else if (theme)
         {
             auto night = preview_dark.value_or(config.value("dark", dark));
             add(night ? "切换到浅色" : "切换到深色", "仅改变当前画布",

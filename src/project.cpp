@@ -317,17 +317,17 @@ namespace StudioProject
         design_action("BindAttribute",
                       [this]
                       {
-                          design_options(false);
+                          design_options(Options::Bind);
                       });
         design_action("EventAttribute",
                       [this]
                       {
-                          design_options(false, true);
+                          design_options(Options::Event);
                       });
         design_action("ThemeAttribute",
                       [this]
                       {
-                          design_options(true);
+                          design_options(Options::Theme);
                       });
         reset_attribute = design_action("ResetAttribute",
                                         [this]
@@ -962,6 +962,40 @@ namespace StudioProject
         {
             auto *tip = dynamic_cast<ToolTip *>(shell->named(str(name) + "Tip"));
             take(tip->attach_to(*shell->named(name)));
+        }
+        for (auto [name, kind, key] : {
+                 std::tuple {"Library",    Options::Controls,   "Ctrl+Alt+L"},
+                 {"Components", Options::Components, "Ctrl+Alt+K"}
+        })
+        {
+            auto *button = dynamic_cast<Button *>(shell->named(name));
+            auto *tip    = dynamic_cast<ToolTip *>(shell->named(str(name) + "Tip"));
+            take(tip->attach_to(*button));
+            auto action = [this, kind]
+            {
+                pending.push_back(
+                    [this, kind]
+                    {
+                        if (!active)
+                        {
+                            return;
+                        }
+                        if (!designing)
+                        {
+                            select_view(true, false);
+                        }
+                        sync_design();
+                        design_options(kind);
+                    });
+            };
+            take(button->set_pointer_focus(false));
+            take(links.add(button->clicked.connect(action)));
+            shortcut(key, action);
+            actions.push_back({
+                {name, kind == Options::Controls ? "控件库" : "项目组件", key},
+                button,
+                action
+            });
         }
         for (auto mode : {str("设计"), str("代码"), str("调试")})
         {

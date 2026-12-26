@@ -202,6 +202,16 @@ component Main {
                     Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
                     Icon { Glyph: "\ue619"; FontFamily: "Studio Icons"; FontSize: 21; Width: 22; Height: 22; IsHitTestVisible: false; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; }
                 }
+                Button Components {
+                    SemanticName: "项目组件  Ctrl+Alt+K"; Width: 46; Height: 36; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5;
+                    Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    Icon { Glyph: "\ue61e"; FontFamily: "Studio Icons"; FontSize: 21; Width: 22; Height: 22; IsHitTestVisible: false; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; }
+                }
+                Button Library {
+                    SemanticName: "控件库  Ctrl+Alt+L"; Width: 46; Height: 36; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5;
+                    Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus";
+                    Icon { Glyph: "\ue61d"; FontFamily: "Studio Icons"; FontSize: 21; Width: 22; Height: 22; IsHitTestVisible: false; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; }
+                }
             }
             Border { Style: "Rule"; }
             Grid DocumentArea {
@@ -356,6 +366,8 @@ component Main {
         ToolTip CanvasViewTip { Style: "Side"; TextBlock { Text: "设计视图"; } }
         ToolTip SplitViewTip { Style: "Side"; TextBlock { Text: "拆分视图"; } }
         ToolTip CodeViewTip { Style: "Side"; TextBlock { Text: "源码视图"; } }
+        ToolTip LibraryTip { Style: "Side"; TextBlock { Text: "控件库  Ctrl+Alt+L"; } }
+        ToolTip ComponentsTip { Style: "Side"; TextBlock { Text: "项目组件  Ctrl+Alt+K"; } }
         Popup Suggestions {
             Width: 420; MaxHeight: 350; Padding: 8; Style: "Side"; BodyVerticalScrollBarVisibility: "Disabled";
             TextBlock PaletteTitle { Text: "源码补全    ·    输入筛选，Enter 插入"; Style: "Accent"; Height: 25; }

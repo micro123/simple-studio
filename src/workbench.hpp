@@ -237,9 +237,19 @@ namespace StudioProject
             ~ToolJob();
         } tool_job;
 
-        TextBlock           *palette_title {};
-        void                 browse_resources();
-        void                 design_options(bool theme, bool events = false);
+        TextBlock *palette_title {};
+        void       browse_resources();
+        enum class Options
+        {
+            Bind,
+            Event,
+            Theme,
+            Controls,
+            Components,
+            Properties,
+            Data
+        };
+        void                 design_options(Options kind);
         bool                 empty_items {};
         std::optional<bool>  preview_dark;
         std::optional<str>   preview_language;

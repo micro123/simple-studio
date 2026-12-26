@@ -95,3 +95,9 @@ python -B tests/project_events_win32.py build-m6/simple-studio.exe build-m6/_dep
 选择画布控件后，0 恢复实际尺寸、1 适应画布、2 缩放到当前控件。空格加拖动平移，Ctrl 点击保持多选，Ctrl 从控件内部拖到目标位置复制，拖动尺寸手柄仍调整尺寸。复用 UiSourceBuffer 的复制、粘贴和排序，在临时候选文档处理目标布局，最后写回一次。动态或组件子树仍按框架合同拒绝复制。
 
 Windows x64、150% 下运行 `python -B tests/gesture_win32.py build-m6/simple-studio.exe`，并复测 project_selection_win32、project_views_win32 和 studio_design_commands。初次放大时右侧手柄裁切，改为同时更新缩放和偏移，复看 445% 时左右手柄均可见。复制后的控件名独立，一次撤销并保存后源码逐字节恢复。
+
+## M27 控件库和项目组件
+
+活动栏立方体（Ctrl+Alt+K）打开组件索引，四格图标（Ctrl+Alt+L）搜索可创建的框架控件。默认进入拆分设计，选择静态父容器后按 Enter 添加。控件使用正式工厂的内容检查，组件使用 UiSourceBuffer::insert_component。列表列出定义、引用、输入与事件数量。必填输入优先沿用当前文件同组件的首个同名字面量，无样本时以空字符串尝试，非文本输入仍需核对。已有控件工具箱继续负责分类、收藏和拖动。
+
+Windows x64、150% 下运行 `python -B tests/library_win32.py build-m6/simple-studio.exe`。实看搜索框、选中项、组件参数和引用位置。通过真实工作台插入导入的 Heading 及 TextBlock，分别保存、撤销、保存，原文件逐字节恢复。长列表的控件默认截断提示仍为英文。暂未提供每项的实时缩略图。

@@ -118,6 +118,7 @@ if args.desktop:
     test("resize", workbench)
     test("project_views", workbench)
     test("gesture", workbench)
+    test("library", workbench)
     test("project_events", workbench, host)
     test("project_theme", workbench)
     test("project_components", workbench, host)
