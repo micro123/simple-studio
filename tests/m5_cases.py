@@ -1,6 +1,5 @@
 """Isolated model and X11 cases for the Studio CI example."""
 
-import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -8,12 +7,11 @@ import sqlite3
 import subprocess as sp
 import sys
 import time
-from types import SimpleNamespace
 
 import m4_projects
 import m4_x11 as ui
 import script_x11 as script
-from authoring import ROOT
+from authoring import BUILD, ROOT
 from diagnostics import Diagnostics
 from layout_baseline import launch, wait_for
 from studio_project import HOST
@@ -26,35 +24,12 @@ script.host = HOST
 
 
 def counter(name):
-    source = ROOT / "examples/counter" / name
-    if name.endswith(".lua"):
-        sp.run(
-            [
-                "lua",
-                "-e",
-                """
-local module=dofile(os.getenv("COUNTER"))
-local values={}
-local model=module.create({properties={set=function(_,k,v) values[k]=v return true end}})
-model:increment()
-model:increment()
-assert(values.count==2)
-""",
-            ],
-            env=dict(os.environ, COUNTER=str(source)),
-            check=True,
-        )
-    else:
-        spec = importlib.util.spec_from_file_location("model", source)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        values = {}
-        model = module.create(
-            SimpleNamespace(properties=SimpleNamespace(set=values.__setitem__)), None
-        )
-        model.increment()
-        model.increment()
-        assert values["count"] == 2
+    backend = {"counter.lua": "lua", "counter.py": "python"}[name]
+    sp.run(
+        [BUILD / "studio-script-models", HOST.parent, backend],
+        cwd=ROOT / "examples/counter",
+        check=True,
+    )
 
 
 def screenshot(window, name):
@@ -114,7 +89,7 @@ def save_error(center):
             def save(data):
                 ui.xdo("windowraise", edit)
                 ui.click(edit, 78, 118)
-                ui.xdo("key", "ctrl+a")
+                ui.xdo("key", "--delay", 85, "ctrl+a")
                 ui.xdo("type", "--delay", 40, data)
                 ui.click(edit, 310, 210)
                 time.sleep(0.35)
@@ -130,8 +105,8 @@ def save_error(center):
                 ui.xdo("windowraise", main)
                 screenshot(main, "exception.png")
                 for x, name, needle in [
-                    (447, "Edit.gui", "script.save()"),
-                    (556, "books.py", "raise RuntimeError"),
+                    (329, "Edit.gui", "script.save()"),
+                    (437, "books.py", "raise RuntimeError"),
                 ]:
                     ui.xdo("windowraise", main)
                     ui.click(main, x, 42)

@@ -160,7 +160,8 @@ namespace StudioProject
             visible.clear();
             grid_node.reset();
             selected_field.reset();
-            LookupSpec options;
+            selector_rows.clear();
+            selector_page.reset();
             for (size_t i = 0; i < fields.rows.size(); ++i)
             {
                 const auto &item = fields.rows[i];
@@ -168,17 +169,13 @@ namespace StudioProject
                 {
                     continue;
                 }
-                auto key = std::to_string(visible.size());
                 if (item.kind != Kind::Property)
                 {
-                    auto title = item.kind == Kind::Control
-                                     ? (item.title == item.key ? item.title : item.title + "   ·   " + item.key)
-                                     : "    ↳ " + item.key;
-                    options.entries.push_back({key, key, title});
+                    selector_rows.push_back(visible.size());
                 }
                 visible.push_back(i);
             }
-            take(field_selector->set_options(std::move(options)));
+            show_field_page(0);
         }
         size_t              cursor = take(doc.raw_offset(std::min(selection.anchor, selection.caret)));
         const auto          source = doc.snapshot();
@@ -242,6 +239,43 @@ namespace StudioProject
             return;
         }
         select_field(best, rebuild && matched);
+    }
+
+    void Workbench::show_field_page(size_t row)
+    {
+        // ComboBox accepts 256 entries. Page links select the adjacent control or reference.
+        constexpr size_t capacity = 256;
+        const size_t     size     = selector_rows.size() <= capacity ? capacity : capacity - 2;
+        const size_t     offset   = std::ranges::lower_bound(selector_rows, row) - selector_rows.begin();
+        const size_t     begin    = offset / size * size;
+        if (selector_page == begin)
+        {
+            return;
+        }
+        LookupSpec options;
+        auto       add = [&](size_t index, str label)
+        {
+            auto key = std::to_string(selector_rows[index]);
+            options.entries.push_back({key, key, std::move(label)});
+        };
+        if (begin)
+        {
+            add(begin - 1, "上一页");
+        }
+        const auto end = std::min(begin + size, selector_rows.size());
+        for (size_t i = begin; i < end; ++i)
+        {
+            const auto &item = fields.rows[visible[selector_rows[i]]];
+            add(i, item.kind == Kind::Control
+                       ? (item.title == item.key ? item.title : item.title + "   ·   " + item.key)
+                       : "    ↳ " + item.key);
+        }
+        if (end < selector_rows.size())
+        {
+            add(end, "下一页");
+        }
+        take(field_selector->set_options(std::move(options)));
+        selector_page = begin;
     }
 
     void Workbench::bind_source(size_t node)
@@ -312,6 +346,7 @@ namespace StudioProject
                                               });
             target     = owner - visible.begin();
         }
+        show_field_page(target);
         auto key = std::to_string(target);
         take(field_selector->set_selection({
             {key, key}

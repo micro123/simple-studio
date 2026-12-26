@@ -4,6 +4,7 @@
 #include <libsimple/image/png.hpp>
 #include <libsimple/runtime/runtime.hpp>
 #include <libsimple/script/script.hpp>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <future>

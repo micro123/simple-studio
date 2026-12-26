@@ -7,6 +7,7 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 | 想完成的工作 | 从这里开始 |
 | --- | --- |
 | 创建三文件脚本工程、复用模型编写无 GUI 程序 | [M15 Windows 验收与复跑](docs/m15-windows.md)、[普通宿主](examples/counter/host.cpp) |
+| 复跑当前 Linux 源码联编、脚本模型、设计器和诊断测试 | [Linux 源码联编验收](docs/linux-source-validation.md) |
 | 在 Linux 上验证独立 SDK、安装目录、工作区恢复与中文输入 | [S13 Linux 验收](docs/s13-linux.md) |
 | 从 Windows ZIP 启动、用安装 SDK 构建或检查 DLL | [安装与发布](docs/s12-install.md) |
 | 调整停靠面板、查看快捷键、预览工作台自身 | [项目工作台界面](docs/workbench.md) |

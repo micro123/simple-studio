@@ -64,6 +64,13 @@ namespace StudioProject
                                 .fallback   = true,
                                 .face_index = font->face_index}));
         }
+        if (auto font = resolve_system_font("sans-serif", U"▸▾"))
+        {
+            take(app.load_font({.path       = font->path.to_string(),
+                                .family     = "Studio Symbols",
+                                .fallback   = true,
+                                .face_index = font->face_index}));
+        }
         take(load_studio_icons(app, true));
         dark               = !light;
         auto      document = take(UiDocument::load(Path::app_binary_dir() / "ui/Workbench.gui"));
@@ -1523,7 +1530,7 @@ namespace StudioProject
                 *scroll, {.gap = 12, .max_width = 760, .horizontal_alignment = Alignment::Center}, Flow::Column);
             auto button = [&](Container &parent, str caption, bool primary, auto action)
             {
-                auto *b    = add<Button>(parent, {.min_width = 0, .height = 36, .padding = 6, .flex = 1});
+                auto *b    = add<Button>(parent, {.height = 36, .min_width = 0, .padding = 6, .flex = 1});
                 auto  text = std::make_unique<TextBlock>(caption);
                 text->set_wrap(false);
                 take(text->set_hit_test_visible(false));
@@ -1538,7 +1545,7 @@ namespace StudioProject
             label(*content, entry.empty() ? "打开或创建项目" : "项目中心", colors.text, 24, 650, {.height = 44});
             label(*content, "项目目录", colors.secondary_text);
             auto *row  = add<Container>(*content, {.height = 38, .gap = 8}, Flow::Row);
-            auto *path = add<TextBox>(*row, {.min_width = 0, .height = 36, .padding = 6, .flex = 4});
+            auto *path = add<TextBox>(*row, {.height = 36, .min_width = 0, .padding = 6, .flex = 4});
             take(path->set_style({.background = colors.canvas, .border = colors.border, .border_width = 1}));
             path->set_semantics("项目目录", Role::TextBox);
             if (!entry.empty())

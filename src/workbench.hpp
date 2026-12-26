@@ -162,13 +162,15 @@ namespace StudioProject
         Button                  *apply {}, *write {};
         bool                     inspecting {};
         Fields                   fields;
-        std::vector<size_t>      visible, uses;
+        std::vector<size_t>      visible, uses, selector_rows;
+        std::optional<size_t>    selector_page;
         std::optional<Value>     value;
         std::optional<size_t>    inspected;
         u64                      inspected_revision {};
         TextSelection            last_selection {};
         void                     toggle_panel(const str &key);
         void                     sync_properties(bool rebuild = false);
+        void                     show_field_page(size_t row);
         void                     bind_source(size_t node);
         void                     select_field(size_t row, bool highlight);
         void                     follow_use();

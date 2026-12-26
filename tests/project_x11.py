@@ -100,8 +100,9 @@ def editing(args, env, root):
         v.expect("属性值无效")
         v.key("F9")
         v.expect("panel=TextBlock.FontSize")
-        v.key("Return", "ctrl+a", "2", "0")
-        v.click(931, 490)
+        v.click(857, 654)
+        v.key("ctrl+a", "2", "0")
+        v.click(1044, 654)
         v.expect("dirty=1")
         v.key("ctrl+s")
         v.expect("已保存")
@@ -347,6 +348,29 @@ def ime(args, env, root):
             v.close()
 
 
+def field_pages(args, env, root):
+    project = root / "控件分页"
+    project.mkdir()
+    rows = [f'    TextBlock T{i} {{ Text: "Row {i}"; }}' for i in range(260)]
+    # The root and T0 through T252 fill the first page.
+    rows[253] = '    TextBlock T253 { FontSize: "bad"; }'
+    source = "component Main { Panel Root { Gap: 0;\n" + "\n".join(rows) + "\n} }\n"
+    page = project / "Main.gui"
+    page.write_text(source)
+    with workbench(args, env, project) as v:
+        v.key("F8")
+        v.expect("属性值无效")
+        v.key("F9")
+        v.expect("panel=TextBlock.FontSize")
+        for key, name in (("Home", "T252"), ("End", "T253")):
+            v.key("F4", key, "Return")
+            start = source.index(name)
+            v.expect(f"range={start}-{start + len(name)}")
+            v.expect("panel=" + name)
+        v.close()
+    assert page.read_text() == source
+
+
 def large(args, env, root):
     project = root / "大型 项目"
     project.mkdir()
@@ -419,7 +443,7 @@ def check_install(studio, env):
 
 
 if __name__ == "__main__":
-    cases = [editing, recovery, resources, run, visual, large]
+    cases = [editing, recovery, resources, run, visual, field_pages, large]
     parser = argparse.ArgumentParser()
     parser.add_argument("studio", type=lambda p: Path(p).resolve())
     parser.add_argument("profile", type=lambda p: Path(p).resolve())

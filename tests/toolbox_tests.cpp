@@ -23,7 +23,7 @@ try
     const str      names[] = {"Border",       "Canvas",          "Grid",    "Panel", "Row", "Button",
                               "FlyoutButton", "HyperlinkButton", "双栏表单"};
     auto           root    = std::make_unique<Container>(Flow::Column);
-    take(root->set_layout({.gap = 0, .padding = 0}));
+    take(root->set_layout({.padding = 0, .gap = 0}));
     for (const auto &name : names)
     {
         auto row = StudioProject::toolbox_item(name, Color {1, 1, 1, 1});

@@ -295,40 +295,44 @@ if(WIN32 AND TARGET studio-script-examples)
   install(DIRECTORY tools templates examples DESTINATION "${CMAKE_INSTALL_BINDIR}"
           PATTERN "__pycache__" EXCLUDE PATTERN "*.workspace" EXCLUDE)
   if(BUILD_TESTING)
-    studio_executable(studio-offscreen-models tests/offscreen_models.cpp)
-    target_link_libraries(studio-offscreen-models PRIVATE libsimple::native_gui_script libsimple::image libsimple::runtime)
-    add_dependencies(studio-offscreen-models studio-script-examples)
-    foreach(example IN ITEMS counter books)
-      foreach(language IN ITEMS lua python)
-        if(example STREQUAL "books" AND language STREQUAL "lua")
-          continue()
-        endif()
-        set(test_name studio_offscreen_${example}_${language})
-        add_test(NAME ${test_name} COMMAND "${Python3_EXECUTABLE}" -B
-          "${CMAKE_CURRENT_SOURCE_DIR}/tests/offscreen_run.py" "$<TARGET_FILE:studio-offscreen-models>"
-          "$<TARGET_FILE_DIR:libsimple_app_host>" ${language} ${example} "${CMAKE_CURRENT_BINARY_DIR}/offscreen")
-        set_tests_properties(${test_name} PROPERTIES
-          WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/${example}"
-          ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${Python3_ROOT_DIR}"
-          TIMEOUT 30)
-      endforeach()
-    endforeach()
-    add_executable(studio-script-models examples/counter/host.cpp)
-    target_compile_features(studio-script-models PRIVATE cxx_std_23)
-    target_link_libraries(studio-script-models PRIVATE libsimple::script libsimple::runtime)
-    add_dependencies(studio-script-models studio-script-examples)
-    libsimple_deploy_runtime(TARGET studio-script-models SEARCH_DIRECTORIES ${STUDIO_RUNTIME_DIRS})
-    foreach(language IN ITEMS lua python)
-      add_test(NAME studio_model_${language} COMMAND studio-script-models
-        "$<TARGET_FILE_DIR:libsimple_app_host>" ${language})
-      set_tests_properties(studio_model_${language} PROPERTIES
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/counter"
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${Python3_ROOT_DIR}"
-        TIMEOUT 20)
-    endforeach()
-    add_test(NAME studio_model_tools COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m15_script_acceptance.py")
-    set_tests_properties(studio_model_tools PROPERTIES ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR};PYTHONUTF8=1")
     add_test(NAME studio_project_tools COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_projects.py")
     set_tests_properties(studio_project_tools PROPERTIES ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR};PYTHONUTF8=1")
   endif()
+endif()
+
+if(BUILD_TESTING AND TARGET studio-script-examples AND
+   (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)))
+  studio_executable(studio-offscreen-models tests/offscreen_models.cpp)
+  target_link_libraries(studio-offscreen-models PRIVATE libsimple::native_gui_script libsimple::image libsimple::runtime)
+  add_dependencies(studio-offscreen-models studio-script-examples)
+  foreach(example IN ITEMS counter books)
+    foreach(language IN ITEMS lua python)
+      if(example STREQUAL "books" AND language STREQUAL "lua")
+        continue()
+      endif()
+      set(test_name studio_offscreen_${example}_${language})
+      add_test(NAME ${test_name} COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/offscreen_run.py" "$<TARGET_FILE:studio-offscreen-models>"
+        "$<TARGET_FILE_DIR:libsimple_app_host>" ${language} ${example} "${CMAKE_CURRENT_BINARY_DIR}/offscreen")
+      set_tests_properties(${test_name} PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/${example}"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${Python3_ROOT_DIR}"
+        TIMEOUT 30)
+    endforeach()
+  endforeach()
+  add_executable(studio-script-models examples/counter/host.cpp)
+  target_compile_features(studio-script-models PRIVATE cxx_std_23)
+  target_link_libraries(studio-script-models PRIVATE libsimple::script libsimple::runtime)
+  add_dependencies(studio-script-models studio-script-examples)
+  libsimple_deploy_runtime(TARGET studio-script-models SEARCH_DIRECTORIES ${STUDIO_RUNTIME_DIRS})
+  foreach(language IN ITEMS lua python)
+    add_test(NAME studio_model_${language} COMMAND studio-script-models
+      "$<TARGET_FILE_DIR:libsimple_app_host>" ${language})
+    set_tests_properties(studio_model_${language} PROPERTIES
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/counter"
+      ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${Python3_ROOT_DIR}"
+      TIMEOUT 20)
+  endforeach()
+  add_test(NAME studio_model_tools COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m15_script_acceptance.py")
+  set_tests_properties(studio_model_tools PROPERTIES ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR};PYTHONUTF8=1")
 endif()

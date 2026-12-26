@@ -177,7 +177,7 @@ def custom(tmp):
         assert pid() != old
         v.key("shift+F7")
         v.expect("预览已停止")
-        v.key("ctrl+shift+p")
+        v.key("ctrl+shift+e")
         v.expect("项目与源码工具")
         center = show(p, "Simple Studio - Projects")
         close_window(center)
@@ -219,6 +219,58 @@ def permission(tmp):
         assert heading() == b
         close_window(win)
         assert p.wait(timeout=7) == 0
+
+
+def hot_reload(tmp):
+    for ext in ("lua", "py"):
+        project = shutil.copytree(ROOT / "examples/counter", tmp / f"reload-{ext}")
+        manifest = project / "app.json"
+        config = json.loads(manifest.read_bytes())
+        config["script"]["entry"] = f"counter.{ext}"
+        manifest.write_text(json.dumps(config))
+        entry = project / config["script"]["entry"]
+        original = entry.read_text()
+        args = [
+            HOST,
+            project,
+            "--renderer",
+            "software",
+            "--backend",
+            "x11",
+            "--watch-pages",
+            "--watch-script",
+            "--diagnostics",
+            "--observe",
+            "count",
+        ]
+        refused = sp.run(args, env=env, timeout=12, capture_output=True)
+        assert refused.returncode and b".studio-live" in refused.stderr
+        grant = project / ".studio-live"
+        grant.touch()
+        with launch(args, log, env) as p:
+            win = show(p, "Studio Counter")
+
+            def expect(message):
+                wait_for(p, lambda: message in log.read_text(), log)
+
+            def increment(count):
+                click(win, 100, 143)
+                expect(f'"name":"count","value":{count}}}')
+
+            increment(1)
+            entry.write_text("this is broken (")
+            expect("Live script rejected")
+            increment(2)
+            entry.write_text(original.replace("+ 1", "+ 5").replace("+= 1", "+= 5"))
+            expect("Live script updated")
+            increment(7)
+            grant.unlink()
+            expect("Live pages revoked")
+            entry.write_text(original)
+            time.sleep(0.6)
+            increment(12)
+            close_window(win)
+            assert p.wait(timeout=8) == 0
 
 
 def books(tmp):
@@ -420,7 +472,16 @@ if __name__ == "__main__":
             LIBSIMPLE_PLATFORM_BACKEND="x11",
         )
         env.pop("WAYLAND_DISPLAY", None)
-        for case in (preview, resources, custom, permission, books, center, generated):
+        for case in (
+            preview,
+            resources,
+            custom,
+            permission,
+            hot_reload,
+            books,
+            center,
+            generated,
+        ):
             if len(sys.argv) == 1 or case.__name__ in sys.argv[1:]:
                 print("X11", case.__name__, flush=True)
                 case(root)
