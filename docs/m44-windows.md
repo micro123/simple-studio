@@ -98,3 +98,31 @@ python -B tests/isolated_win32.py tests/property_keys_win32.py build-m6/simple-s
 
 - 深浅主题分别追加第 4 列、第 3 页和第 3 个菜单项，选择第一项在属性表修改 Title、Header、Text，保存并按次撤销到空白页面。检查原文、生成键、画布列头与页签、树选中项、列表和焦点。菜单项以树、源码、属性表为准，设计画布不执行菜单命令。首次按固定坐标点击页签父行时列表已滚动，改用树左键回父级。复跑键盘焦点与格式拒绝通过。
 - 框架源码与设计文档测试均通过，覆盖六类集合的子项拒绝、模板原子性和重排。Clang 检查公开头，MSVC 构建。运行时对键重复、字段类型和模型的接纳仍以实际页面为准。暂未验收 ComboBox 数据选项、树与列表模板、图表系列以及集合项跨宿主复制后的键冲突。
+
+## M44.1、M44.4 复合属性和集合收尾
+
+Studio cff0339 加本节改动，libsimple 33888cb6、c803492c 及四边布局调整。Windows 11 x64、144 DPI，MSVC Release。使用独立桌面创建真实窗口并检查客户区。为避免平行部署同一 DLL 发生共享冲突，首次全量联编可用单任务。
+
+```powershell
+cmake --build build-m6 --target all -j 1
+ctest --test-dir build-m6 --output-on-failure
+$exe = 'build-m6/simple-studio.exe'
+foreach ($suite in 'series','editors','collections','property_keys','property_state','structure_commands','named_style','state_style') {
+    python -B tests/isolated_win32.py "tests/${suite}_win32.py" $exe "build-m6/m44check/$suite"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+foreach ($suite in 'project_theme','typography','project_selection','property_table') {
+    python -B tests/isolated_win32.py "tests/${suite}_win32.py" $exe
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+python -B tests/isolated_win32.py tests/project_events_win32.py $exe build-m6/_deps/libsimple/tools/simple-app-host/simple-app-host.exe
+python -B tests/isolated_win32.py tests/project_properties_win32.py $exe build-m6/simple-i18n.exe
+python -B tests/isolated_win32.py tests/project_resources_win32.py $exe build-m6/simple-i18n.exe
+```
+
+- 属性名按控件目录的类型化默认值比较。显式写入默认值仍归本地组，已知相等时不加粗。默认值未知的本地声明保留强调。单选页脚显示来源、常用格式或反射类型。实测列宽拖动、分类恢复、数值步进、枚举勾选与 Esc、混合值写入两项后一次撤销、单项重置和来源跳转。
+- 筛选 Padding 后 F6 原先只选中折叠行。现在自动展开并进入左侧，通过 Tab 依次填入 6、8、10、12，Enter 写回一笔。渐变属性原先在解开可选值后丢失文本转换，现能回读并从横向改为纵向。布尔候选选 False。深浅主题检查主焦点、四边标签、输入顺序、渐变方向与候选弹层。三次撤销后保存还原原文。
+- 复验字体族、字号、字重、图标、图片、缩放和主题颜色。账本中修改 accent，查看按下和 Tab 焦点、切换深色并跳回引用。独立桌面跳过真实指针悬停。计数器在事件和绑定入口写入脚本动作和字段，在 Lua 应用点击后核对像素变化。另复跑共享样式提取、更新、覆盖和交互状态。
+- [报表示例](../examples/collections/Main.gui)的选区属性可追加选项或系列，按编号搜索名称、稳定键、数值、颜色、类型、上移和删除。实测追加上周、重复键拒绝和原位修正、上移、删除、撤销。给支出折线追加收入柱形，设置 4、5、3。首次图例同色，调整后实看橙线和蓝柱，能辨认两条图例。示例的标题引用 Caption 并覆盖字号。选中 Border 可应用横向或纵向渐变画刷。
+- 为树追加 RecordRow 行模板，为列表追加 NoRecords 空态模板，实看树缩进、滚动定位、属性、源码选区、焦点与重开画布。列表滚出首屏后使用方向键进入。复跑表格、页签和菜单三类子项。模板使用同文件已有组件，覆盖声明、保存及撤销，不证明业务数据源逐行实例化。静态选项用字符串键，图表使用从零开始等距的直角坐标系列，绑定表达式不改写。图表较宽时在纯画布看整图，拆分视图按视口裁切。
+- Studio CTest 12/12。框架 native_gui_source、native_gui_designer_document、native_gui_runtime_ui 通过，MSVC 编译与 Clang 公开头检查通过，仍有既有 DLL 声明警告。第一次框架运行缺少 DLL，补入同批运行库目录后复验。未运行物理缩放矩阵或其他平台。

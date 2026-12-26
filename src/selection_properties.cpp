@@ -19,8 +19,9 @@ namespace StudioProject
                                      .empty();
     }
 
-    std::vector<SelectionProperty> common_properties(const UiSourceSnapshot &src, std::span<const size_t> nodes)
+    std::vector<SelectionProperty> common_properties(const UiSourceBuffer &doc, std::span<const size_t> nodes)
     {
+        const auto                    &src = *doc.snapshot();
         std::vector<SelectionProperty> result;
         const auto                     types = TypeDB::instance().snapshot();
         std::map<str, UiControlInfo>   controls;
@@ -86,6 +87,20 @@ namespace StudioProject
                     if (item.local++ && item.literal != text)
                     {
                         item.mixed = true;
+                    }
+                    if (!item.emphasized)
+                    {
+                        const auto &properties = controls.at(src.nodes[id - 1].type).properties;
+                        const auto &property   = *std::ranges::find(properties, field.name, &UiPropertyInfo::name);
+                        if (!property.default_value || !decl.literal)
+                        {
+                            item.emphasized = true;
+                        }
+                        else
+                        {
+                            auto value      = doc.read_literal(types, doc.revision(), id, field.name);
+                            item.emphasized = !value || !(*value == *property.default_value);
+                        }
                     }
                     item.literal = std::move(text);
                     item.locked |= !decl.literal || std::ranges::count(list, field.name, &UiSourceProperty::name) != 1;

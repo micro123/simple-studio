@@ -365,7 +365,8 @@ namespace StudioProject
         Popup                          *rename_box {};
         TextBox                        *control_name {};
         TextBlock                      *name_error {}, *name_title {};
-        bool                            naming_style {};
+        std::function<Status(UiSourceBuffer &, const str &)> accept_text;
+        void request_text(str title, str initial, std::function<Status(UiSourceBuffer &, const str &)> accept);
         void                            request_name(bool style);
         std::vector<StructureRow>       tree_rows;
         std::vector<str>                tree_keys;

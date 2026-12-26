@@ -323,7 +323,8 @@ namespace StudioProject
                         for (const auto &prop : child.properties)
                         {
                             if (prop.name == "Title" || prop.name == "Header" || prop.name == "Text" ||
-                                prop.name == "Id" || prop.name == "Key" || prop.name == "Field")
+                                prop.name == "Component" || prop.name == "Id" || prop.name == "Key" ||
+                                prop.name == "Field")
                             {
                                 fields += prop.name + " " +
                                           source->text.substr(prop.value.begin, prop.value.end - prop.value.begin) +
@@ -338,7 +339,53 @@ namespace StudioProject
                                 note("在属性表编辑，控件树中可排序或删除");
                             });
                     }
-                    if (sequence < info->item_limit)
+                    if (item == "ItemTemplate")
+                    {
+                        for (const auto &component : source->components)
+                        {
+                            if (component.name == control.component)
+                            {
+                                continue;
+                            }
+                            for (bool empty : {false, true})
+                            {
+                                str selector = empty ? "Empty" : "Fallback";
+                                add((empty ? "追加空态模板    " : "追加行模板    ") + component.name,
+                                    control.type + " · " + selector,
+                                    [this, selector, name = component.name]
+                                    {
+                                        auto       doc   = take(projection->candidate(index.files[*active]));
+                                        const auto types = TypeDB::instance().snapshot();
+                                        for (const auto &child : doc->snapshot()->nodes)
+                                        {
+                                            if (child.parent != design_node)
+                                            {
+                                                continue;
+                                            }
+                                            auto flag = doc->read_literal(types, doc->revision(), child.id, selector);
+                                            if (flag && flag->value<bool>())
+                                            {
+                                                note("已有同类模板，请编辑现有项");
+                                                return;
+                                            }
+                                        }
+                                        auto added = doc->insert_template(
+                                            types, doc->revision(), design_node,
+                                            {
+                                                "ItemTemplate",
+                                                {{"Component", Json(name).dump()}, {selector, "true"}}
+                                        });
+                                        if (!added)
+                                        {
+                                            note(added.error().message);
+                                            return;
+                                        }
+                                        commit_design(doc->text(), *added);
+                                    });
+                            }
+                        }
+                    }
+                    else if (sequence < info->item_limit)
                     {
                         add("追加集合项    " + item, std::format("已有 {} 项，最多 {} 项", sequence, info->item_limit),
                             [this, item]
@@ -523,6 +570,156 @@ namespace StudioProject
                 auto field = std::ranges::find(attributes, name, &SelectionProperty::name);
                 return field != attributes.end() && !field->locked && index.files[*active].session.path();
             };
+            if (editable("BackgroundGradient"))
+            {
+                for (str axis : {"Horizontal", "Vertical"})
+                {
+                    add(axis == "Vertical" ? "纵向渐变画刷" : "横向渐变画刷", "BackgroundGradient · 蓝色至青色",
+                        [apply, axis]
+                        {
+                            apply({
+                                {"BackgroundGradient", Json(axis + ",#2454a8,#008477").dump()}
+                            });
+                        });
+                }
+            }
+            if (selected.size() == 1)
+            {
+                const auto  source = index.files[*active].session.document()->snapshot();
+                const auto &type   = source->nodes.at(design_node - 1).type;
+                const bool  chart  = type == "CartesianChart";
+                const str   key    = chart ? "Series" : "Options";
+                if ((chart || type == "ComboBox") && editable(key))
+                {
+                    const auto &field = *std::ranges::find(attributes, key, &SelectionProperty::name);
+                    auto        raw   = field.local ? Json::parse(field.literal, nullptr, false) : Json("[]");
+                    auto parsed = raw.is_string() ? Json::parse(raw.get_ref<const str &>(), nullptr, false) : Json {};
+                    auto doc    = take(projection->candidate(index.files[*active]));
+                    if (parsed.is_array() && (!field.local || doc->read_literal(TypeDB::instance().snapshot(),
+                                                                                doc->revision(), design_node, key)))
+                    {
+                        auto      rows = std::make_shared<const Json>(std::move(parsed));
+                        const str noun = chart ? "系列" : "选项";
+                        add("追加" + noun, chart ? "折线 · 三个样本" : "稳定键与显示名称",
+                            [rows, chart, key, apply]
+                            {
+                                Json     next = *rows;
+                                unsigned n    = 1;
+                                while (std::ranges::any_of(next,
+                                                           [&](const Json &row)
+                                                           {
+                                                               return chart ? row[0] == n
+                                                                            : row[0] == "item" + std::to_string(n);
+                                                           }))
+                                {
+                                    ++n;
+                                }
+                                if (chart)
+                                {
+                                    next.push_back(
+                                        Json::array({n, "系列 " + std::to_string(n), "Line",
+                                                     n % 2 ? "#d56a18" : "#3478de", Json::array({1, 3, 2})}));
+                                }
+                                else
+                                {
+                                    next.push_back(
+                                        Json::array({"item" + std::to_string(n), "选项 " + std::to_string(n)}));
+                                }
+                                apply({
+                                    {key, Json(next.dump()).dump()}
+                                });
+                            });
+                        for (size_t i = 0; i < rows->size(); ++i)
+                        {
+                            const auto &row    = (*rows)[i];
+                            auto        prefix = std::format("第 {} {}    ", i + 1, noun);
+                            auto        detail = row[0].dump() + "    " + row[1].get<str>();
+                            if (chart)
+                            {
+                                detail += "    " + row[2].get<str>() + "    " + row[3].get<str>();
+                            }
+                            for (size_t col = chart ? 1 : 0; col < (chart ? 5 : 2); ++col)
+                            {
+                                if (col == 2)
+                                {
+                                    continue;
+                                }
+                                str label = col == 0 ? "稳定键" : col == 1 ? "名称" : col == 3 ? "颜色" : "数值";
+                                add(prefix + label, detail,
+                                    [this, rows, i, col, key, label]
+                                    {
+                                        const auto &value = (*rows)[i][col];
+                                        auto        text  = value.is_string() ? value.get<str>() : value.dump();
+                                        if (col == 4)
+                                        {
+                                            text = text.substr(1, text.size() - 2);
+                                        }
+                                        request_text(
+                                            col == 4 ? "数值（英文逗号分隔）" : label, text,
+                                            [this, rows, i, col, key](UiSourceBuffer &doc, const str &input) -> Status
+                                            {
+                                                Json next  = *rows;
+                                                Json value = col == 4 ? Json::parse("[" + input + "]", nullptr, false)
+                                                                      : Json(input);
+                                                if (value.is_discarded())
+                                                {
+                                                    return std::unexpected(Error {ErrorKind::InvalidArgument,
+                                                                                  "studio.collection", 0,
+                                                                                  "请输入逗号分隔的数值"});
+                                                }
+                                                next[i][col] = std::move(value);
+                                                auto status =
+                                                    doc.set_literal(TypeDB::instance().snapshot(), doc.revision(),
+                                                                    design_node, key, Json(next.dump()).dump());
+                                                if (!status)
+                                                {
+                                                    status.error().message =
+                                                        col == 0 ? "请使用不重复的有效键" : "请检查集合值的格式";
+                                                }
+                                                return status;
+                                            });
+                                    });
+                            }
+                            if (chart)
+                            {
+                                for (str kind : {"Line", "Area", "Bar", "Scatter", "LineAndScatter"})
+                                {
+                                    add(prefix + "类型 " + kind, detail,
+                                        [rows, i, kind, key, apply]
+                                        {
+                                            Json next  = *rows;
+                                            next[i][2] = kind;
+                                            apply({
+                                                {key, Json(next.dump()).dump()}
+                                            });
+                                        });
+                                }
+                            }
+                            if (i)
+                            {
+                                add(prefix + "上移", detail,
+                                    [rows, i, key, apply]
+                                    {
+                                        Json next = *rows;
+                                        std::swap(next[i], next[i - 1]);
+                                        apply({
+                                            {key, Json(next.dump()).dump()}
+                                        });
+                                    });
+                            }
+                            add(prefix + "删除", detail,
+                                [rows, i, key, apply]
+                                {
+                                    Json next = *rows;
+                                    next.erase(i);
+                                    apply({
+                                        {key, Json(next.dump()).dump()}
+                                    });
+                                });
+                        }
+                    }
+                }
+            }
             for (auto &[key, value] : property_history)
             {
                 if (editable(key))

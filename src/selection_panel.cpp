@@ -35,8 +35,7 @@ namespace StudioProject
 
     void Workbench::refresh_attributes()
     {
-        const auto src = index.files[*active].session.document()->snapshot();
-        attributes     = common_properties(*src, selected);
+        attributes = common_properties(*index.files[*active].session.document(), selected);
         filter_attributes();
     }
 
@@ -60,7 +59,7 @@ namespace StudioProject
             {
                 attribute_index = i;
             }
-            if (field.local)
+            if (field.emphasized)
             {
                 local.insert(field.name);
             }
@@ -317,6 +316,33 @@ namespace StudioProject
                     }
                 }
             }
+        }
+        static const std::map<str, str> help {
+            {"Padding",            "内距，左、上、右、下（dp）"      },
+            {"Margin",             "外距，左、上、右、下（dp）"      },
+            {"Gap",                "相邻子项间距（dp）"              },
+            {"Width",              "宽度（dp），空值自动"            },
+            {"Height",             "高度（dp），空值自动"            },
+            {"BackgroundGradient", "方向、起色、终色，用英文逗号分隔"},
+            {"ColumnSpec",         "列宽，如 2*[40:120],auto"        },
+            {"RowSpec",            "行高，如 auto[24:],*"            },
+            {"Options",            "选区属性可逐项管理静态选项"      },
+            {"Series",             "选区属性可编辑系列和数值"        },
+            {"FontSize",           "字号（dp）"                      },
+            {"FontFamily",         "选区属性中可选择常用字体"        },
+            {"Glyph",              "图标字形"                        },
+            {"Source",             "数据或图片来源"                  },
+            {"Background",         "背景色 #RRGGBB 或 #RRGGBBAA"     },
+            {"Foreground",         "前景色 #RRGGBB 或 #RRGGBBAA"     }
+        };
+        if (auto it = help.find(field.name); it != help.end())
+        {
+            info += " · " + it->second;
+        }
+        else if (field.type)
+        {
+            const auto &type = field.type->name();
+            info += " · " + type.substr(type.find_last_of(".:") + 1);
         }
         take(attribute_status->set_text(info));
         take(trace_attribute->set_enabled(origin.has_value()));

@@ -153,7 +153,14 @@ component Main { Panel {
     auto            &sheet   = **multi;
     const auto       initial = sheet.text();
     constexpr size_t pair[] {2, 3};
-    auto             common = common_properties(*sheet.snapshot(), pair);
+    auto             common   = common_properties(sheet, pair);
+    auto             emphasis = UiSourceBuffer::create("component Main { Panel { MinHeight: 0; MinWidth: 15; } }");
+    constexpr size_t first_node[] {1};
+    auto             values = common_properties(**emphasis, first_node);
+    auto             zero   = std::ranges::find(values, "MinHeight", &SelectionProperty::name);
+    auto             custom = std::ranges::find(values, "MinWidth", &SelectionProperty::name);
+    check(zero != values.end() && !zero->emphasized && custom != values.end() && custom->emphasized,
+          "distinguish explicit defaults from modified sizes");
     auto             width  = std::ranges::find(common, "Width", &SelectionProperty::name);
     auto             size   = std::ranges::find(common, "FontSize", &SelectionProperty::name);
     auto             label  = std::ranges::find(common, "Text", &SelectionProperty::name);

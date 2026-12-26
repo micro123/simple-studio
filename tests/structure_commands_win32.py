@@ -88,7 +88,7 @@ def exercise(theme):
             v.click(122, 204)
             wait("design=3 ")
             rename("Root")
-            wait("already used")
+            wait("名称已被占用")
             shot("conflict")
             v.press(key.VK_ESCAPE)
             time.sleep(0.2)

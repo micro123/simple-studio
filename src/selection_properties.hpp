@@ -8,12 +8,12 @@ namespace StudioProject
     {
         str     name, group, literal;
         TypePtr type;
-        bool    mixed {}, locked {};
+        bool    mixed {}, locked {}, emphasized {};
         size_t  local {};
         bool    matches(const str &category, std::string_view query) const;
     };
 
-    std::vector<SelectionProperty> common_properties(const UiSourceSnapshot &src, std::span<const size_t> nodes);
+    std::vector<SelectionProperty> common_properties(const UiSourceBuffer &doc, std::span<const size_t> nodes);
 
     struct StateOption
     {

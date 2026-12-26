@@ -1,0 +1,16 @@
+// Static series, options and template examples.
+style Caption { Foreground: "#ffffff"; FontSize: 16; }
+component Main {
+    Panel Report {
+        Padding: 8; Gap: 6;
+        ComboBox Period { Height: 32; Options: "[[\"week\",\"本周\"]]"; }
+        CartesianChart Trend { Height: 172; Series: "[[1,\"支出\",\"Line\",\"#d56a18\",[2,1,4]]]"; }
+        Border Banner { Height: 38; Padding: 6; Background: "#2454a8";
+            TextBlock { Style: "Caption"; Text: "支出趋势"; FontSize: 18; }
+        }
+        TreeView Groups { Height: 34; }
+        ListView Transactions { Height: 34; }
+    }
+}
+component RecordRow { TextBlock { Text: "记录"; } }
+component NoRecords { TextBlock { Text: "暂无数据"; } }
