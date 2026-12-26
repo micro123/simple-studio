@@ -45,7 +45,7 @@ python3 -B "$app/tests/check.py"
 | python、lua | 空白、设置页、仪表盘和账本分别使用 blank、settings、dashboard、ledger。脚本由预构建宿主运行，无需构建应用 |
 | native | C++ 入口和页面，CMake 在单独的 build-Release 或 build-Debug 下构建 |
 | mixed | 仪表盘使用 Lua 和 C++ 显示波形，空白与设置页使用 Lua 计数器。[账本](m32-m33-linux.md)使用 Python 和 C++ 核对结余 |
-| add-native | 为已有脚本工程生成 native/、插件目标和服务登记，保留页面、模型和测试。业务脚本自行选择何时调用服务 |
+| add-native | 为已有脚本工程生成 native/、插件目标和服务登记，标准 Python 账本的默认结余方法同时接入服务，其他模型保持原样。页面与测试保留 |
 | migrate | 从已有 app.json 和资源清单建立 studio.json，或升级版本 0 配置。保留已选配置和带预览描述的页面 |
 | select | 设置 page、configuration、target、sdk、host、preview_host。目标为 application、design 或 preview。sdk 默认 source，自定义控件由受信任的 preview_host 注册 |
 

@@ -1,17 +1,87 @@
 """One explicitly launched, disposable project-center session."""
 
 import ast
+import os
+import subprocess
 import re
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
+import studio_project as projects
 from authoring import atomic, dump, local
 
 
+class NativeBuild:
+    """One immutable set of native inputs, compiled away from the running host."""
+
+    @staticmethod
+    def inputs(project, cfg, app):
+        files = {
+            file.relative_to(project).as_posix(): file.read_bytes()
+            for file in sorted((project / "native").rglob("*"))
+            if file.is_file()
+        }
+        return (
+            files,
+            cfg["sdk"],
+            cfg["configuration"],
+            app.get("module"),
+            app["script"].get("services"),
+        )
+
+    def __init__(self, inputs, number):
+        self.inputs = inputs
+        self.number = number
+        self.folder = tempfile.TemporaryDirectory(prefix="studio-native-")
+        self.root = Path(self.folder.name).resolve()
+        self.log = self.root / "build.log"
+        self.position = None
+        files, sdk, config, _, _ = inputs
+        self.binary = self.root / ("build-" + config) / projects.MODULE
+        for name, data in files.items():
+            target = local(self.root, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        self.started = time.monotonic()
+        with self.log.open("wb") as stream:
+            self.child = subprocess.Popen(
+                [os.environ["STUDIO_PYTHON"], "-B", __file__, self.root, sdk, config],
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+                env=dict(os.environ, VSLANG="1033"),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+
+    def result(self):
+        self.elapsed = f"{time.monotonic() - self.started:.2f} s"
+        if not self.child.returncode and self.binary.is_file():
+            return ""
+        text = self.log.read_bytes().decode(errors="replace").replace("\\", "/")
+        text = text.replace(self.root.as_posix() + "/", "")
+        for line in text.splitlines():
+            match = re.search(
+                r"(native/.+?)(?:\((\d+)(?:,\d+)?\)|:(\d+)(?::\d+)?):?\s*(?:fatal )?error",
+                line,
+                re.I,
+            )
+            if match and match[1] in self.inputs[0]:
+                self.position = match[1], int(match[2] or match[3]), 1
+                return line + "\n\n" + text[-3500:]
+        return text[-3500:] or "未生成服务模块"
+
+    def cleanup(self):
+        self.child.wait()
+        self.folder.cleanup()
+
+
 class LiveSession:
-    def __init__(self, project, app, manifest):
+    def __init__(self, project, app, manifest, build=None):
+        self.build = build
+        self.native_stamps = None
+        self.recovered = False
         self.project = project
         self.entry = app["script"]["entry"]
         self.page = app["windows"][0]["page"]
@@ -46,7 +116,9 @@ class LiveSession:
                 target = local(self.root, name)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if name == "app.json":
-                    target.write_text(dump(app))
+                    target.write_text(dump(app), encoding="utf-8")
+                elif name == projects.MODULE and build:
+                    shutil.copy2(build.binary, target)
                 else:
                     source = local(project, row["source"])
                     if name.endswith((".gui", self.extension)):
@@ -58,11 +130,48 @@ class LiveSession:
                 raise ValueError("联调清单缺少业务规则")
             if not all(name in self.sources for name in self.files):
                 raise ValueError("联调清单缺少入口脚本或页面")
-            (self.root / "assets.json").write_text(dump(dict(files=files)))
+            (self.root / "assets.json").write_text(
+                dump(dict(files=files)), encoding="utf-8"
+            )
             (self.root / ".studio-live").touch()
         except Exception:
             self.folder.cleanup()
             raise
+
+    def native_changes(self):
+        stamps = {
+            p.relative_to(self.project).as_posix(): self.stamp(p)
+            for p in (self.project / "native").rglob("*")
+            if p.is_file()
+        }
+        if stamps == self.native_stamps:
+            return ""
+        previous, self.native_stamps = self.native_stamps, stamps
+        files = self.build.inputs[0]
+        if files.keys() != stamps.keys() or any(
+            (self.project / name).read_bytes() != data for name, data in files.items()
+        ):
+            return "原生源码已修改    点击重启联调构建"
+        return "原生源码与运行版本一致" if previous is not None else ""
+
+    def checkpoint(self):
+        # Freeze exactly the last presented files, including changes since launch.
+        if self.active > 1:
+            for name in self.sources:
+                shutil.copyfile(
+                    self.root / ".studio-updates" / str(self.active) / name,
+                    self.root / name,
+                )
+        for name in (".studio-version", ".studio-close", ".studio-draft"):
+            (self.root / name).unlink(missing_ok=True)
+        shutil.rmtree(self.root / ".studio-updates", ignore_errors=True)
+        self.recovered = True
+        self.saved = self.script = 1
+        self.active = 0
+        self.changed.clear()
+        self.files = [self.entry, *self.pages]
+        self.state = "正在恢复"
+        self.issue, self.position, self.duration = "", None, "—"
 
     def imports(self, text):
         if self.extension == ".lua":
@@ -110,7 +219,7 @@ class LiveSession:
         return stat.st_mtime_ns, stat.st_size, stat.st_ino
 
     def sync(self):
-        if self.revoked:
+        if self.revoked or self.recovered:
             return False
         if not (self.root / ".studio-live").is_file():
             self.revoked = True
@@ -238,7 +347,7 @@ class LiveSession:
             return True
         if state not in ("applied", "rejected"):
             return False
-        self.duration = f"{row['duration_ns']/1e6:.1f} ms"
+        self.duration = f"{row['duration_ns'] / 1e6:.1f} ms"
         if state == "applied":
             self.state = "已生效"
             return True
@@ -258,6 +367,20 @@ class LiveSession:
         message = row.get("message", "")
         line = source.get("line", 0)
         file = self.sources[target]
+        if not self.active and self.build and not line:
+            services = self.build.inputs[-1] or []
+            if any(name in message for name in services):
+                file = "app.json"
+                line = next(
+                    (
+                        i
+                        for i, text in enumerate(
+                            self.config[file].decode().splitlines(), 1
+                        )
+                        if any(name in text for name in services)
+                    ),
+                    0,
+                )
         self.position = file, line, source.get("column", 1)
         message = message.replace(str(self.root) + "/", "")
         message = re.sub(r"(?:\.\.\.[^\n]*?/)?[.]studio-updates/\d+/", "", message)
@@ -268,3 +391,10 @@ class LiveSession:
             + message.replace(str(self.root), "项目")[:2000]
         )
         return True
+
+
+if __name__ == "__main__":
+    projects.build(
+        Path(sys.argv[1]),
+        dict(sdk=sys.argv[2], configuration=sys.argv[3], kind="mixed"),
+    )

@@ -220,10 +220,9 @@ if __name__ == "__main__":
         source = project / "books.py"
         original = source.read_text()
         change(Plan(project), "add-native", []).apply()
-        assert source.read_text() == original
         service = 'return await self.call_service("counter.math", "balance", amounts)'
         assert original.count("return sum(amounts)") == 1
-        source.write_text(original.replace("return sum(amounts)", service))
+        assert source.read_text() == original.replace("return sum(amounts)", service)
         fresh = change(Plan(root / "Mixed"), "new", ["mixed", "ledger"])
         assert service in fresh.after["books.py"]
         assert (

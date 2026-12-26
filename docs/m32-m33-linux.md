@@ -33,7 +33,7 @@ python3 -B tools/studio_project.py run "$app"
 python3 -B tools/studio_project.py add-native "$app" --apply
 ```
 
-将 `books.py` 中 `Books.balance` 的 `return sum(amounts)` 改为以下调用，然后再次运行。新建 `mixed ledger` 可直接获得接入后的版本。
+M39 起，标准账本的 `add-native` 预览会把 `books.py` 中默认的 `Books.balance` 改为以下调用。若已定制该方法，请自行核对接入逻辑。新建 `mixed ledger` 可直接获得接入后的版本。
 
 ```python
 async def balance(self, amounts):

@@ -100,6 +100,22 @@ def templates(root):
                     "Edit.gui",
                     "Confirm.gui",
                 ]
+                if kind == "python":
+                    source = project / "books.py"
+                    original = source.read_bytes()
+                    undo = projects.change(Plan(project), "add-native", []).apply()
+                    assert projects.NATIVE_BALANCE in source.read_text()
+                    undo.apply()
+                    assert source.read_bytes() == original
+                    source.write_text(
+                        source.read_text().replace(
+                            "return sum(amounts)", "return sum(amounts) + 10"
+                        )
+                    )
+                    assert (
+                        "books.py"
+                        not in projects.change(Plan(project), "add-native", []).after
+                    )
                 continue
             if layout == "blank" and kind in ("python", "lua"):
                 assert len(list(project.iterdir())) == 3

@@ -15,7 +15,7 @@ sys.path.insert(0, os.environ["STUDIO_TOOLS"])
 import studio_project as projects
 import release_panel as release
 from diagnostics import Diagnostics
-from live_session import LiveSession
+from live_session import LiveSession, NativeBuild
 from authoring import (
     BUILD,
     Plan,
@@ -89,12 +89,18 @@ class Center(Model):
     liveDuration = ""
     liveIssue = ""
     liveIdentity = ""
+    nativeStatus = ""
+    building = False
+    canRecover = False
     dark = os.environ.get("STUDIO_LIGHT") != "1"
 
     def __init__(self, host, args):
         super().__init__(host, args)
         self.task = self.last = None
-        self.live = None
+        self.live = self.backup = self.next_live = None
+        self.builds = []
+        self.build_number = 0
+        self.closing = False
         self.polling = False
         self.light = not self.dark
         self.engine = "python"
@@ -374,49 +380,139 @@ class Center(Model):
 
     @guarded
     def dispatch_live(self):
-        if self.live and self.live.desktop:
-            self.liveConfirm = True
-            self.status = "重新启动会结束当前会话，Lua 记录仅在本次会话内有效"
+        if self.building or self.closing:
             return
-        self.start_live()
+        self.prepare_live()
+
+    def prepare_live(self):
+        plan = Plan(self.project)
+        cfg = projects.load(plan)
+        app = json.loads(plan.read("app.json"))
+        desktop = app["script"].get("desktop")
+        if (len(app["windows"]) != 1 or desktop) and not app["script"].get("live"):
+            raise ValueError("多窗口项目需声明 script.live")
+        host = projects.check(plan, cfg)
+        manifest = projects.assets(plan)
+        build = None
+        if cfg["kind"] == "mixed":
+            if not desktop or app.get("module", {}).get("file") != projects.MODULE:
+                raise ValueError(
+                    "混合联调需要带 script.live 的桌面项目和 Studio 服务模块"
+                )
+            inputs = NativeBuild.inputs(self.project, cfg, app)
+            build = next(
+                (
+                    b
+                    for b in reversed(self.builds)
+                    if b.inputs == inputs and b.child.poll() == 0 and b.binary.is_file()
+                ),
+                None,
+            )
+            if not build:
+                self.liveConfirm = False
+                self.drop_candidate()
+                for previous in self.builds.copy():
+                    if not any(
+                        session and session.build is previous
+                        for session in (self.live, self.backup)
+                    ):
+                        previous.cleanup()
+                        self.builds.remove(previous)
+                self.build_number += 1
+                build = NativeBuild(inputs, self.build_number)
+                self.builds.append(build)
+                self.livePanel = self.building = True
+                self.nativeStatus = f"正在构建 C++ #{build.number}"
+                self.liveJump = self.liveFailed = False
+                self.liveState = "构建中"
+                self.liveFiles = "native"
+                if not self.live:
+                    self.liveIdentity = self.project.name
+                    self.liveSaved = self.liveActive = self.liveDuration = "—"
+                self.status = "在独立目录构建    " + str(build.log)
+                self.after(200, self.build_tick)
+                return
+            self.nativeStatus = f"C++ #{build.number}    构建耗时 {build.elapsed}"
+        elif cfg["kind"] not in ("python", "lua") or app["script"].get("services"):
+            raise ValueError("请使用脚本工程或混合账本")
+        if not desktop:
+            app["windows"][0]["page"] = cfg["page"]
+        live = LiveSession(self.project, app, manifest, build)
+        live.host = host
+        if self.live and self.live.desktop:
+            self.drop_candidate()
+            self.next_live = live
+            self.liveConfirm = True
+            self.refresh_live()
+            if build:
+                self.nativeStatus = f"C++ #{build.number} 已就绪    确认后重启"
+            self.status = "重启将使用本次快照    " + (
+                "Lua 记录仅在本次会话内有效"
+                if live.extension == ".lua"
+                else "未保存输入可另存为草稿"
+            )
+            return
+        self.start_live(live)
+
+    def build_tick(self):
+        if not self.building:
+            return
+        build = self.builds[-1]
+        if build.child.poll() is None:
+            self.after(200, self.build_tick)
+            return
+        self.building = False
+        error = build.result()
+        if not error:
+            try:
+                self.prepare_live()
+                return
+            except (OSError, ValueError, KeyError) as exc:
+                error = str(exc)
+        self.nativeStatus = f"C++ #{build.number} 构建失败    {build.elapsed}"
+        self.liveIssue = error
+        self.liveFailed = True
+        self.live_position = build.position
+        self.liveJump = self.live_position is not None
+        self.liveFiles = build.position[0] if build.position else "native"
+        self.liveState = "构建失败"
+        self.status = "请修复后重新构建    " + str(build.log)
+
+    def drop_candidate(self):
+        if self.next_live:
+            self.next_live.folder.cleanup()
+            self.next_live = None
 
     @guarded
     def dispatch_restart(self, choice):
-        if not self.liveConfirm or not self.live:
+        if not self.liveConfirm or not self.live or self.closing:
             return
         if choice == "cancel":
             self.live.restart = ""
+            (self.live.root / ".studio-draft").unlink(missing_ok=True)
+            self.drop_candidate()
             self.liveConfirm = False
+            self.nativeStatus = "已取消重启" if self.live.build else ""
             self.status = "已取消重启，当前窗口继续运行"
             return
         if self.live.revoked:
             if choice == "save":
                 raise ValueError("联调已撤销，请在原窗口保存，或选择放弃后重启")
-            self.start_live()
+            live, self.next_live = self.next_live, None
+            self.start_live(live)
             return
         self.live.draft = None
         self.live.restart = choice
         (self.live.root / ".studio-draft").touch()
         self.status = "正在等待当前操作和输入完成"
 
-    def start_live(self):
-        plan = Plan(self.project)
-        cfg = projects.load(plan)
-        app = json.loads(plan.read("app.json"))
-        if (
-            cfg["kind"] not in ("python", "lua")
-            or (
-                (len(app["windows"]) != 1 or app["script"].get("desktop"))
-                and not app["script"].get("live")
-            )
-            or app["script"].get("services")
-        ):
-            raise ValueError("需使用纯脚本项目，多窗口项目需声明 script.live")
-        host = projects.check(plan, cfg)
-        manifest = projects.assets(plan)
-        if not app["script"].get("desktop"):
-            app["windows"][0]["page"] = cfg["page"]
-        live = LiveSession(self.project, app, manifest)
+    @guarded
+    def dispatch_recover(self):
+        if self.backup and not self.live and not self.building:
+            self.start_live(self.backup)
+
+    def start_live(self, live):
+        host = live.host
         try:
             self.start_process(
                 [
@@ -436,14 +532,37 @@ class Center(Model):
                 ]
             )
         except Exception:
-            live.folder.cleanup()
+            if live is not self.backup:
+                live.folder.cleanup()
+            self.canRecover = self.backup is not None
+            self.livePanel = True
+            self.liveState = "启动失败"
             raise
         self.live = live
+        self.canRecover = False
         self.trace.live = self.live_event
         self.livePanel = self.liveRunning = True
-        self.liveIdentity = f"{self.project.name}    /    {cfg['kind'].title()}    /    PID {self.process.pid}"
+        language = "Python" if live.extension == ".py" else "Lua"
+        self.liveIdentity = (
+            f"{self.project.name}    /    {language}    /    PID {self.process.pid}"
+        )
+        if live.build:
+            self.liveIdentity += f"    /    C++ #{live.build.number}"
+        self.nativeStatus = (
+            "已恢复快照    重启以加载项目修改"
+            if live.recovered
+            else (
+                f"C++ #{live.build.number}    构建耗时 {live.build.elapsed}"
+                if live.build
+                else ""
+            )
+        )
         self.refresh_live()
-        self.status = "联调仅同步已保存的文件    停止后清理临时副本"
+        self.status = (
+            "恢复版不会同步源文件或重放操作"
+            if live.recovered
+            else "联调仅同步已保存的文件    返回项目后清理构建目录"
+        )
 
     def live_event(self, row):
         if (
@@ -453,6 +572,10 @@ class Center(Model):
         ):
             self.live.draft = row
         elif self.live and self.live.receive(row):
+            if self.live.active and self.backup:
+                if self.backup is not self.live:
+                    self.backup.folder.cleanup()
+                self.backup = None
             self.refresh_live()
 
     def refresh_live(self):
@@ -472,7 +595,7 @@ class Center(Model):
 
     @guarded
     def dispatch_live_source(self):
-        if not self.liveJump or self.trace.root != self.project:
+        if not self.liveJump:
             return
         file, line, col = self.live_position
         lines = (
@@ -490,17 +613,21 @@ class Center(Model):
     @guarded
     def dispatch_stop_live(self):
         if self.live:
+            self.drop_candidate()
             self.stop_process()
             self.liveConfirm = False
             self.liveState = "已停止"
             self.liveRunning = False
-            self.status = "联调已停止    临时副本已清理"
+            self.status = "联调已停止    返回项目后清理构建目录"
         else:
-            self.livePanel = False
+            self.leave_live()
 
     def leave_live(self):
         if self.live:
             self.stop_process()
+        self.cleanup_live()
+        self.canRecover = self.building = False
+        self.nativeStatus = ""
         self.liveConfirm = self.liveRunning = self.livePanel = False
 
     @guarded
@@ -558,7 +685,14 @@ class Center(Model):
 
     def stop_process(self):
         if self.process and self.process.poll() is None:
-            self.process.terminate()
+            if self.live and not self.live.revoked:
+                (self.live.root / ".studio-close").touch()
+                try:
+                    self.process.wait(timeout=4)
+                except sp.TimeoutExpired:
+                    self.process.terminate()
+            else:
+                self.process.terminate()
             self.process.wait(timeout=6)
         self.process = None
         if self.log:
@@ -568,8 +702,10 @@ class Center(Model):
             self.log = None
         if self.live:
             self.trace.live = None
-            self.live.folder.cleanup()
+            if self.live is not self.backup:
+                self.live.folder.cleanup()
             self.live = None
+            self.closing = False
 
     def start_process(self, cmd, entry=""):
         self.stop_process()
@@ -606,8 +742,23 @@ class Center(Model):
         if not self.process:
             return
         code = self.process.poll()
-        if self.live and code is None and self.live.sync():
-            self.refresh_live()
+        if self.live and code is None and not self.closing:
+            if self.live.sync():
+                self.refresh_live()
+            if self.live.build and not (
+                self.live.recovered
+                or self.building
+                or self.liveConfirm
+                or self.live.revoked
+            ):
+                try:
+                    changed = self.live.native_changes()
+                except OSError as exc:
+                    changed = "无法读取原生源码"
+                    self.status = str(exc)
+                if changed:
+                    self.nativeStatus = changed
+                    self.refresh_live()
         # Read the trailing diagnostics even when compilation wrote a large log.
         size = os.fstat(self.log.fileno()).st_size
         if size - self.offset > 262144:
@@ -643,18 +794,37 @@ class Center(Model):
                             ),
                         )
                     self.live.restart = ""
-                    self.start_live()
-                    if path:
-                        self.status = "草稿已另存    " + str(path)
-                    return
+                    (self.live.root / ".studio-close").touch()
+                    self.closing = True
+                    self.liveConfirm = False
+                    self.status = (
+                        "草稿已另存    " + str(path) if path else "正在关闭旧宿主"
+                    )
                 except (OSError, ValueError, KeyError) as exc:
                     if self.live:
                         self.live.restart = ""
                     self.status = "无法重启    " + str(exc)
             self.schedule_poll()
             return
+        if self.closing and code == 0:
+            if self.live.build and self.live.active:
+                self.live.checkpoint()
+                self.backup = self.live
+            live, self.next_live = self.next_live, None
+            status = self.status
+            self.stop_process()
+            try:
+                self.start_live(live)
+                if status.startswith("草稿已另存"):
+                    self.status = status
+            except OSError as exc:
+                self.status = "启动失败    " + str(exc)
+            return
         if self.live:
+            self.drop_candidate()
+            self.canRecover = self.backup is not None
             self.liveRunning = self.liveConfirm = False
+            self.liveIdentity = self.project.name + "    /    无运行进程"
             self.liveState = "启动失败" if code and not self.live.active else "已退出"
             if code and not self.liveFailed:
                 self.liveFailed = True
@@ -740,3 +910,14 @@ class Center(Model):
             self.task.cancel()
             self.task.child.wait(timeout=6)
         self.stop_process()
+        self.cleanup_live()
+
+    def cleanup_live(self):
+        self.drop_candidate()
+        if self.backup:
+            self.backup.folder.cleanup()
+            self.backup = None
+        for build in self.builds:
+            build.cleanup()
+        self.builds.clear()
+        self.build_number = 0

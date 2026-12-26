@@ -107,6 +107,12 @@ def load(plan):
     return data
 
 
+PYTHON_BALANCE = "    async def balance(self, amounts):\n        return sum(amounts)\n"
+NATIVE_BALANCE = PYTHON_BALANCE.replace(
+    "sum(amounts)", 'await self.call_service("counter.math", "balance", amounts)'
+)
+
+
 def ledger(plan, kind):
     if kind == "native":
         raise ValueError("账本模板支持 Python、Lua 或 Python + C++")
@@ -143,10 +149,7 @@ def ledger(plan, kind):
             .replace('"studio.books"', json.dumps(app["applicationId"]))
         )
         if kind == "mixed":
-            model = model.replace(
-                "return sum(amounts)",
-                'return await self.call_service("counter.math", "balance", amounts)',
-            )
+            model = model.replace(PYTHON_BALANCE, NATIVE_BALANCE)
         plan.put("books.py", model)
     plan.put("Notice.gui", (source / "Notice.gui").read_text())
     rules = "rules.lua" if kind == "lua" else "rules.py"
@@ -409,6 +412,10 @@ def change(plan, op, args, page=None):
         data = assets(plan)
         files = [r["path"] for r in data["files"]]
         native(plan, app, files)
+        if app["script"]["entry"] == "books.py" and app["script"].get("live"):
+            model = plan.read("books.py")
+            if model.count(PYTHON_BALANCE) == 1:
+                plan.put("books.py", model.replace(PYTHON_BALANCE, NATIVE_BALANCE))
         data["files"].append(dict(path=MODULE, source=MODULE))
         plan.put("app.json", dump(app))
         plan.put("assets.json", dump(data))
