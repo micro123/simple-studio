@@ -367,6 +367,13 @@ component Main {
                 DockLayout Documents { Grid.Row: 3; Grid.Column: 0; Style: "Paper"; }
             }
         }
+        ContextMenu StructureMenu { Style: "Side"; }
+        Popup RenameBox {
+            Width: 284; Padding: 10; Style: "Side";
+            TextBlock { Text: "控件名称"; Height: 26; Style: "Accent"; }
+            TextBox ControlName { Height: 32; MinHeight: 0; SemanticName: "控件名称"; Padding: 4; Style: "Paper"; BorderWidth: 1; CornerRadius: 4; }
+            TextBlock NameError { Text: "Enter 确认，Esc 取消"; Height: 26; FontSize: 13; }
+        }
         ToolTip StructureTip { Style: "Side"; TextBlock StructureHint { MaxWidth: 420; Wrap: true; } }
         ToolTip QuickFileTip { Style: "Side"; TextBlock { Text: "快速打开  Ctrl+P"; } }
         ToolTip QuickCommandTip { Style: "Side"; TextBlock { Text: "命令面板  Ctrl+Shift+P"; } }

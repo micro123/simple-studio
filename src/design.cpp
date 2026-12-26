@@ -256,6 +256,10 @@ namespace StudioProject
                 {
                     caption += "  动态只读";
                 }
+                else if (!file.session.path())
+                {
+                    caption += "  只读";
+                }
                 if (definitions.contains(node.type_range.begin))
                 {
                     caption += "  实例";
@@ -264,7 +268,7 @@ namespace StudioProject
                 tree_rows.push_back({id, depth[id], node.type, node.name, caption,
                                      id < source->nodes.size() && source->nodes[id].parent == id,
                                      folded.contains(tree_keys[id]), definitions.contains(node.type_range.begin),
-                                     node.dynamic});
+                                     node.dynamic, !file.session.path()});
             }
         }
         populate(*structure, std::move(names));
@@ -283,8 +287,21 @@ namespace StudioProject
             refresh_structure();
             it = std::ranges::find(tree_rows, design_node, &StructureRow::node);
         }
-        auto row = it - tree_rows.begin();
-        take(structure->set_selected_key(std::to_string(row)));
+        auto             row = it - tree_rows.begin();
+        std::vector<str> keys;
+        for (auto i = selected.rbegin(); i != selected.rend() && keys.size() < 255; ++i)
+        {
+            if (*i != design_node)
+            {
+                auto found = std::ranges::find(tree_rows, *i, &StructureRow::node);
+                if (found != tree_rows.end())
+                {
+                    keys.push_back(std::to_string(found - tree_rows.begin()));
+                }
+            }
+        }
+        keys.push_back(std::to_string(row));
+        take(structure->set_selected_keys(std::move(keys)));
         take(structure->reveal(row));
     }
 
@@ -553,7 +570,7 @@ namespace StudioProject
         report = true;
     }
 
-    void Workbench::pick_design(size_t node, bool extend)
+    void Workbench::pick_design(size_t node, bool extend, bool preserve)
     {
         if (!current_design())
         {
@@ -575,7 +592,10 @@ namespace StudioProject
             {
                 attribute_name.clear();
             }
-            selected = {node};
+            if (!preserve)
+            {
+                selected = {node};
+            }
         }
         else if (std::erase(selected, node) && !selected.empty())
         {
@@ -756,14 +776,96 @@ namespace StudioProject
         }
         if (action == E::Insert)
         {
+            if (toolbox->selection().empty())
+            {
+                note("请先在工具箱中选择控件");
+                return;
+            }
             drop({node.id}, 0);
             return;
         }
         const auto types = TypeDB::instance().snapshot();
-        if (action == E::Remove)
+        if (action == E::Rename || action == E::ApplyName || action == E::Wrap || action == E::Unwrap)
+        {
+            if (selected.size() != 1)
+            {
+                note("请只选择一个控件");
+                return;
+            }
+            if (action == E::Rename)
+            {
+                take(control_name->set_text(node.name));
+                take(name_error->set_style({.foreground = colors.secondary_text}));
+                take(name_error->set_text("Enter 确认，Esc 取消"));
+                take(rename_box->open_from(*structure));
+                window.focus(control_name->id());
+                take(control_name->select({0, node.name.size()}));
+                note("重命名控件");
+                return;
+            }
+            if (action == E::ApplyName)
+            {
+                auto result = doc->rename_node(doc->revision(), node.id, str(control_name->buffer().text()));
+                if (!result)
+                {
+                    take(name_error->set_style({
+                        .foreground = dark ? Color {1.f, .56f, .56f, 1.f}
+                             : Color {.7f, .08f, .08f, 1.f}
+                    }));
+                    take(name_error->set_text(result.error().kind == ErrorKind::Conflict ? "名称已被占用"
+                                                                                         : "请输入有效的控件名"));
+                    note(result.error().message);
+                    return;
+                }
+                rename_box->close();
+            }
+            else
+            {
+                auto result = action == E::Wrap ? doc->wrap_node(types, doc->revision(), node.id, "Panel")
+                                                : doc->unwrap_node(types, doc->revision(), node.id);
+                if (!result)
+                {
+                    note(result.error().message);
+                    return;
+                }
+            }
+            commit_design(doc->text(), action == E::Unwrap ? node.parent : node.id);
+            return;
+        }
+        std::vector<str> fragments;
+        if (action == E::Cut || action == E::Copy || action == E::Duplicate)
+        {
+            auto ids = selected;
+            std::ranges::sort(ids);
+            size_t end = 0;
+            for (auto id : ids)
+            {
+                auto range = src->nodes.at(id - 1).declaration;
+                if (range.begin < end)
+                {
+                    continue;
+                }
+                end       = range.end;
+                auto copy = doc->copy_node(types, doc->revision(), id);
+                if (!copy)
+                {
+                    note(copy.error().message);
+                    return;
+                }
+                fragments.push_back(std::move(*copy));
+            }
+            if (action == E::Copy)
+            {
+                clipboard = std::move(fragments);
+                note(std::format("已复制 {} 个控件", clipboard.size()));
+                return;
+            }
+        }
+        if (action == E::Remove || action == E::Cut)
         {
             if (!node.parent)
             {
+                note("不能删除根控件");
                 return;
             }
             // Keep the nearest surviving ancestor selected even when earlier siblings disappear.
@@ -795,40 +897,24 @@ namespace StudioProject
                 return;
             }
             commit_design(doc->text(), parent);
+            if (action == E::Cut && file.session.document()->text() == doc->text())
+            {
+                clipboard = std::move(fragments);
+                note(std::format("已剪切 {} 个控件", clipboard.size()));
+            }
             return;
         }
-        if (action == E::Copy || action == E::Duplicate || action == E::Paste)
+        if (action == E::Duplicate || action == E::Paste)
         {
-            auto ids = selected;
-            std::ranges::sort(ids);
-            if (action != E::Paste)
-            {
-                std::vector<str> fragments;
-                for (auto id : ids)
-                {
-                    auto copy = doc->copy_node(types, doc->revision(), id);
-                    if (!copy)
-                    {
-                        note(copy.error().message);
-                        return;
-                    }
-                    fragments.push_back(*copy);
-                }
-                clipboard = std::move(fragments);
-                if (action == E::Copy)
-                {
-                    note(std::format("已复制 {} 个控件", clipboard.size()));
-                    return;
-                }
-            }
-            auto parent = action == E::Paste ? node.id : node.parent;
-            if (!parent || clipboard.empty())
+            const auto &items  = action == E::Paste ? clipboard : fragments;
+            auto        parent = action == E::Paste ? node.id : node.parent;
+            if (!parent || items.empty())
             {
                 note("请先复制控件，并选择目标容器");
                 return;
             }
             size_t last = 0;
-            for (auto &fragment : clipboard)
+            for (const auto &fragment : items)
             {
                 auto pasted = doc->paste_child(types, doc->revision(), parent, fragment);
                 if (!pasted)
@@ -841,8 +927,9 @@ namespace StudioProject
             commit_design(doc->text(), last);
             return;
         }
-        if (!node.parent)
+        if (!node.parent || selected.size() != 1)
         {
+            note("请选择单个非根控件，或拖动多选控件排序");
             return;
         }
         size_t slot = 0, count = 0;

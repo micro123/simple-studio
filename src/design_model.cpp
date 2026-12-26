@@ -249,6 +249,122 @@ namespace StudioProject
         return id;
     }
 
+    Result<std::vector<size_t>> move_tree_nodes(UiSourceBuffer &doc, std::vector<size_t> ids, size_t target,
+                                                TreeDrop edge)
+    {
+        auto        src         = doc.snapshot();
+        const auto &destination = src->nodes.at(target - 1);
+        const auto  parent      = edge == TreeDrop::Inside ? target : destination.parent;
+        if (!parent || ids.empty())
+        {
+            return refused("不能在根控件旁放置");
+        }
+        std::ranges::sort(ids);
+        std::vector<size_t> roots;
+        for (auto id : ids)
+        {
+            const auto &node = src->nodes.at(id - 1);
+            if (!node.parent || node.dynamic || destination.dynamic || node.component != destination.component)
+            {
+                return refused("只能移动同一组件中的静态子控件");
+            }
+            if (destination.declaration.begin >= node.declaration.begin &&
+                destination.declaration.end <= node.declaration.end)
+            {
+                return refused("不能放到自身或后代中");
+            }
+            if (roots.empty() || src->nodes[roots.back() - 1].declaration.end <= node.declaration.begin)
+            {
+                roots.push_back(id);
+            }
+        }
+        // Node IDs follow preorder. Mirror each move of a contiguous subtree, including anonymous nodes.
+        std::vector<size_t> order;
+        for (auto &node : src->nodes)
+        {
+            order.push_back(node.id);
+        }
+        auto locate = [&](size_t original) -> size_t
+        {
+            return std::ranges::find(order, original) - order.begin() + 1;
+        };
+        auto end_of = [&](size_t id)
+        {
+            auto current = doc.snapshot();
+            auto last    = id;
+            while (last < current->nodes.size() &&
+                   current->nodes[last].declaration.end <= current->nodes[id - 1].declaration.end)
+            {
+                ++last;
+            }
+            return last;
+        };
+        const auto types = TypeDB::instance().snapshot();
+        for (auto id : roots)
+        {
+            if (src->nodes[id - 1].parent == parent)
+            {
+                continue;
+            }
+            auto from = locate(id), to = locate(parent);
+            auto last = end_of(from), insert = end_of(to);
+            auto result = doc.move_node(types, doc.revision(), from, to);
+            if (!result)
+            {
+                return std::unexpected(result.error());
+            }
+            auto begin = order.begin();
+            if (insert < from)
+            {
+                std::rotate(begin + insert, begin + from - 1, begin + last);
+            }
+            else
+            {
+                std::rotate(begin + from - 1, begin + last, begin + insert);
+            }
+        }
+        auto                container = locate(parent);
+        std::vector<size_t> siblings;
+        size_t              slot = 0;
+        for (auto &node : doc.snapshot()->nodes)
+        {
+            if (node.parent != container || std::ranges::binary_search(roots, order[node.id - 1]))
+            {
+                continue;
+            }
+            if (order[node.id - 1] == target)
+            {
+                slot = siblings.size() + (edge == TreeDrop::After);
+            }
+            siblings.push_back(node.id);
+        }
+        if (edge == TreeDrop::Inside)
+        {
+            slot = siblings.size();
+        }
+        for (auto id : roots)
+        {
+            siblings.insert(siblings.begin() + slot++, locate(id));
+        }
+        size_t primary = container + 1;
+        for (size_t i = 0; i < slot - roots.size(); ++i)
+        {
+            primary += end_of(siblings[i]) - siblings[i] + 1;
+        }
+        std::vector<size_t> moved;
+        for (size_t i = slot - roots.size(); i < slot; ++i)
+        {
+            moved.push_back(primary);
+            primary += end_of(siblings[i]) - siblings[i] + 1;
+        }
+        auto result = doc.reorder_children(types, doc.revision(), container, siblings);
+        if (!result)
+        {
+            return std::unexpected(result.error());
+        }
+        return moved;
+    }
+
     Result<Extraction> extract(const Index &index, size_t owner, size_t node, str name,
                                const DesignSnapshot &projection)
     {

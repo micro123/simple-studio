@@ -651,17 +651,26 @@ namespace StudioProject
         delete_node = structure_command("DeleteNode", StructureEdit::Remove);
         move_up     = structure_command("MoveUp", StructureEdit::Up);
         move_down   = structure_command("MoveDown", StructureEdit::Down);
-        take(links.add(structure->changed.connect(
-            [this](const str &)
+        take(links.add(structure->selection_changed.connect(
+            [this](const std::vector<str> &keys)
             {
-                if (auto row = structure->selected_index())
+                std::vector<size_t> nodes;
+                for (auto it = keys.rbegin(); it != keys.rend(); ++it)
                 {
-                    pending.push_back(
-                        [this, id = tree_rows.at(*row).node]
-                        {
-                            pick_design(id);
-                        });
+                    nodes.push_back(tree_rows.at(std::stoull(*it)).node);
                 }
+                pending.push_back(
+                    [this, nodes = std::move(nodes)]() mutable
+                    {
+                        if (nodes.empty())
+                        {
+                            reveal_structure();
+                            return;
+                        }
+                        auto primary = nodes.front();
+                        selected     = std::move(nodes);
+                        pick_design(primary, false, true);
+                    });
             })));
         structure_command("CopyNode", StructureEdit::Copy);
         structure_command("PasteNode", StructureEdit::Paste);
@@ -791,6 +800,7 @@ namespace StudioProject
         take(dock->append_item(std::move(property_pane)));
         auto *shell = page.get();
         window.set_root(std::move(page));
+        take(dynamic_cast<ContextMenu *>(shell->named("StructureMenu"))->attach_to(*structure));
         using namespace Docking;
         LayoutSplit tools {
             .axis     = Axis::Vertical,

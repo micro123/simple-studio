@@ -3,18 +3,18 @@
 import ctypes
 import json
 import os
-import win32api
 import sys
 import tempfile
 import time
 from pathlib import Path
 
+import win32api
 import win32con as key
 import win32gui
 from project_navigation_win32 import View, capture, launch
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-studio, output = map(lambda p: Path(p).resolve(), sys.argv[1:])
+studio, output = (Path(p).resolve() for p in sys.argv[1:])
 output.mkdir(parents=True, exist_ok=True)
 example = (
     Path(__file__).resolve().parents[1] / "examples/counter/Main.gui"
@@ -67,27 +67,28 @@ with tempfile.TemporaryDirectory(dir=output) as temp:
             v.press(key.VK_RIGHT)
             wait("design=5 ")
             time.sleep(0.3)
-            old = win32api.GetCursorPos()
-            try:
-                win32gui.ShowWindow(v.window, key.SW_SHOW)
-                win32gui.SetWindowPos(
-                    v.window,
-                    key.HWND_TOPMOST,
-                    0,
-                    0,
-                    0,
-                    0,
-                    key.SWP_NOMOVE | key.SWP_NOSIZE,
-                )
-                win32api.SetCursorPos(
-                    win32gui.ClientToScreen(
-                        v.window, (round(140 * v.scale), round(205 * v.scale))
+            if not os.getenv("STUDIO_ISOLATED_DESKTOP"):
+                old = win32api.GetCursorPos()
+                try:
+                    win32gui.ShowWindow(v.window, key.SW_SHOW)
+                    win32gui.SetWindowPos(
+                        v.window,
+                        key.HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        key.SWP_NOMOVE | key.SWP_NOSIZE,
                     )
-                )
-                time.sleep(0.55)
-                capture(v).save(output / f"{theme}-tip.png")
-            finally:
-                win32api.SetCursorPos(old)
+                    win32api.SetCursorPos(
+                        win32gui.ClientToScreen(
+                            v.window, (round(140 * v.scale), round(205 * v.scale))
+                        )
+                    )
+                    time.sleep(0.55)
+                    capture(v).save(output / f"{theme}-tip.png")
+                finally:
+                    win32api.SetCursorPos(old)
             v.click(84, 231)
             wait("控件树    6 行")
             v.close()

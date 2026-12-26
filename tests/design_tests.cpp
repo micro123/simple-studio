@@ -21,6 +21,35 @@ int main(int argc, char **argv)
         }
     };
 
+    {
+        auto tree = UiSourceBuffer::create(R"(component Main {
+ Panel Root {
+  Panel Left { Button A { Text: "Keep"; } TextBlock {} }
+  Panel Right { Button B {} }
+  TextBox C {}
+ }
+})");
+        if (!tree || !(**tree).snapshot())
+        {
+            return 1;
+        }
+        auto      &canvas = **tree;
+        const auto before = canvas.text();
+        check(!move_tree_nodes(canvas, {2}, 3, TreeDrop::Inside) && canvas.text() == before, "reject cycles");
+        auto group = move_tree_nodes(canvas, {7, 3, 4}, 6, TreeDrop::Before);
+        check(group && *group == std::vector<size_t>({4, 5, 6}) && canvas.snapshot()->nodes.at(3).name == "A" &&
+                  canvas.snapshot()->nodes.at(4).name.empty() && canvas.snapshot()->nodes.at(5).name == "C" &&
+                  canvas.snapshot()->nodes.at(6).name == "B",
+              "mixed parent drop keeps anonymous nodes and document order");
+        auto back = move_tree_nodes(canvas, {4, 5, 6}, 2, TreeDrop::Inside);
+        check(back && *back == std::vector<size_t>({3, 4, 5}) && canvas.snapshot()->nodes.at(2).parent == 2 &&
+                  canvas.snapshot()->nodes.at(4).name == "C",
+              "move back across earlier container");
+        auto nested = move_tree_nodes(canvas, {2, 3}, 6, TreeDrop::After);
+        check(nested && *nested == std::vector<size_t>({4}) && canvas.snapshot()->nodes.at(3).name == "Left" &&
+                  canvas.text().contains("Keep"),
+              "same-parent reorder merges descendants");
+    }
     auto multi = UiSourceBuffer::create(R"(style Shared { FontSize: 18; }
 component Main { Panel {
     Button A { Width: 90; Style: "Shared"; Text: "A"; }

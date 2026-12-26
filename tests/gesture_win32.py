@@ -5,10 +5,9 @@ import tempfile
 import time
 from pathlib import Path
 
-import win32api
 import win32con as key
 import win32gui
-from project_navigation_win32 import View, capture, launch
+from project_navigation_win32 import View, capture, keyboard_modifier, launch
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 exe = Path(sys.argv[1]).resolve()
@@ -38,8 +37,7 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
         capture(v).save(exe.parent / "zoom-selection.png")
         v.press(ord("0"))
         time.sleep(0.5)
-        win32api.keybd_event(key.VK_CONTROL, 0, 0, 0)
-        try:
+        with keyboard_modifier(v, key.VK_CONTROL):
             time.sleep(0.15)
             for msg, y in [
                 (key.WM_LBUTTONDOWN, 168),
@@ -53,8 +51,6 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
                     round(385 * v.scale) | (round(y * v.scale) << 16),
                 )
                 time.sleep(0.22)
-        finally:
-            win32api.keybd_event(key.VK_CONTROL, 0, key.KEYEVENTF_KEYUP, 0)
         time.sleep(0.5)
         wait("nodes=4")
         capture(v).save(exe.parent / "copy-node.png")

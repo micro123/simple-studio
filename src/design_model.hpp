@@ -42,8 +42,17 @@ namespace StudioProject
           {{"TextBlock", {{"Text", "\"标题\""}, {"FontSize", "20"}}}, {"TextBlock", {{"Text", "\"说明文字\""}}}}}}
     };
 
-    Result<size_t> place_node(UiSourceBuffer &doc, size_t moving, const Placement &, const str &type);
-    Status         replace_source(UiSourceBuffer &doc, u64 revision, const str &text);
+    enum class TreeDrop
+    {
+        Before,
+        Inside,
+        After
+    };
+    // Operates on an unpublished candidate. Return the moved roots after reindexing.
+    Result<std::vector<size_t>> move_tree_nodes(UiSourceBuffer &doc, std::vector<size_t> ids, size_t target,
+                                                TreeDrop edge);
+    Result<size_t>              place_node(UiSourceBuffer &doc, size_t moving, const Placement &, const str &type);
+    Status                      replace_source(UiSourceBuffer &doc, u64 revision, const str &text);
 
     struct Extraction
     {

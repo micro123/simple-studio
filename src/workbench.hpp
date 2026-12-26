@@ -307,6 +307,11 @@ namespace StudioProject
             Up,
             Down,
             Copy,
+            Cut,
+            Rename,
+            ApplyName,
+            Wrap,
+            Unwrap,
             Paste,
             Duplicate,
             Parent,
@@ -340,6 +345,9 @@ namespace StudioProject
         TextBlock                      *design_status {};
         Button                         *design_button {}, *insert_node {}, *delete_node {}, *move_up {}, *move_down {};
         ListBox                        *structure {};
+        Popup                          *rename_box {};
+        TextBox                        *control_name {};
+        TextBlock                      *name_error {};
         std::vector<StructureRow>       tree_rows;
         std::vector<str>                tree_keys;
         void                            refresh_structure();
@@ -385,7 +393,7 @@ namespace StudioProject
         bool                            metrics_pending {}, space_pan {};
         void                            toggle_design();
         void                            sync_design();
-        void                            pick_design(size_t node, bool extend = false);
+        void                            pick_design(size_t node, bool extend = false, bool preserve = false);
         void                            change_structure(StructureEdit action);
         void                            setup_design(Container &grid, Button &drag, UiComponent *shell);
         void                            catalog();

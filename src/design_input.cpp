@@ -89,20 +89,69 @@ namespace StudioProject
         struct StructureList final: ListBox
         {
             using ListBox::make_list_row;
+            using ListBox::arranged_size;
         };
 
         auto *parent = dynamic_cast<Container *>(shell->named("StructureHost"));
         auto *tree   = add<StructureList>(*parent, {.flex = 1});
         structure    = tree;
         tree->set_semantics("控件树", Role::List);
-        take(tree->set_row_height(27));
+        constexpr float row_height = 27;
+        take(tree->set_row_height(row_height));
+        take(tree->set_multiple_selection(true));
         take(tree->set_selection_border_visible(false));
         take(tree->set_row_colors({.hover = colors.hover, .selection = colors.info_surface}));
-        auto *tip  = dynamic_cast<ToolTip *>(shell->named("StructureTip"));
-        auto *hint = dynamic_cast<TextBlock *>(shell->named("StructureHint"));
+        auto *tip    = dynamic_cast<ToolTip *>(shell->named("StructureTip"));
+        auto *hint   = dynamic_cast<TextBlock *>(shell->named("StructureHint"));
+        auto *menu   = dynamic_cast<ContextMenu *>(shell->named("StructureMenu"));
+        rename_box   = dynamic_cast<Popup *>(shell->named("RenameBox"));
+        name_error   = dynamic_cast<TextBlock *>(shell->named("NameError"));
+        control_name = dynamic_cast<TextBox *>(shell->named("ControlName"));
+        using E      = StructureEdit;
+        auto entry   = [&](const char *title, E action)
+        {
+            auto item = std::make_unique<MenuItem>();
+            take(item->set_text(title));
+            take(item->header().set_style({.foreground = colors.text, .background = colors.surface}));
+            take(links.add(item->clicked.connect(
+                [this, action]
+                {
+                    pending.push_back(
+                        [this, action]
+                        {
+                            change_structure(action);
+                        });
+                })));
+            take(menu->append_item(std::move(item)));
+        };
+        entry("重命名    F2", E::Rename);
+        entry("剪切    Ctrl+X", E::Cut);
+        entry("复制    Ctrl+C", E::Copy);
+        entry("粘贴到容器    Ctrl+V", E::Paste);
+        entry("插入工具箱选项", E::Insert);
+        entry("用面板包裹", E::Wrap);
+        entry("解包容器", E::Unwrap);
+        entry("上移", E::Up);
+        entry("下移", E::Down);
+        entry("转到定义", E::Definition);
+        entry("删除    Delete", E::Remove);
+        take(links.add(control_name->input.connect(
+            [this](InputEvent &e)
+            {
+                if (e.kind == InputEvent::Kind::Key && e.pressed && e.key == Platform::Key::Enter &&
+                    !window.has_text_composition())
+                {
+                    e.handle();
+                    pending.push_back(
+                        [this]
+                        {
+                            change_structure(StructureEdit::ApplyName);
+                        });
+                }
+            })));
         take(tree->set_factory(
-            [this, tree, tip, hint](const SequenceRow           &source,
-                                    Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
+            [this, tree, tip,
+             hint](const SequenceRow &source, Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
             {
                 const auto &item = tree_rows.at(source.source_row);
                 auto        row  = take(tree->make_list_row(source, snapshot->info(), item.caption,
@@ -115,25 +164,113 @@ namespace StudioProject
                 auto owner      = std::make_shared<Owner>();
                 owner->original = std::move(row.owner);
                 owner->input    = take(row.control->input.connect(
-                    [this, tip, hint, button = row.control.get(), index = source.source_row](InputEvent &e)
+                    [this, tree, tip, hint, button = row.control.get(), row_index = source.source_row,
+                     start = std::optional<Point> {}](InputEvent &e) mutable
                     {
                         if (e.kind == InputEvent::Kind::PointerLeave || e.kind == InputEvent::Kind::Down)
                         {
                             tip->close();
                         }
+                        using K = InputEvent::Kind;
+                        if (e.kind == K::Cancel)
+                        {
+                            start.reset();
+                        }
+                        if (e.kind == K::Click && !Platform::has_flag(e.modifiers, Platform::ModifierFlags::Control) &&
+                            !Platform::has_flag(e.modifiers, Platform::ModifierFlags::Shift))
+                        {
+                            e.handle();
+                            window.focus(structure->id());
+                            take(structure->choose(row_index));
+                        }
+                        if (start && (e.kind == K::Move || e.kind == K::Up))
+                        {
+                            const auto point = *start;
+                            if (e.kind == K::Up)
+                            {
+                                start.reset();
+                            }
+                            if (std::abs(point.y - e.position.y) + std::abs(point.x - e.position.x) >= 5)
+                            {
+                                e.handle();
+                                constexpr float height = row_height;
+                                const float     top    = (float(row_index) - float(structure->first_row())) * height -
+                                                         structure->scroll_inset();
+                                auto            bounds = tree->arranged_size();
+                                auto            delta  = std::floor(e.position.y / height);
+                                auto            row    = static_cast<int>(row_index) + int(delta);
+                                if (e.position.x < 0 || e.position.x >= bounds.x || top + e.position.y < 0 ||
+                                    top + e.position.y >= bounds.y || row < 0 || size_t(row) >= tree_rows.size())
+                                {
+                                    note("请放到可见的控件树行");
+                                    return;
+                                }
+                                auto  offset = e.position.y - delta * height;
+                                auto  edge   = offset < 7    ? TreeDrop::Before
+                                               : offset > 20 ? TreeDrop::After
+                                                             : TreeDrop::Inside;
+                                auto &target = tree_rows[row];
+                                if (e.kind == K::Move)
+                                {
+                                    note(str(edge == TreeDrop::Before  ? "移到前面    "
+                                             : edge == TreeDrop::After ? "移到后面    "
+                                                                       : "移入容器    ") +
+                                         target.caption);
+                                    return;
+                                }
+                                pending.push_back(
+                                    [this, id = tree_rows.at(row_index).node, dest = target.node, edge]
+                                    {
+                                        if (!current_design() || !index.files[*active].session.path())
+                                        {
+                                            return;
+                                        }
+                                        auto doc   = take(projection->candidate(index.files[*active]));
+                                        auto ids   = std::ranges::find(selected, id) == selected.end()
+                                                         ? std::vector<size_t> {id}
+                                                         : selected;
+                                        auto moved = move_tree_nodes(*doc, std::move(ids), dest, edge);
+                                        if (!moved)
+                                        {
+                                            note(moved.error().message);
+                                            return;
+                                        }
+                                        commit_design(doc->text(), moved->front());
+                                        if (edited)
+                                        {
+                                            keep_selection = std::move(*moved);
+                                            note("已移动控件");
+                                        }
+                                    });
+                                return;
+                            }
+                        }
+                        if (e.kind == InputEvent::Kind::Context)
+                        {
+                            tip->close();
+                            const auto id = tree_rows.at(row_index).node;
+                            pending.push_back(
+                                [this, id]
+                                {
+                                    if (std::ranges::find(selected, id) == selected.end())
+                                    {
+                                        pick_design(id);
+                                    }
+                                });
+                        }
                         if (e.kind == InputEvent::Kind::PointerEnter)
                         {
-                            auto &entry = tree_rows.at(index);
+                            auto &entry = tree_rows.at(row_index);
                             if (entry.caption.size() + entry.depth * 2 > 18 || entry.name.size() > 11 ||
-                                entry.instance || entry.dynamic)
+                                entry.instance || entry.dynamic || entry.read_only)
                             {
                                 take(hint->set_text(entry.caption));
-                                take(tip->show_at(*button, {20, 27}));
+                                take(tip->show_at(*button, {20, row_height}));
                             }
                         }
                         if (e.kind == InputEvent::Kind::Down && !e.button)
                         {
-                            auto &entry = tree_rows.at(index);
+                            auto &entry = tree_rows.at(row_index);
                             auto  left  = std::min<size_t>(entry.depth, 8) * 12;
                             if (entry.branch && e.position.x >= left && e.position.x < left + 17)
                             {
@@ -143,6 +280,10 @@ namespace StudioProject
                                     {
                                         fold_structure(id, fold);
                                     });
+                            }
+                            else
+                            {
+                                start = e.position;
                             }
                         }
                     }));
@@ -250,6 +391,24 @@ namespace StudioProject
                             fold_structure(design_node, fold);
                         });
                 }
+                if (event.kind == InputEvent::Kind::Key && event.pressed &&
+                    !Platform::has_flag(event.modifiers, Platform::ModifierFlags::Shift) &&
+                    !Platform::has_flag(event.modifiers, Platform::ModifierFlags::Control) &&
+                    (event.key == Platform::Key::Down || event.key == Platform::Key::Up))
+                {
+                    if (auto current = structure->selected_index())
+                    {
+                        event.handle();
+                        if (event.key == Platform::Key::Down && *current + 1 < tree_rows.size())
+                        {
+                            take(structure->choose(*current + 1));
+                        }
+                        if (event.key == Platform::Key::Up && *current)
+                        {
+                            take(structure->choose(*current - 1));
+                        }
+                    }
+                }
                 if (event.kind == InputEvent::Kind::Key && event.pressed && !event.handled)
                 {
                     pending.push_back(
@@ -307,6 +466,14 @@ namespace StudioProject
         {
             cancel_drag();
             cancel_extract();
+        }
+        else if (event.key == K::F2)
+        {
+            change_structure(E::Rename);
+        }
+        else if (ctrl && event.key == K::X)
+        {
+            change_structure(E::Cut);
         }
         else if (ctrl && event.key == K::C)
         {

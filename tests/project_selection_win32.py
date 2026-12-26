@@ -1,6 +1,7 @@
 """Exercise shared PropertyGrid selection, reversible writes and style navigation."""
 
 import ctypes
+import os
 import sys
 import tempfile
 import time
@@ -9,7 +10,7 @@ from pathlib import Path
 import win32api
 import win32con as key
 import win32gui
-from project_navigation_win32 import View, launch
+from project_navigation_win32 import View, keyboard_modifier, launch
 
 
 def type_text(view, text):
@@ -29,36 +30,37 @@ def exercise(studio, root, light):
     with launch(root / "selection.log", args) as (process, wait):
         wait("file=Main.gui")
         v = View(process, "Simple Studio - Project")
-        win32gui.SetWindowPos(
-            v.window, key.HWND_TOPMOST, 0, 0, 0, 0, key.SWP_NOMOVE | key.SWP_NOSIZE
-        )
-        time.sleep(0.3)
-        # Activate the window with the same mouse click that selects Design.
-        point = win32gui.ClientToScreen(
-            v.window, (round(27 * v.scale), round(330 * v.scale))
-        )
-        assert win32gui.WindowFromPoint(point) == v.window, "Design button is obscured"
-        previous = win32api.GetCursorPos()
-        try:
-            win32api.SetCursorPos(point)
-            win32api.mouse_event(key.MOUSEEVENTF_LEFTDOWN, 0, 0)
-            win32api.mouse_event(key.MOUSEEVENTF_LEFTUP, 0, 0)
-        finally:
-            win32api.SetCursorPos(previous)
+        if os.getenv("STUDIO_ISOLATED_DESKTOP"):
+            time.sleep(0.3)
+            v.click(27, 330)
+        else:
+            win32gui.SetWindowPos(
+                v.window, key.HWND_TOPMOST, 0, 0, 0, 0, key.SWP_NOMOVE | key.SWP_NOSIZE
+            )
+            time.sleep(0.3)
+            # Activate the window with the same mouse click that selects Design.
+            point = win32gui.ClientToScreen(
+                v.window, (round(27 * v.scale), round(330 * v.scale))
+            )
+            assert win32gui.WindowFromPoint(point) == v.window, (
+                "Design button is obscured"
+            )
+            previous = win32api.GetCursorPos()
+            try:
+                win32api.SetCursorPos(point)
+                win32api.mouse_event(key.MOUSEEVENTF_LEFTDOWN, 0, 0)
+                win32api.mouse_event(key.MOUSEEVENTF_LEFTUP, 0, 0)
+            finally:
+                win32api.SetCursorPos(previous)
         wait("design=1")
         time.sleep(0.3)
         v.click(110, 178)
         wait("design=2")
         time.sleep(0.3)
         if not light:
-            assert win32gui.GetForegroundWindow() == v.window
-            win32api.keybd_event(key.VK_CONTROL, 0, 0, 0)
-            try:
-                time.sleep(0.1)
+            with keyboard_modifier(v, key.VK_CONTROL):
                 v.click(390, 218)
                 wait("multi=2")
-            finally:
-                win32api.keybd_event(key.VK_CONTROL, 0, key.KEYEVENTF_KEYUP, 0)
             time.sleep(0.3)
         v.click(958, 458)
         type_text(v, "FontSize" if light else "Width")

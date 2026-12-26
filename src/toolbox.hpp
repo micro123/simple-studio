@@ -7,7 +7,7 @@ namespace StudioProject
     {
         size_t      node {}, depth {};
         Simple::str type, name, caption;
-        bool        branch {}, folded {}, instance {}, dynamic {};
+        bool        branch {}, folded {}, instance {}, dynamic {}, read_only {};
     };
 
     std::unique_ptr<Simple::NativeGui::Container> structure_item(const StructureRow &,

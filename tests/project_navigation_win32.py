@@ -1,6 +1,7 @@
 """Exercise the project workbench on an interactive Windows desktop."""
 
 import ctypes
+import os
 import re
 import shutil
 import subprocess
@@ -126,7 +127,30 @@ class View:
         win32gui.PostMessage(self.window, key.WM_CLOSE, 0, 0)
 
 
+@contextmanager
+def keyboard_modifier(view, vk):
+    """Set a modifier only in the test and its own Studio window's shared input queue."""
+    user = ctypes.windll.user32
+    tid = win32api.GetCurrentThreadId()
+    target = win32process.GetWindowThreadProcessId(view.window)[0]
+    win32gui.PumpWaitingMessages()
+    assert user.AttachThreadInput(tid, target, True)
+    try:
+        state = (ctypes.c_ubyte * 256)()
+        assert user.GetKeyboardState(state)
+        state[vk] = 128
+        assert user.SetKeyboardState(state)
+        yield
+    finally:
+        assert user.AttachThreadInput(tid, target, False)
+
+
 def ctrl(view, letter):
+    if os.getenv("STUDIO_ISOLATED_DESKTOP"):
+        with keyboard_modifier(view, key.VK_CONTROL):
+            view.press(ord(letter))
+            time.sleep(0.15)
+        return
     flags = key.SWP_NOMOVE | key.SWP_NOSIZE | key.SWP_NOACTIVATE
     previous = win32api.GetCursorPos()
     win32gui.SetWindowPos(view.window, key.HWND_TOPMOST, 0, 0, 0, 0, flags)
