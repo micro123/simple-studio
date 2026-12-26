@@ -20,7 +20,12 @@ sdk = out / "sdk"
 archive = studio.with_suffix(".zip")
 exe = studio / "bin/simple-studio.exe"
 os.environ.update(
-    STUDIO_BUILD=str(build), STUDIO_SDK=str(sdk / "lib/cmake/libsimple"), PYTHONUTF8="1"
+    STUDIO_BUILD=str(build),
+    STUDIO_SDK=str(sdk / "lib/cmake/libsimple"),
+    PYTHONUTF8="1",
+    # New sample builds must use the same MSVC ABI as the installed SDK.
+    CC="cl",
+    CXX="cl",
 )
 
 
@@ -72,14 +77,20 @@ if args.desktop:
 
     # Exercise the installed workbench without sending input to the foreground.
     for name in (
+        "documents",
         "dock_documents",
         "structure_commands",
         "tree_reveal",
         "grid_designer",
+        "property_keys",
         "property_state",
         "named_style",
         "state_style",
         "canvas_arrange",
+        "canvas_visibility",
+        "component_navigation",
+        "collections",
+        "blank_page",
     ):
         test("isolated", f"tests/{name}_win32.py", exe, out / name)
 
@@ -131,7 +142,7 @@ if args.desktop:
     # Exercise the authoring tools against the same build as the distribution.
     workbench = build / "simple-studio.exe"
     host = build / "_deps/libsimple/tools/simple-app-host/simple-app-host.exe"
-    test("documents", workbench, out / "documents")
+    test("documents", workbench, out / "documents-dev")
     test("console", workbench, out / "console")
     test("commands", workbench)
     test("typography", workbench)
