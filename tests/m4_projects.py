@@ -251,6 +251,12 @@ def publishing(root):
     center.sample = "true"
     center.dispatch_model("number")
     assert not values["ready"] and not sentinel.exists()
+    center.pattern = "(component) Main"
+    center.replacement = r"\1 TestPage"
+    center.dispatch_source("replace-regex")
+    assert values["ready"] and "TestPage" in values["report"]
+    center.dispatch_source("search")
+    assert not sentinel.exists() and "Main.gui" in values["report"]
     center.dispatch_profile()
     assert "windows-x64" in values["report"] and not sentinel.exists()
     center.dispatch_inspect("release version 1.2.3")

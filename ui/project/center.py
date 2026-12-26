@@ -2,6 +2,8 @@
 
 import json
 import os
+import re
+import ast
 import shlex
 import subprocess as sp
 import sys
@@ -75,6 +77,9 @@ class Center(Model):
         self.plan = self.reverse = self.process = self.log = None
         self.page = os.environ.get("STUDIO_PAGE", "")
 
+    replacing = False
+    pattern = ""
+    replacement = ""
     member = ""
     sample = ""
 
@@ -90,6 +95,9 @@ class Center(Model):
                     pass
         self.root = str(self.project)
         button = os.environ.get("STUDIO_BUTTON")
+        self.replacing = button == "@replace"
+        if self.replacing:
+            button = ""
         self.query = "event " + button + " handle_" + button if button else "format"
         self.describe()
 
@@ -155,6 +163,55 @@ class Center(Model):
                 Plan(Path(path).expanduser()), "new", [self.engine, self.layout]
             )
         )
+
+    @action
+    def switch_tools(self):
+        self.replacing = not self.replacing
+
+    @guarded
+    def dispatch_source(self, kind):
+        plan = Plan(self.project)
+        if kind in ("replace", "replace-regex"):
+            return self.preview(
+                projects.change(plan, kind, [self.pattern, self.replacement], self.page)
+            )
+        if not self.pattern:
+            raise ValueError("请输入搜索内容")
+        pattern = re.compile(self.pattern)
+        hits = []
+        for file in sorted(self.project.rglob("*")):
+            rel = file.relative_to(self.project)
+            if (
+                file.suffix not in (".py", ".lua", ".hpp", ".cpp", ".h", ".gui")
+                or any(d.startswith((".", "build")) for d in rel.parts[:-1])
+                or not file.is_file()
+            ):
+                continue
+            text = plan.read(str(rel))
+            if file.suffix == ".py":
+                try:
+                    ast.parse(text)
+                except SyntaxError as error:
+                    hits.append(f"{rel}:{error.lineno}    {error.msg}")
+            for i, line in enumerate(text.splitlines(), 1):
+                match = pattern.search(line)
+                if not match:
+                    continue
+                if kind == "jump" and file.suffix != ".gui":
+                    self.edit(
+                        str(rel),
+                        sum(map(len, text.splitlines(True)[: i - 1])) + match.start(),
+                    )
+                    self.status = f"{rel}    第 {i} 行"
+                    return
+                if kind != "jump":
+                    hits.append(f"{rel}:{i}    {line.strip()[:220]}")
+                if len(hits) >= 256:
+                    break
+            if len(hits) >= 256:
+                break
+        self.report = "\n".join(hits) or "没有匹配的源文件"
+        self.status = f"搜索与诊断    {len(hits)} 项    最多显示 256 项"
 
     @guarded
     def dispatch_model(self, kind):

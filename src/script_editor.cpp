@@ -13,7 +13,7 @@ namespace
 {
     struct Language
     {
-        bool                              lua;
+        bool                              lua, cpp;
         std::map<str, size_t>             members;
         std::vector<TextPresentationSpan> spans;
 
@@ -25,17 +25,27 @@ namespace
                 R"rx(#[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[a-zA-Z_]\w*|\d+(?:\.\d+)?)rx");
             static const std::regex script(
                 R"rx(--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[a-zA-Z_]\w*|\d+(?:\.\d+)?)rx");
+            static const std::regex native(
+                R"rx(//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[a-zA-Z_]\w*|\d+(?:\.\d+)?)rx");
             static const std::set<str> keywords {
-                "def",  "function", "end",  "return", "class", "if",  "then",   "else",   "elif", "for",   "while",
-                "in",   "local",    "try",  "except", "with",  "as",  "import", "from",   "self", "nil",   "None",
-                "True", "False",    "true", "false",  "and",   "not", "or",     "assert", "do",   "break", "pass"};
+                "namespace", "struct",   "public",  "private", "auto",     "int",      "const", "void",  "static",
+                "constexpr", "override", "virtual", "using",   "typename", "template", "enum",  "bool",  "double",
+                "def",       "function", "end",     "return",  "class",    "if",       "then",  "else",  "elif",
+                "for",       "while",    "in",      "local",   "try",      "except",   "with",  "as",    "import",
+                "from",      "self",     "nil",     "None",    "True",     "False",    "true",  "false", "and",
+                "not",       "or",       "assert",  "do",      "break",    "pass"};
             str previous;
-            for (std::sregex_iterator i(source.begin(), source.end(), lua ? script : python), end; i != end; ++i)
+            for (std::sregex_iterator i(source.begin(), source.end(),
+                                        cpp   ? native
+                                        : lua ? script
+                                              : python),
+                 end;
+                 i != end; ++i)
             {
                 str    word = i->str();
                 size_t pos  = i->position();
                 Color  color;
-                if (word[0] == '#' || word.starts_with("--"))
+                if (word[0] == '#' || word.starts_with("--") || word.starts_with("//") || word.starts_with("/*"))
                 {
                     color = {.51f, .68f, .57f, 1};
                 }
@@ -59,7 +69,11 @@ namespace
                 {
                     color = {.5f, .86f, .76f, 1};
                 }
-                else if (previous == "def" || previous == "class" ||
+                else if ((cpp && (previous == "struct" || previous == "namespace" || previous == "enum" ||
+                                  (pos + word.size() < source.size() && source[pos + word.size()] == '(' &&
+                                   !previous.empty() && previous != "return" && pos &&
+                                   std::isspace(static_cast<unsigned char>(source[pos - 1]))))) ||
+                         (lua && previous == "function") || previous == "def" || previous == "class" ||
                          (lua && ((pos >= 14 && source.substr(pos - 14, 14) == "function self:") ||
                                   (pos >= 9 && source.substr(pos - 9, 9) == ".actions:"))))
                 {
@@ -128,7 +142,8 @@ try
     editor->set_wrap(false);
     auto status = label(*root, "Ready", {.67f, .73f, .83f, 1}, 14);
     window.set_root(std::move(root));
-    Language language {str(argv[1]).ends_with(".lua")};
+    Language language {str(argv[1]).ends_with(".lua"),
+                       !str(argv[1]).ends_with(".lua") && !str(argv[1]).ends_with(".py")};
     bool     discard  = false;
     u64      revision = 0;
     auto     update   = take(app->updating.connect(
@@ -205,7 +220,7 @@ try
          [&]
          {
              auto result = file.save_current();
-             (void)status->set_text(result.published() ? "Saved    Restart the application to load changes"
+             (void)status->set_text(result.published() ? "Saved    Live sessions watch the entry script"
                                                        : "Save blocked    Check the file version");
          });
     bind("Ctrl+Shift+Q",

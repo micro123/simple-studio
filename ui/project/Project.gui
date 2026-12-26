@@ -128,7 +128,9 @@ component Main {
                     Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; Height: 36; on Click { script.dispatch_new(state.path) }
                         Caption { label: "预览新项目"; }
                     }
-                    TextBlock { Text: "当前项目"; FontWeight: 600; FontSize: 17; }
+                    Button { Height: 30; MinHeight: 0; Padding: 2; Style: "Tool"; CornerRadius: 5; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.switch_tools() }
+                        Caption { label: script.replacing ? "切换至模型编辑" : "查找与替换"; }
+                    }
                     Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Height: 34; on Click { script.dispatch_check() }
                         Caption { label: "检查配置"; }
                     }
@@ -189,13 +191,13 @@ component Main {
                             Caption { label: "定位"; }
                         }
                     }
-                    Row { Height: 34; Gap: 6;
+                    Row { Visibility: script.replacing ? "Collapsed" : "Visible"; Height: 34; Gap: 6;
                         TextBlock { Text: "模型名称"; Style: "Muted"; VerticalAlignment: "Center"; }
                         TextBox Member { Text: bind(script.member); Flex: 1; MinWidth: 0; Padding: 5; Style: "Input"; Focused: "InputFocus"; SemanticName: "字段或动作名称";  }
                         TextBlock { Text: "样本 / 参数"; Style: "Muted"; VerticalAlignment: "Center"; }
                         TextBox Sample { Text: bind(script.sample); Flex: 1.3; MinWidth: 0; Padding: 5; Style: "Input"; Focused: "InputFocus"; SemanticName: "样本值或参数类型";  }
                     }
-                    Row { Height: 32; Gap: 5;
+                    Row { Visibility: script.replacing ? "Collapsed" : "Visible"; Height: 32; Gap: 5;
                         Button { MinWidth: 0; Flex: 1; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_model("list") }
                             Caption { label: "查看"; }
                         }
@@ -216,6 +218,26 @@ component Main {
                         }
                         Button { MinWidth: 0; Flex: 1; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_model("remove-action") }
                             Caption { label: "删动作"; }
+                        }
+                    }
+                    Row { Visibility: script.replacing ? "Visible" : "Collapsed"; Height: 34; Gap: 6;
+                        TextBlock { Text: "查找"; Style: "Muted"; VerticalAlignment: "Center"; }
+                        TextBox Pattern { Text: bind(script.pattern); Flex: 1; MinWidth: 0; Padding: 5; Style: "Input"; Focused: "InputFocus"; SemanticName: "查找表达式";  }
+                        TextBlock { Text: "替换为"; Style: "Muted"; VerticalAlignment: "Center"; }
+                        TextBox Replacement { Text: bind(script.replacement); Flex: 1.3; MinWidth: 0; Padding: 5; Style: "Input"; Focused: "InputFocus"; SemanticName: "替换文字";  }
+                    }
+                    Row { Visibility: script.replacing ? "Visible" : "Collapsed"; Height: 32; Gap: 5;
+                        Button { Flex: 1; MinWidth: 0; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_source("search") }
+                            Caption { label: "跨语言正则查找"; }
+                        }
+                        Button { Flex: 1; MinWidth: 0; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_source("jump") }
+                            Caption { label: "定位首个代码结果"; }
+                        }
+                        Button { Flex: 1; MinWidth: 0; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_source("replace") }
+                            Caption { label: "GUI 原文替换"; }
+                        }
+                        Button { Flex: 1; MinWidth: 0; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_source("replace-regex") }
+                            Caption { label: "GUI 正则替换"; }
                         }
                     }
                     TextArea Report { Height: 142; MinHeight: 0; MinWidth: 0; Wrap: true; Text: script.report; IsReadOnly: true; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; FontSize: 14; }

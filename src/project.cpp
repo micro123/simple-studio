@@ -980,6 +980,11 @@ namespace StudioProject
                       window.focus(palette->query_box().id());
                       note("项目查找");
                   });
+        tool_item(view_menu, "项目正则替换", "Ctrl+Shift+H",
+                  [this]
+                  {
+                      project_center("@replace");
+                  });
         tool_item(file_menu, "项目中心与发布", "Ctrl+Alt+P",
                   [this]
                   {
