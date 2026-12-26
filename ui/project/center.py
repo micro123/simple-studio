@@ -15,11 +15,11 @@ sys.path.insert(0, os.environ["STUDIO_TOOLS"])
 import studio_project as projects
 import release_panel as release
 from diagnostics import Diagnostics
+from live_session import LiveSession
 from authoring import (
     BUILD,
     Plan,
     STATE,
-    atomic,
     dump,
     local,
     pages_of,
@@ -76,12 +76,24 @@ class Center(Model):
     undoable = False
     busy = False
     idle = True
+    livePanel = False
+    liveRunning = False
+    liveFailed = False
+    liveJump = False
+    liveFiles = ""
+    liveSaved = ""
+    liveActive = ""
+    liveState = ""
+    liveDuration = ""
+    liveIssue = ""
+    liveIdentity = ""
     dark = os.environ.get("STUDIO_LIGHT") != "1"
 
     def __init__(self, host, args):
         super().__init__(host, args)
         self.task = self.last = None
-        self.live_dir = None
+        self.live = None
+        self.polling = False
         self.light = not self.dark
         self.engine = "python"
         self.layout = "blank"
@@ -125,6 +137,7 @@ class Center(Model):
         if not root.is_dir():
             raise ValueError("目录不存在")
         self.paused = self.located = False
+        self.leave_live()
         self.project = root
         self.page = "Main.gui"
         self.plan = self.reverse = None
@@ -284,6 +297,8 @@ class Center(Model):
         if not self.plan:
             return
         self.reverse = self.plan.apply()
+        if self.plan.root != self.project:
+            self.leave_live()
         self.project = self.plan.root
         if projects.CONFIG in self.plan.after or "app.json" in self.plan.after:
             self.page = projects.load(Plan(self.project))["page"]
@@ -370,45 +385,83 @@ class Center(Model):
         host = projects.check(plan, cfg)
         manifest = projects.assets(plan)
         app["windows"][0]["page"] = cfg["page"]
-        session = tempfile.TemporaryDirectory(prefix="studio-live-")
-        dest = Path(session.name).resolve()
-        watched = {}
-        for row in manifest["files"]:
-            name = row["path"]
-            target = local(dest, name)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if name == "app.json":
-                target.write_text(dump(app), encoding="utf8")
-            else:
-                source = local(self.project, row["source"])
-                if name.endswith(".gui") or name == app["script"]["entry"]:
-                    watched[source] = (target, source.stat().st_mtime_ns)
-                target.write_bytes(source.read_bytes())
-        (dest / "assets.json").write_text(
-            dump(
-                dict(
-                    files=[
-                        dict(path=r["path"], source=r["path"])
-                        for r in manifest["files"]
-                    ]
-                )
-            ),
-            encoding="utf8",
+        live = LiveSession(self.project, app, manifest)
+        try:
+            self.start_process(
+                [
+                    host,
+                    live.root,
+                    *projects.HOST_OPTIONS,
+                    "--watch-pages",
+                    "--watch-script",
+                    "--diagnostics",
+                    "--live-session",
+                    live.session,
+                    *(
+                        ["--observe", os.environ["STUDIO_OBSERVE"]]
+                        if os.environ.get("STUDIO_OBSERVE")
+                        else []
+                    ),
+                ]
+            )
+        except Exception:
+            live.folder.cleanup()
+            raise
+        self.live = live
+        self.trace.live = self.live_event
+        self.livePanel = self.liveRunning = True
+        self.liveIdentity = f"{self.project.name}    /    {cfg['kind'].title()}    /    PID {self.process.pid}"
+        self.refresh_live()
+        self.status = "联调仅同步已保存的文件    停止后清理临时副本"
+
+    def live_event(self, row):
+        if self.live and self.live.receive(row):
+            self.refresh_live()
+
+    def refresh_live(self):
+        live = self.live
+        with self.update():
+            self.liveSaved = f"v{live.saved}"
+            self.liveActive = f"v{live.active}" if live.active else "—"
+            self.liveState = live.state
+            self.liveDuration = live.duration
+            self.liveIssue = live.issue
+            self.liveFailed = bool(live.issue)
+            self.live_position = live.position
+            self.liveJump = live.position is not None
+            self.liveFiles = "、".join(live.sources[name] for name in live.files)
+
+    @guarded
+    def dispatch_live_source(self):
+        if not self.liveJump or self.trace.root != self.project:
+            return
+        file, line, col = self.live_position
+        lines = (
+            local(self.project, file)
+            .read_bytes()
+            .decode("utf-8-sig")
+            .splitlines(keepends=True)
         )
-        (dest / ".studio-live").touch()
-        self.start_process(
-            [
-                host,
-                dest,
-                *projects.HOST_OPTIONS,
-                "--watch-pages",
-                "--watch-script",
-                "--diagnostics",
-            ]
-        )
-        self.live_dir = session
-        self.watched = watched
-        self.status = "可信项目联调中    保存页面或入口脚本后自动更新"
+        offset = 0
+        if 0 < line <= len(lines):
+            prefix = lines[line - 1].encode()[: max(0, col - 1)].decode(errors="ignore")
+            offset = len("".join(lines[: line - 1])) + len(prefix)
+        self.edit(file, offset)
+
+    @guarded
+    def dispatch_stop_live(self):
+        if self.live:
+            self.stop_process()
+            self.liveState = "已停止"
+            self.liveRunning = False
+            self.status = "联调已停止    临时副本已清理"
+        else:
+            self.livePanel = False
+
+    def leave_live(self):
+        if self.live:
+            self.stop_process()
+        self.liveRunning = self.livePanel = False
 
     @guarded
     def dispatch_run(self):
@@ -463,18 +516,24 @@ class Center(Model):
     def dispatch_location(self):
         self.jump("debug")
 
-    def start_process(self, cmd, entry=""):
-        polling = self.process is not None
-        if polling and self.process.poll() is None:
+    def stop_process(self):
+        if self.process and self.process.poll() is None:
             self.process.terminate()
             self.process.wait(timeout=6)
-        if self.live_dir:
-            self.live_dir.cleanup()
-            self.live_dir = None
+        self.process = None
         if self.log:
             self.reader.close()
             self.log.close()
             Path(self.log.name).unlink()
+            self.log = None
+        if self.live:
+            self.trace.live = None
+            self.live.folder.cleanup()
+            self.live = None
+
+    def start_process(self, cmd, entry=""):
+        self.stop_process()
+        self.liveRunning = self.livePanel = False
         self.trace = Diagnostics(self.project)
         self.offset = 0
         self.binding = False
@@ -483,35 +542,32 @@ class Center(Model):
         self.reader = open(self.log.name, "rb")
         self.paused = self.located = False
         self.trace.debug_entry = entry
-        self.process = sp.Popen(
-            cmd,
-            stdin=sp.PIPE if entry else None,
-            stdout=self.log,
-            stderr=sp.STDOUT,
-            cwd=self.project if entry else None,
-        )
-        if not polling:
-            self.after(250, self.poll)
+        try:
+            self.process = sp.Popen(
+                cmd,
+                stdin=sp.PIPE if entry else None,
+                stdout=self.log,
+                stderr=sp.STDOUT,
+                cwd=self.project if entry else None,
+            )
+        except OSError:
+            self.stop_process()
+            raise
+        self.schedule_poll()
         self.status = "已启动运行目标    再次点击可重启"
 
+    def schedule_poll(self):
+        if not self.polling:
+            self.after(180 if self.live else 250, self.poll)
+            self.polling = True
+
     def poll(self):
+        self.polling = False
         if not self.process:
             return
         code = self.process.poll()
-        if self.live_dir and code is None and self.project == self.trace.root:
-            for source, (target, previous) in self.watched.items():
-                try:
-                    current = source.stat().st_mtime_ns
-                    if current != previous:
-                        atomic(
-                            target,
-                            local(self.project, source.relative_to(self.project))
-                            .read_bytes()
-                            .decode("utf8"),
-                        )
-                        self.watched[source] = (target, current)
-                except (OSError, ValueError) as error:
-                    self.status = f"联调同步失败    {error}"
+        if self.live and code is None and self.live.sync():
+            self.refresh_live()
         # Read the trailing diagnostics even when compilation wrote a large log.
         size = os.fstat(self.log.fileno()).st_size
         if size - self.offset > 262144:
@@ -533,17 +589,16 @@ class Center(Model):
                 for key in ("binding", "exception"):
                     setattr(self, key, key in self.trace.positions)
         if code is None:
-            self.after(300, self.poll)
+            self.schedule_poll()
             return
-        self.reader.close()
-        self.log.close()
-        Path(self.log.name).unlink()
-        self.log = None
-        if self.live_dir:
-            self.live_dir.cleanup()
-            self.live_dir = None
+        if self.live:
+            self.liveRunning = False
+            self.liveState = "启动失败" if code and not self.live.active else "已退出"
+            if code and not self.liveFailed:
+                self.liveFailed = True
+                self.liveIssue = self.report[:2000]
+        self.stop_process()
         self.status = f"运行目标退出    {code}"
-        self.process = None
 
     @guarded
     def dispatch_theme(self):
@@ -622,12 +677,4 @@ class Center(Model):
         if self.task:
             self.task.cancel()
             self.task.child.wait(timeout=6)
-        if self.process and self.process.poll() is None:
-            self.process.terminate()
-            self.process.wait(timeout=6)
-        if self.log:
-            self.reader.close()
-            self.log.close()
-            Path(self.log.name).unlink()
-        if self.live_dir:
-            self.live_dir.cleanup()
+        self.stop_process()

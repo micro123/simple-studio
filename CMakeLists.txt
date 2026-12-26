@@ -303,9 +303,12 @@ if(TARGET studio-script-examples AND TEST studio_design_x11)
   add_test(NAME studio_live_x11
     COMMAND xvfb-run -a -s "-screen 0 1700x1000x24 -noreset -dpi 96"
             "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_x11.py")
-  set_tests_properties(studio_project_tools studio_live_x11 studio_ledger_x11 PROPERTIES
+  add_test(NAME studio_live_center_x11
+    COMMAND xvfb-run -a -s "-screen 0 1700x1000x24 -noreset -dpi 96"
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/live_center.py")
+  set_tests_properties(studio_project_tools studio_live_x11 studio_ledger_x11 studio_live_center_x11 PROPERTIES
     ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 160)
-  set_tests_properties(studio_live_x11 studio_ledger_x11 PROPERTIES RESOURCE_LOCK studio_x11)
+  set_tests_properties(studio_live_x11 studio_ledger_x11 studio_live_center_x11 PROPERTIES RESOURCE_LOCK studio_x11)
 endif()
 
 if(TARGET studio-benchmark)

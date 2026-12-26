@@ -334,11 +334,89 @@ def debug_actions():
             assert "动作完成" in trace.render(0)
 
 
+def live_feedback(root):
+    from live_session import LiveSession
+    from diagnostics import Diagnostics
+
+    project = root / "live"
+    projects.change(Plan(project), "new", ["python", "blank"]).apply()
+    plan = Plan(project)
+    app = json.loads(plan.read("app.json"))
+    live = LiveSession(project, app, projects.assets(plan))
+    trace = Diagnostics(project)
+    trace.live = live.receive
+
+    def notify(version, state, session=live.session):
+        msg = "STUDIO " + json.dumps(
+            dict(
+                kind="live",
+                session=session,
+                version=version,
+                state=state,
+                duration_ns=1500000,
+            )
+        )
+        trace.feed(msg[:19].encode())
+        trace.feed(msg[19:].encode() + b"\n")
+
+    with live.folder:
+        notify(1, "applied", "old-session")
+        assert live.active == 0
+        notify(1, "applied")
+        assert live.active == 1
+        entry = project / live.entry
+        text = entry.read_text()
+        entry.write_text(text + "# change\n")
+        assert live.sync()
+        page = project / live.page
+        original = page.read_text()
+        page.write_text(original + "\n")
+        assert live.sync()
+        notify(3, "waiting")
+        notify(2, "rejected")
+        assert live.state == "等待动作结束" and live.active == 1
+        notify(3, "applied")
+        notify(2, "applied")
+        notify(3, "rejected")
+        notify(4, "applied")
+        assert live.state == "已生效" and live.active == 3 and live.duration == "1.5 ms"
+        assert not (live.root / ".studio-updates/2").exists()
+        assert (
+            live.root / ".studio-updates/3" / live.entry
+        ).read_text() == entry.read_text()
+        page.unlink()
+        assert live.sync() and live.state == "同步失败" and live.active == 3
+        page.write_text(original)
+        assert live.sync() and live.saved == 4
+        assert live.receive(
+            dict(
+                session=live.session,
+                version=4,
+                state="rejected",
+                source={"file": "application:" + live.page},
+                message="page error",
+                duration_ns=5000,
+            )
+        )
+        assert live.position == (live.sources[live.page], 0, 1)
+        page.write_text(original + "\n")
+        assert live.sync() and live.saved == 5
+        notify(5, "applied")
+        (live.root / ".studio-live").unlink()
+        assert live.sync() and live.revoked
+        entry.write_text(text)
+        assert not live.sync() and live.saved == 5
+        notify(5, "revoked")
+        assert not live.root.exists()
+    assert not live.root.exists() and not (project / ".studio-live").exists()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         debug_actions()
         author(root)
+        live_feedback(root)
         os.environ["PATH"] = str(projects.BUILD) + os.pathsep + os.environ["PATH"]
         projects.STATE = root / "state"
         templates(root)

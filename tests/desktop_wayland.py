@@ -16,6 +16,7 @@ import time
 
 from PIL import Image
 from layout_baseline import launch, wait_for
+from live_center import exercise_wayland
 
 # Linux evdev codes for libsimple_native_input_driver.
 KEYS = dict(
@@ -482,6 +483,7 @@ def main():
         }
         workbench(d, build)
         picker(d)
+        exercise_wayland(d, build)
         host = build / "_deps/libsimple/tools/simple-app-host/simple-app-host"
         for example in ("lua", "python"):
             sp.run(

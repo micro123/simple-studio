@@ -199,6 +199,14 @@ def replace(args, env, root):
         assert contents() == before
         click(882, 575)
         wait_for(v.process, lambda: contents() == after, v.log)
+        # The files are replaced before the project center publishes its undo action.
+        x, y = round(735 * scale), round(569 * scale)
+
+        def undo_ready():
+            pixel = ImageGrab.grab((x, y, x + 1, y + 1), xdisplay=env["DISPLAY"])
+            return pixel.getpixel((0, 0)) in ((42, 53, 72), (229, 235, 245))
+
+        wait_for(v.process, undo_ready, v.log)
         click(773, 575)
         wait_for(v.process, lambda: contents() == before, v.log)
         close_window(win)

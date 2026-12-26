@@ -16,6 +16,7 @@ class Diagnostics:
         self.error = ""
         self.command = "等待命令"
         self.partial = b""
+        self.live = None
         self.started = False
         self.debug_entry = ""
         self.paused = False
@@ -59,7 +60,9 @@ class Diagnostics:
             if not isinstance(row, dict):
                 continue
             kind = row.get("kind")
-            if kind == "frame":
+            if kind == "live" and self.live:
+                self.live(row)
+            elif kind == "frame":
                 self.started = True
             elif kind in ("binding", "script"):
                 self.positions.clear()
