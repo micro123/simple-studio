@@ -36,3 +36,12 @@ python -B tests/recovery_win32.py $exe
 ## 打包复验
 
 Studio 17dc632 在 Windows 11、150% 桌面按 [S30](s30-windows.md) 复跑。安装版首轮 F10 触发了带 Ctrl 的命令，原样重跑完整安装验收通过。搬移后的 Lua 工程新建、修改、预览、运行与重开通过。首次交付检查拒绝了与当前构建不匹配的 SDK 可视化 DLL，从同一构建树重新安装 SDK 后 8 个归档校验通过。复用 M24 的五个样例包，在本机隔离目录运行 clean_windows.ps1 -Interaction，每包启动两次，十次交互均通过。这次复验早于主窗口圆角改动。全新 Windows、其他物理缩放和远端执行仍待单独验收。
+
+## M42 跨组拖放补测
+
+Studio 31fefa5、libsimple 750773c6 工作区。在独立 Windows 桌面运行以下命令，消息驱动真实窗口，截图由 PrintWindow 生成。深浅主题分别在同一工作台打开 GUI 和 Python，先用命令向右拆分，再按住脚本标签拖至左组的末尾落点。查看目标组蓝色落点、标签栏与代码行号，释放后两文档合并。检查保存文件只有两个标签在主文档组，活动项为脚本。恢复后脚本仍为活动标签，点击 GUI 标签成功。独立桌面的混合文档用例也通过。此次补测不涉及原生浮窗和跨应用前台焦点。
+
+```powershell
+python -B tests/isolated_win32.py tests/dock_documents_win32.py build-m6/simple-studio.exe build-m6/m42drag
+python -B tests/isolated_win32.py tests/documents_win32.py build-m6/simple-studio.exe build-m6/m43docs
+```
