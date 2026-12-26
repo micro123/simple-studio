@@ -75,3 +75,5 @@ Windows x64、150% 下运行 `python -B tests/style_transfer_win32.py build-m6/s
 Ctrl+Alt+A 提供标题、副标题、正文、注释的字号和字重组合，常用字体族、符号、图片缩放及项目主题中可用的图片资源。兼容的静态字段支持多选。图像来源使用资源表达式，修改已有绑定请进入绑定面板。会话中记录最近 32 个不同的静态属性和值，选择“历史”将对应值应用到兼容选区。自动记录以设计提交时的主选区为准，不采集脚本运行数据。
 
 Windows 11、150% 实跑 `python -B tests/typography_win32.py build-m6/simple-studio.exe`。检查标题字号和字重、候选面板、旧字号复用及两次撤销的原文一致性。
+
+复测以 Studio f1cc671 加图片缩放修正、libsimple 25bfeae3 为基线。移除框架不接受的 Fill，保留 None、Uniform 和 UniformToFill。上面的实窗测试还通过大纲选择按钮、图标和图片，输入筛选词并按回车。实看 Consolas、星形、图片选框和属性面板，确认主题资源写为 resource("tile")，左右两端均显示测试图颜色。六次撤销后文件与原文逐字节相同。

@@ -286,7 +286,7 @@ namespace StudioProject
             }
             if (editable("Stretch"))
             {
-                for (str mode : {"Uniform", "UniformToFill", "Fill", "None"})
+                for (str mode : {"Uniform", "UniformToFill", "None"})
                 {
                     add("图片缩放    " + mode, "Stretch",
                         [apply, mode]
