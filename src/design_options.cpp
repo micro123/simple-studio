@@ -240,6 +240,22 @@ namespace StudioProject
         {
             title            = "控件库    ·    选择后添加到当前容器";
             const auto types = TypeDB::instance().snapshot();
+            for (auto &[name, preset] : templates)
+            {
+                auto check = index.files[*active].session.document()->check_insert_child(types, design_revision,
+                                                                                         design_node, preset.type);
+                if (check)
+                {
+                    add("模板    " + name, preset.type + " · 点击插入或从工具箱拖入",
+                        [this, name]
+                        {
+                            take(toolbox->set_selection({
+                                {name, name}
+                            }));
+                            change_structure(StructureEdit::Insert);
+                        });
+                }
+            }
             for (auto name : ui_control_names(types))
             {
                 name      = name.substr(name.find_last_of(".:") + 1);
@@ -312,25 +328,60 @@ namespace StudioProject
                         }
                         if (value.empty())
                         {
-                            value = ""
-                                    "";
+                            value = "\"\"";
                         }
                         inputs.emplace_back(field.name, value);
                         detail += "   " + field.name + "=" + value;
                     }
-                    add("插入  " + name, detail,
-                        [this, name, inputs]
+                    size_t           count = 0;
+                    std::set<size_t> owners;
+                    for (size_t owner = 0; owner < index.files.size(); ++owner)
+                    {
+                        for (auto &symbol : index.files[owner].symbols)
                         {
-                            auto doc      = take(projection->candidate(index.files[*active]));
-                            auto inserted = doc->insert_component(TypeDB::instance().snapshot(), doc->revision(),
-                                                                  design_node, name, inputs);
-                            if (!inserted)
+                            if (symbol.target == Position {id, component.name_range})
                             {
-                                note(inserted.error().message);
-                                return;
+                                ++count;
+                                owners.insert(owner);
                             }
-                            commit_design(doc->text(), *inserted);
+                        }
+                    }
+                    detail      = std::format("{} 处引用 · {} 文件 · {} 槽   {}", count, owners.size(),
+                                              component.slots.size(), detail);
+                    auto insert = [this, name, inputs](bool all)
+                    {
+                        auto doc      = take(projection->candidate(index.files[*active]));
+                        auto inserted = doc->insert_component(TypeDB::instance().snapshot(), doc->revision(),
+                                                              design_node, name, inputs, all);
+                        if (!inserted)
+                        {
+                            note(inserted.error().message);
+                            return;
+                        }
+                        commit_design(doc->text(), *inserted);
+                    };
+                    add("插入  " + name, detail,
+                        [insert]
+                        {
+                            insert(false);
                         });
+                    if (!component.slots.empty())
+                    {
+                        add("填充全部插槽  " + name, detail,
+                            [insert]
+                            {
+                                insert(true);
+                            });
+                        for (auto &slot : component.slots)
+                        {
+                            add("插槽  " + name + " · " + slot.name,
+                                slot.required ? "必填 · 定位声明" : "可选 · 定位声明",
+                                [this, id, range = slot.name_range]
+                                {
+                                    open(id, range, true);
+                                });
+                        }
+                    }
                     add("定义  " + name, index.files[id].name,
                         [this, id, range = component.name_range]
                         {

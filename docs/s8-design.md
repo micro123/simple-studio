@@ -44,3 +44,9 @@ python -B tests/project_events_win32.py build-m6/simple-studio.exe build-m6/_dep
 Canvas 拖动时在 5 dp 内吸附同级控件的对应边或中线，Shift 暂停吸附。Grid 移动时按原跨度显示落点，靠近边界时将整个区域限制在有效轨道。行列容器下通过选区属性操作选择弹性权重或按内容布局，多选须在同一父级。
 
 Windows 11、150% 实跑 `python -B tests/snap_win32.py build-m6/simple-studio.exe`。实看两按钮边缘与中心线、跨度为二的网格落点和两项不同权重的预览。三组保存后核对源码，单次撤销恢复原始字节。
+
+### 模板与组件
+
+工具箱用小型示意图显示布局和控件类别，输入“模板”筛选双栏表单、操作按钮组与标题卡片。选择后可点添加或从拖入画布按钮放置。项目组件面板按静态索引统计引用数及文件数，支持定位槽声明、仅填必填槽或填充全部槽。投影内容使用正式 content 语法，动态投影内部仍通过源码编辑。
+
+搭配 libsimple 9acce553，Windows 11、150% 实跑 `python -B tests/templates_win32.py build-m6/simple-studio.exe` 及 library_win32.py。检查缩略图、列表文字、实例投影、表单布局、保存和单次撤销。修复多组件文件初始选中未挂载定义及空输入占位表达式。长控件名悬停滚动。

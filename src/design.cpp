@@ -122,6 +122,10 @@ namespace StudioProject
                                                                              : "控件";
             options.entries.push_back({type, type, category + "  " + type});
         }
+        for (auto &[name, preset] : templates)
+        {
+            options.entries.push_back({name, name, "模板  " + name});
+        }
         std::ranges::sort(options.entries,
                           [this](auto &a, auto &b)
                           {
@@ -309,6 +313,17 @@ namespace StudioProject
         auto       selection = tabs.at(*active).editor->buffer().selection();
         const auto at        = take(doc.raw_offset(std::min(selection.anchor, selection.caret)));
         size_t     current   = 1;
+        if (!at && canvas_ready)
+        {
+            for (const auto &node : source->nodes)
+            {
+                if (!node.parent && mounted.contains(node.id))
+                {
+                    current = node.id;
+                    break;
+                }
+            }
+        }
         for (auto &node : source->nodes)
         {
             if (node.declaration.begin <= at && at < node.declaration.end)
@@ -383,12 +398,14 @@ namespace StudioProject
         if (writable && !toolbox->selection().empty())
         {
             auto copy = projection->candidate(file);
-            insert    = copy && (*copy)
-                                    ->check_insert_child(TypeDB::instance().snapshot(),
-                                                         (*copy)->revision(),
-                                                         node.id,
-                                                         toolbox->selection().front().key)
-                                    .has_value();
+            auto type = toolbox->selection().front().key;
+            if (templates.contains(type))
+            {
+                type = templates.at(type).type;
+            }
+            insert = copy && (*copy)
+                                 ->check_insert_child(TypeDB::instance().snapshot(), (*copy)->revision(), node.id, type)
+                                 .has_value();
         }
         take(insert_node->set_enabled(insert));
         take(extract_button->set_enabled(movable));

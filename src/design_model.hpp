@@ -27,6 +27,21 @@ namespace StudioProject
         bool                             duplicate {};
     };
 
+    inline const std::map<str, UiSourceTemplate> templates {
+        {"双栏表单",
+         {"Row",
+          {{"Gap", "8"}, {"Height", "36"}},
+          {{"TextBlock", {{"Text", "\"名称\""}, {"Width", "84"}}}, {"TextBox", {{"Flex", "1"}}}}}                },
+        {"操作按钮组",
+         {"Row",
+          {{"Gap", "8"}, {"Height", "36"}},
+          {{"Button", {{"Text", "\"确认\""}, {"Flex", "1"}}}, {"Button", {{"Text", "\"取消\""}, {"Flex", "1"}}}}}},
+        {"标题卡片",
+         {"Panel",
+          {{"Gap", "6"}, {"Padding", "12"}},
+          {{"TextBlock", {{"Text", "\"标题\""}, {"FontSize", "20"}}}, {"TextBlock", {{"Text", "\"说明文字\""}}}}}}
+    };
+
     Result<size_t> place_node(UiSourceBuffer &doc, size_t moving, const Placement &, const str &type);
     Status         replace_source(UiSourceBuffer &doc, u64 revision, const str &text);
 

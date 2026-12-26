@@ -8,6 +8,60 @@ namespace StudioProject
 {
     using namespace StudioUi;
 
+    class Thumbnail final: public Control
+    {
+        str type;
+
+    public:
+        explicit Thumbnail(str name): type(std::move(name)) {}
+
+        void on_draw(DrawContext &d) override
+        {
+            auto ink  = d.style().foreground;
+            auto blue = d.style().accent;
+            if (type == "双栏表单" || type == "TextBox")
+            {
+                d.fill({1, 11, 9, 2}, ink);
+                d.fill({13, 6, 20, 12}, blue);
+                d.fill({15, 8, 16, 8}, d.style().background);
+                d.fill({18, 9, 1, 6}, ink);
+            }
+            else if (type == "Grid" || type == "操作按钮组" || type == "Row")
+            {
+                for (float x : {1.f, 18.f})
+                {
+                    d.fill({x, 5, 14, type == "Grid" ? 6.f : 14.f}, blue);
+                    if (type == "Grid")
+                    {
+                        d.fill({x, 13, 14, 6}, ink);
+                    }
+                }
+            }
+            else if (type == "标题卡片" || type == "Panel" || type == "TextBlock")
+            {
+                d.fill({2, 4, 19, 4}, blue);
+                d.fill({2, 11, 30, 2}, ink);
+                d.fill({2, 16, 24, 2}, ink);
+            }
+            else if (type.contains("Button"))
+            {
+                d.fill({3, 5, 28, 14}, blue);
+                d.fill({10, 11, 14, 2}, ink);
+            }
+            else if (type.contains("Slider"))
+            {
+                d.fill({1, 11, 32, 2}, ink);
+                d.fill({20, 6, 5, 12}, blue);
+            }
+            else
+            {
+                d.fill({2, 4, 8, 16}, blue);
+                d.fill({13, 4, 18, 6}, ink);
+                d.fill({13, 13, 18, 7}, blue);
+            }
+        }
+    };
+
     class Guides final: public Control
     {
     public:
@@ -87,8 +141,21 @@ namespace StudioProject
         for (auto *combo : {toolbox, component_field, edit_scope, category})
         {
             take(combo->set_item_factory(
-                [](const LookupEntry &entry) -> Result<std::unique_ptr<Control>>
+                [this, combo](const LookupEntry &entry) -> Result<std::unique_ptr<Control>>
                 {
+                    if (combo == toolbox)
+                    {
+                        auto row = std::make_unique<Container>(Flow::Row);
+                        take(row->set_hit_test_visible(false));
+                        auto *preview = add<Thumbnail>(*row, {.width = 34, .height = 24}, entry.stable_key);
+                        take(preview->set_style(
+                            {.foreground = colors.text, .background = colors.surface, .accent = colors.focus}));
+                        auto *name = add<TextBlock>(*row, {.flex = 1}, entry.stable_key);
+                        name->set_wrap(false);
+                        name->set_scroll_on_overflow(true);
+                        take(name->set_style({.font_size = 12}));
+                        return row;
+                    }
                     auto label = std::make_unique<TextBlock>();
                     take(label->set_text(entry.fallback_label));
                     label->set_wrap(false);
@@ -639,14 +706,14 @@ namespace StudioProject
             else
             {
                 auto cols = item ? item->layout.column_span : 1u, rows = item ? item->layout.row_span : 1u;
-                *col = std::min(*col, unsigned(layout.columns.size() - std::min<size_t>(cols, layout.columns.size())));
-                *row = std::min(*row, unsigned(layout.rows.size() - std::min<size_t>(rows, layout.rows.size())));
                 if (cols > layout.columns.size() || rows > layout.rows.size())
                 {
                     cancel_drag();
                     note("目标网格无法容纳当前跨度");
                     return;
                 }
+                *col = std::min(*col, unsigned(layout.columns.size() - cols));
+                *row = std::min(*row, unsigned(layout.rows.size() - rows));
                 value("Grid.Column", *col);
                 value("Grid.Row", *row);
                 auto right = layout.columns[*col + cols - 1], bottom = layout.rows[*row + rows - 1];

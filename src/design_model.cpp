@@ -125,7 +125,11 @@ namespace StudioProject
         if (!moving)
         {
             UiSourceTemplate value {type};
-            if (type == "Button" || type == "TextBlock")
+            if (auto preset = templates.find(type); preset != templates.end())
+            {
+                value = preset->second;
+            }
+            else if (type == "Button" || type == "TextBlock")
             {
                 value.properties.emplace_back("Text", "\"" + type + "\"");
             }
