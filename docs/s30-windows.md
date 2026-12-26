@@ -20,7 +20,7 @@ python -B tools/windows_regression.py build-m6 build-m6/check
 python -B tools/windows_regression.py build-m6 build-m6/desktop150 --desktop 150
 ```
 
-普通任务构建并安装同批 SDK 与 Studio，执行 CTest、离屏用例、包摘要与共享 DLL 检查。实窗任务继续执行安装、搬移、恢复、自编辑、音乐预览与联调、仪器分析、框架测试和五包发布，复跑 [S29 独立验收脚本](m24-windows.md)，再使用同批构建树中的工作台和宿主运行 M16～M22 的多选、拖动、视图、事件、主题、组件与调试专项用例。首个失败命令返回非零状态，本地检查终端中的 Running 行定位步骤。执行器在 build-ci 下保留 configure.log 和 regression.log，分别记录配置及回归步骤。CTest 日志位于相应构建树的 Testing/Temporary。实窗截图及日志在输出目录的 installed、self、music、lab、samples 和 isolated 下。ci 目录保存开发包，delivery 目录保存完整交付包。
+普通任务构建并安装同批 SDK 与 Studio，执行 CTest、离屏用例、包摘要与共享 DLL 检查。实窗任务继续执行安装、搬移、恢复、自编辑、音乐预览与联调、仪器分析、框架测试和五包发布，复跑 [S29 独立验收脚本](m24-windows.md)，再使用同批构建树中的工作台和宿主运行 M16～M22 的多选、拖动、视图、事件、主题、组件与调试专项用例。后续增加的 [M39](m39-windows.md) 和 [M40](m40-windows.md) 用例也在开发构建上运行，需预先关闭同名示例和脚本编辑器，保持桌面空闲。首个失败命令返回非零状态，本地检查终端中的 Running 行定位步骤。执行器在 build-ci 下保留 configure.log 和 regression.log，分别记录配置及回归步骤。CTest 日志位于相应构建树的 Testing/Temporary。实窗截图及日志在输出目录的 installed、self、music、lab、samples 和 isolated 下。ci 目录保存开发包，delivery 目录保存完整交付包。
 
 ## 本地验证记录
 

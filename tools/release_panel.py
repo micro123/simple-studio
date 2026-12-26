@@ -67,11 +67,27 @@ def describe(root):
     )
 
 
+def process_job(name, child):
+    import win32api
+    import win32job
+
+    job = win32job.CreateJobObject(None, name)
+    key = win32job.JobObjectExtendedLimitInformation
+    info = win32job.QueryInformationJobObject(job, key)
+    info["BasicLimitInformation"]["LimitFlags"] |= (
+        win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    )
+    win32job.SetInformationJobObject(job, key, info)
+    handle = win32api.OpenProcess(0x0101, False, child.pid)
+    try:
+        win32job.AssignProcessToJobObject(job, handle)
+    finally:
+        handle.Close()
+    return job
+
+
 class Release:
     def __init__(self, root, action):
-        import win32job
-        import win32api
-
         _, profile, out = settings(root)
         self.root = root
         self.action = action
@@ -107,13 +123,6 @@ class Release:
                         profile.get("observe", ""),
                     ]
                 )
-        self.job = win32job.CreateJobObject(None, self.folder.name)
-        key = win32job.JobObjectExtendedLimitInformation
-        info = win32job.QueryInformationJobObject(self.job, key)
-        info["BasicLimitInformation"]["LimitFlags"] |= (
-            win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        )
-        win32job.SetInformationJobObject(self.job, key, info)
         self.log = self.folder / "release.log"
         with self.log.open("wb") as log:
             self.child = sp.Popen(
@@ -134,8 +143,7 @@ class Release:
             )
         # The worker waits for this byte before it can start any descendant.
         with self.child.stdin as pipe:
-            handle = win32api.OpenProcess(0x0101, False, self.child.pid)
-            win32job.AssignProcessToJobObject(self.job, handle)
+            self.job = process_job(self.folder.name, self.child)
             pipe.write(b"1")
 
     def cancel(self):

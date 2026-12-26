@@ -92,6 +92,8 @@ class Center(Model):
     nativeStatus = ""
     building = False
     canRecover = False
+    showRules = False
+    showService = False
     dark = os.environ.get("STUDIO_LIGHT") != "1"
 
     def __init__(self, host, args):
@@ -101,6 +103,7 @@ class Center(Model):
         self.builds = []
         self.build_number = 0
         self.closing = False
+        self.run_job = None
         self.polling = False
         self.light = not self.dark
         self.engine = "python"
@@ -539,6 +542,8 @@ class Center(Model):
             self.liveState = "启动失败"
             raise
         self.live = live
+        self.showRules = bool(live.rules)
+        self.showService = bool(live.build)
         self.canRecover = False
         self.trace.live = self.live_event
         self.livePanel = self.liveRunning = True
@@ -594,6 +599,14 @@ class Center(Model):
             )
 
     @guarded
+    def dispatch_live_edit(self, kind):
+        if self.live:
+            if kind == "rules":
+                self.edit(self.live.sources[self.live.rules])
+            else:
+                self.edit("native/service.cpp")
+
+    @guarded
     def dispatch_live_source(self):
         if not self.liveJump:
             return
@@ -616,6 +629,7 @@ class Center(Model):
             self.drop_candidate()
             self.stop_process()
             self.liveConfirm = False
+            self.showRules = self.showService = False
             self.liveState = "已停止"
             self.liveRunning = False
             self.status = "联调已停止    返回项目后清理构建目录"
@@ -626,6 +640,7 @@ class Center(Model):
         if self.live:
             self.stop_process()
         self.cleanup_live()
+        self.showRules = self.showService = False
         self.canRecover = self.building = False
         self.nativeStatus = ""
         self.liveConfirm = self.liveRunning = self.livePanel = False
@@ -642,7 +657,8 @@ class Center(Model):
                 "--diagnostics",
                 "--observe",
                 os.environ.get("STUDIO_OBSERVE", ""),
-            ]
+            ],
+            managed=os.name == "nt",
         )
 
     @guarded
@@ -685,7 +701,27 @@ class Center(Model):
 
     def stop_process(self):
         if self.process and self.process.poll() is None:
-            if self.live and not self.live.revoked:
+            if self.run_job:
+                import win32gui
+                import win32job
+                import win32process
+
+                children = win32job.QueryInformationJobObject(
+                    self.run_job, win32job.JobObjectBasicProcessIdList
+                )
+
+                def close(hwnd, _):
+                    pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+                    if pid in children and win32gui.IsWindowVisible(hwnd):
+                        win32gui.PostMessage(hwnd, 0x10, 0, 0)
+                    return True
+
+                win32gui.EnumWindows(close, None)
+                try:
+                    self.process.wait(timeout=4)
+                except sp.TimeoutExpired:
+                    win32job.TerminateJobObject(self.run_job, 1)
+            elif self.live and not self.live.revoked:
                 (self.live.root / ".studio-close").touch()
                 try:
                     self.process.wait(timeout=4)
@@ -694,6 +730,9 @@ class Center(Model):
             else:
                 self.process.terminate()
             self.process.wait(timeout=6)
+        if self.run_job:
+            self.run_job.Close()
+            self.run_job = None
         self.process = None
         if self.log:
             self.reader.close()
@@ -707,7 +746,7 @@ class Center(Model):
             self.live = None
             self.closing = False
 
-    def start_process(self, cmd, entry=""):
+    def start_process(self, cmd, entry="", managed=False):
         self.stop_process()
         self.liveConfirm = self.liveRunning = self.livePanel = False
         self.trace = Diagnostics(self.project)
@@ -721,11 +760,16 @@ class Center(Model):
         try:
             self.process = sp.Popen(
                 cmd,
+                creationflags=sp.CREATE_NO_WINDOW if managed else 0,
                 stdin=sp.PIPE if entry else None,
                 stdout=self.log,
                 stderr=sp.STDOUT,
                 cwd=self.project if entry else None,
             )
+            if managed:
+                self.run_job = release.process_job(
+                    Path(self.log.name).name, self.process
+                )
         except OSError:
             self.stop_process()
             raise
@@ -822,6 +866,7 @@ class Center(Model):
             return
         if self.live:
             self.drop_candidate()
+            self.showRules = self.showService = False
             self.canRecover = self.backup is not None
             self.liveRunning = self.liveConfirm = False
             self.liveIdentity = self.project.name + "    /    无运行进程"

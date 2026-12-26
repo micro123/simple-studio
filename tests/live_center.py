@@ -1,4 +1,4 @@
-"""Start real trusted sessions through the project center on private X11 and Wayland displays."""
+"""Start real trusted sessions through the project center on development desktops."""
 
 import json
 import os
@@ -38,12 +38,12 @@ def launch_center(root, lang, build, base_env, project=None):
         STUDIO_ROOT=str(project),
         STUDIO_TOOLS=str(ROOT / "tools"),
         STUDIO_BUILD=str(build),
-        STUDIO_PYTHON=sys.executable,
+        STUDIO_PYTHON=base_env.get("STUDIO_PYTHON", sys.executable),
         STUDIO_OBSERVE="count,summary,window,draft,message,revision,editKey",
         STUDIO_LIGHT="1" if lang == "lua" else "0",
     )
     env.pop("STUDIO_ARTIFACTS", None)
-    observed = "liveState,liveSaved,liveActive,liveIssue,liveFiles,liveIdentity,liveDuration,liveJump,liveRunning,liveConfirm,report,status"
+    observed = "liveState,liveSaved,liveActive,liveIssue,liveFiles,liveIdentity,liveDuration,liveJump,liveRunning,liveConfirm,report,status,ready,livePanel,nativeStatus,canRecover"
     with launch(
         [
             build / "_deps/libsimple/tools/simple-app-host/simple-app-host",
@@ -71,7 +71,7 @@ def launch_center(root, lang, build, base_env, project=None):
                 return all(
                     (
                         str(v) in str(trace.values.get(k))
-                        if k in ("report", "liveIssue")
+                        if k in ("report", "liveIssue", "nativeStatus", "status")
                         else trace.values.get(k) == v
                     )
                     for k, v in values.items()
@@ -198,8 +198,8 @@ def exercise_x11(root, lang):
             atomic(entry, fixed)
             check(
                 liveState="等待动作结束",
-                liveSaved=f"v{prior+2}",
-                liveActive=f"v{prior+1}",
+                liveSaved=f"v{prior + 2}",
+                liveActive=f"v{prior + 1}",
             )
             atomic(entry, original)
             applied(prior + 3)

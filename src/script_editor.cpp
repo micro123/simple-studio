@@ -395,8 +395,10 @@ try
          [&]
          {
              auto result = file.save_current();
-             (void)status->set_text(result.published() ? "Saved    Live sessions watch the entry script"
-                                                       : "Save blocked    Check the file version");
+             (void)status->set_text(result.published()
+                                        ? (language.cpp ? "Saved    Rebuild and restart for native changes"
+                                                        : "Saved    Check live status in Projects")
+                                        : "Save blocked    Check the file version");
          });
     bind("Ctrl+Shift+Q",
          [&]

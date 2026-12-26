@@ -140,6 +140,7 @@ if args.desktop:
             Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe",
         )
     test("replace", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")
+    test("ledger", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")
     test("mixed", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")
     test("hot", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")
     test("schema", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")

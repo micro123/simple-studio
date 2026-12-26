@@ -10,6 +10,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import win32api
 import win32con as key
 import win32gui
 import win32process
@@ -123,6 +124,35 @@ class View:
 
     def close(self):
         win32gui.PostMessage(self.window, key.WM_CLOSE, 0, 0)
+
+
+def ctrl(view, letter):
+    flags = key.SWP_NOMOVE | key.SWP_NOSIZE | key.SWP_NOACTIVATE
+    previous = win32api.GetCursorPos()
+    win32gui.SetWindowPos(view.window, key.HWND_TOPMOST, 0, 0, 0, 0, flags)
+    try:
+        # The project window can finish activating just after the editor opens.
+        for _ in range(3):
+            if win32gui.GetForegroundWindow() == view.window:
+                break
+            point = win32gui.ClientToScreen(view.window, (150, -12))
+            assert win32gui.WindowFromPoint(point) == view.window
+            win32api.SetCursorPos(point)
+            time.sleep(0.08)
+            win32api.mouse_event(key.MOUSEEVENTF_LEFTDOWN, 0, 0)
+            win32api.mouse_event(key.MOUSEEVENTF_LEFTUP, 0, 0)
+            time.sleep(0.3)
+        assert win32gui.GetForegroundWindow() == view.window
+        win32api.keybd_event(key.VK_CONTROL, 0, 0, 0)
+        try:
+            time.sleep(0.1)
+            View.press(view, ord(letter))
+            time.sleep(0.15)
+        finally:
+            win32api.keybd_event(key.VK_CONTROL, 0, key.KEYEVENTF_KEYUP, 0)
+    finally:
+        win32api.SetCursorPos(previous)
+        win32gui.SetWindowPos(view.window, key.HWND_NOTOPMOST, 0, 0, 0, 0, flags)
 
 
 def exercise(exe, root, light):

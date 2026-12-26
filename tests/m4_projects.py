@@ -107,6 +107,19 @@ def templates(root):
                     assert projects.NATIVE_BALANCE in source.read_text()
                     undo.apply()
                     assert source.read_bytes() == original
+                    split = projects.change(Plan(project), "split-balance", []).apply()
+                    rejected(
+                        lambda: projects.change(Plan(project), "split-balance", [])
+                    )
+                    module = project / "balance.py"
+                    assert module.read_text() == projects.balance_module(
+                        projects.PYTHON_BALANCE
+                    )
+                    native = projects.change(Plan(project), "add-native", []).apply()
+                    assert "model.call_service" in module.read_text()
+                    native.apply()
+                    split.apply()
+                    assert source.read_bytes() == original and not module.exists()
                     source.write_text(
                         source.read_text().replace(
                             "return sum(amounts)", "return sum(amounts) + 10"

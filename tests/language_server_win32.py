@@ -8,25 +8,13 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-import win32api
 import win32con as key
 import win32gui
-from project_navigation_win32 import View, capture, launch
+from project_navigation_win32 import View, capture, ctrl, launch
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 build = Path(sys.argv[1]).resolve()
 exe = build / "studio-script-editor.exe"
-
-
-def ctrl(view, letter):
-    win32gui.SetForegroundWindow(view.window)
-    win32api.keybd_event(key.VK_CONTROL, 0, 0, 0)
-    try:
-        time.sleep(0.1)
-        View.press(view, ord(letter))
-        time.sleep(0.15)
-    finally:
-        win32api.keybd_event(key.VK_CONTROL, 0, key.KEYEVENTF_KEYUP, 0)
 
 
 def exercise(ext, module, definition, before, after):

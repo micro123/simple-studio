@@ -12,6 +12,7 @@ import subprocess as sp
 import sys
 import signal
 import tempfile
+from textwrap import dedent
 from pathlib import Path
 
 from minimal_project import preview
@@ -111,6 +112,10 @@ PYTHON_BALANCE = "    async def balance(self, amounts):\n        return sum(amou
 NATIVE_BALANCE = PYTHON_BALANCE.replace(
     "sum(amounts)", 'await self.call_service("counter.math", "balance", amounts)'
 )
+
+
+def balance_module(method):
+    return dedent(method).replace("self", "model")
 
 
 def ledger(plan, kind):
@@ -373,6 +378,35 @@ def change(plan, op, args, page=None):
             raise ValueError("样本 key 重复")
         cfg.setdefault("sample", {})["items"] = items
         plan.put(profile, dump(cfg))
+    elif op == "split-balance":
+        app = json.loads(plan.read("app.json"))
+        entry = app["script"]["entry"]
+        source = plan.read(entry)
+        call = "net = await self.balance(amounts)"
+        if (
+            entry != "books.py"
+            or "from .rules import" not in source
+            or source.count(PYTHON_BALANCE) != 1
+            or source.count(call) != 1
+        ):
+            raise ValueError("请使用 Python 账本的默认结余方法")
+        manifest = assets(plan)
+        if any(r["path"] == "balance.py" for r in manifest["files"]):
+            raise ValueError("已登记 balance.py")
+        plan.put("balance.py", balance_module(PYTHON_BALANCE), create=True)
+        source = source.replace(PYTHON_BALANCE, "").replace(
+            call, "net = await balance(self, amounts)"
+        )
+        plan.put(
+            entry,
+            source.replace(
+                "from .rules import",
+                "from .balance import balance\nfrom .rules import",
+                1,
+            ),
+        )
+        manifest["files"].append(dict(path="balance.py", source="balance.py"))
+        plan.put("assets.json", dump(manifest))
     elif op == "split-rules":
         app = json.loads(plan.read("app.json"))
         entry = app["script"]["entry"]
@@ -416,6 +450,12 @@ def change(plan, op, args, page=None):
             model = plan.read("books.py")
             if model.count(PYTHON_BALANCE) == 1:
                 plan.put("books.py", model.replace(PYTHON_BALANCE, NATIVE_BALANCE))
+            elif (
+                "balance.py" in files
+                and "from .balance import balance" in model
+                and plan.read("balance.py") == balance_module(PYTHON_BALANCE)
+            ):
+                plan.put("balance.py", balance_module(NATIVE_BALANCE))
         data["files"].append(dict(path=MODULE, source=MODULE))
         plan.put("app.json", dump(app))
         plan.put("assets.json", dump(data))
@@ -666,6 +706,7 @@ def main():
             "preview",
             "add-native",
             "split-rules",
+            "split-balance",
             "migrate",
             "event",
             "rename",

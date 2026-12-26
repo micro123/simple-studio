@@ -59,4 +59,4 @@ ctest --test-dir build --output-on-failure -R '^studio_desktop_wayland$'
 - [模型回归](../tests/m4_projects.py)检查原连接、汇总重算、记录消失与统计类型错误。另有脚本加载、恢复和页面绑定失败后的修复用例。
 - [Wayland 复跑](m34-wayland.md#复跑)需另行配置输入驱动与会话依赖。[桌面用例](../tests/desktop_wayland.py)把编辑窗移至 150% 输出，在 Fcitx5 拼音组合期间改页，提交「你好」后检查刷新和复制。GTK Portal 取消、导出与导入期间更新规则，核对实际文件和数据库。使用独立 Sway 虚拟输出，物理多屏和其他平台未在本轮验收。
 
-混合项目里的 C++ 服务构建和重启列入 [M39](simple-studio-roadmap.md#m39-混合应用构建与重启)。
+混合项目里的 C++ 服务构建和重启见 [M39](m39-windows.md)，Windows 账本开发流程见 [M40](m40-windows.md)。
