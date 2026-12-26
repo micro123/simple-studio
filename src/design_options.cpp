@@ -185,6 +185,31 @@ namespace StudioProject
                     add("无法粘贴属性", "不支持或已有表达式    " + names);
                 }
             }
+            auto snapshot = index.files[*active].session.document()->snapshot();
+            auto parent   = snapshot->nodes.at(design_node - 1).parent;
+            if (parent && editable("Flex") &&
+                std::ranges::all_of(selected,
+                                    [&](auto id)
+                                    {
+                                        return snapshot->nodes[id - 1].parent == parent;
+                                    }))
+            {
+                auto &type = snapshot->nodes[parent - 1].type;
+                if (type == "Row" || type == "Panel")
+                {
+                    for (int n : {0, 1, 2, 3, 4})
+                    {
+                        add(n ? std::format("弹性权重    {}", n) : str("按内容布局"),
+                            type == "Row" ? "水平剩余空间 · Flex" : "垂直剩余空间 · Flex",
+                            [apply, n]
+                            {
+                                apply({
+                                    {"Flex", std::to_string(n)}
+                                });
+                            });
+                    }
+                }
+            }
             if (editable("HorizontalAlignment") && editable("VerticalAlignment"))
             {
                 for (auto [x, h] : {

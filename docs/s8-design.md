@@ -38,3 +38,9 @@ python -B tests/project_events_win32.py build-m6/simple-studio.exe build-m6/_dep
 ```
 
 两组通过。静态生成覆盖 Python 和 Lua 的事件、跳转位置和撤销。实际窗口从无事件、固定文本的临时计数器生成字段和 Click，保存后用 Lua 宿主打开，点击前后检查数字区域变化，实看读数 0 变为 1。另实看深浅主题的字段、事件菜单，核对键盘选择、搜索焦点、遮挡与文字裁切，定位到 Lua 第 11 行的 increment。另用 Python 宿主启动迁移后的 ledger，核对两条记录和金额。未执行 X11 脚本。
+
+### 布局吸附与弹性分配
+
+Canvas 拖动时在 5 dp 内吸附同级控件的对应边或中线，Shift 暂停吸附。Grid 移动时按原跨度显示落点，靠近边界时将整个区域限制在有效轨道。行列容器下通过选区属性操作选择弹性权重或按内容布局，多选须在同一父级。
+
+Windows 11、150% 实跑 `python -B tests/snap_win32.py build-m6/simple-studio.exe`。实看两按钮边缘与中心线、跨度为二的网格落点和两项不同权重的预览。三组保存后核对源码，单次撤销恢复原始字节。

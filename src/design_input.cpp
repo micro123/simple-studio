@@ -37,6 +37,7 @@ namespace StudioProject
                 draw.polyline(line, ink, 1);
             };
             auto ink = draw.style().accent;
+            stroke(outline, ink);
             stroke(parent, ink);
             stroke(clip, draw.style().border);
             auto edge = [&](Point a, Point b)
@@ -49,13 +50,17 @@ namespace StudioProject
             };
             for (auto r : siblings)
             {
-                if (std::abs(r.x - outline.x) < 4)
+                for (float f : {0.f, .5f, 1.f})
                 {
-                    edge({r.x, parent.y}, {r.x, parent.y + parent.height});
-                }
-                if (std::abs(r.y - outline.y) < 4)
-                {
-                    edge({parent.x, r.y}, {parent.x + parent.width, r.y});
+                    auto x = r.x + r.width * f, y = r.y + r.height * f;
+                    if (std::abs(x - (outline.x + outline.width * f)) < 1)
+                    {
+                        edge({x, parent.y}, {x, parent.y + parent.height});
+                    }
+                    if (std::abs(y - (outline.y + outline.height * f)) < 1)
+                    {
+                        edge({parent.x, y}, {parent.x + parent.width, y});
+                    }
                 }
                 if (r.y + r.height < outline.y && r.x < outline.x + outline.width && outline.x < r.x + r.width)
                 {
@@ -633,10 +638,20 @@ namespace StudioProject
             }
             else
             {
+                auto cols = item ? item->layout.column_span : 1u, rows = item ? item->layout.row_span : 1u;
+                *col = std::min(*col, unsigned(layout.columns.size() - std::min<size_t>(cols, layout.columns.size())));
+                *row = std::min(*row, unsigned(layout.rows.size() - std::min<size_t>(rows, layout.rows.size())));
+                if (cols > layout.columns.size() || rows > layout.rows.size())
+                {
+                    cancel_drag();
+                    note("目标网格无法容纳当前跨度");
+                    return;
+                }
                 value("Grid.Column", *col);
                 value("Grid.Row", *row);
-                box = {layout.columns[*col].x, layout.rows[*row].y, layout.columns[*col].width,
-                       layout.rows[*row].height};
+                auto right = layout.columns[*col + cols - 1], bottom = layout.rows[*row + rows - 1];
+                box = {layout.columns[*col].x, layout.rows[*row].y, right.x + right.width - layout.columns[*col].x,
+                       bottom.y + bottom.height - layout.rows[*row].y};
             }
         }
         else if (resize)
@@ -660,10 +675,48 @@ namespace StudioProject
         {
             auto x = std::max(0.f, (p.x - layout.content.x - (item ? g.start.x - item->bounds.x : 0)) / scale.x);
             auto y = std::max(0.f, (p.y - layout.content.y - (item ? g.start.y - item->bounds.y : 0)) / scale.y);
+            box    = {layout.content.x + x * scale.x, layout.content.y + y * scale.y,
+                      item ? item->bounds.width : 80 * scale.x, item ? item->bounds.height : 32 * scale.y};
+            if (!Platform::has_flag(e.modifiers, Platform::ModifierFlags::Shift))
+            {
+                float sx = 5, sy = 5;
+                for (auto &node : src->nodes)
+                {
+                    if (node.parent != parent || node.id == g.node || !mounted.contains(node.id))
+                    {
+                        continue;
+                    }
+                    if (auto other = find(mounted.at(node.id)))
+                    {
+                        auto r = other->bounds;
+                        for (float f : {0.f, .5f, 1.f})
+                        {
+                            auto dx = r.x - box.x + (r.width - box.width) * f,
+                                 dy = r.y - box.y + (r.height - box.height) * f;
+                            if (std::abs(dx) < std::abs(sx))
+                            {
+                                sx = dx;
+                            }
+                            if (std::abs(dy) < std::abs(sy))
+                            {
+                                sy = dy;
+                            }
+                        }
+                    }
+                }
+                if (sx != 5)
+                {
+                    x = std::max(0.f, x + sx / scale.x);
+                }
+                if (sy != 5)
+                {
+                    y = std::max(0.f, y + sy / scale.y);
+                }
+            }
             value("Canvas.X", x);
             value("Canvas.Y", y);
-            box = {layout.content.x + x * scale.x, layout.content.y + y * scale.y,
-                   item ? item->bounds.width : 80 * scale.x, item ? item->bounds.height : 32 * scale.y};
+            box.x = layout.content.x + std::round(x) * scale.x;
+            box.y = layout.content.y + std::round(y) * scale.y;
         }
         else if (layout.flow == Flow::Row || layout.flow == Flow::Column || layout.flow == Flow::Scroll)
         {
