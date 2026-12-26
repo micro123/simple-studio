@@ -55,10 +55,7 @@ with tempfile.TemporaryDirectory(dir=studio.parent) as temp:
             time.sleep(0.3)
             v.click(1052, 340)
             time.sleep(0.25)
-            v.click(955, 380)
-            time.sleep(0.25)
-            v.click(785, 373)
-            time.sleep(0.3)
+            v.click(955, 365)  # False, first row of the compact choice list.
             wait("dirty=1")
             v.command("save")
             wait("已保存")

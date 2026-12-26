@@ -214,6 +214,124 @@ namespace StudioProject
                index.files[*active].session.document()->revision() == design_revision && !window.has_text_composition();
     }
 
+    void Workbench::refresh_structure()
+    {
+        auto &file   = index.files[*active];
+        auto  source = file.session.document()->snapshot();
+        tree_rows.clear();
+        tree_keys.clear();
+        std::vector<str> names;
+        if (source)
+        {
+            const auto &folded = tabs.at(*active).folded;
+            tree_keys.resize(source->nodes.size() + 1);
+            std::vector<size_t>                      depth(tree_keys.size());
+            std::vector<bool>                        hidden(tree_keys.size());
+            std::map<std::pair<size_t, str>, size_t> counts;
+            std::set<size_t>                         definitions;
+            for (auto &symbol : file.symbols)
+            {
+                if (symbol.target)
+                {
+                    definitions.insert(symbol.range.begin);
+                }
+            }
+            for (auto &node : source->nodes)
+            {
+                auto id    = node.id;
+                auto token = node.type + ":" + node.name;
+                if (node.name.empty())
+                {
+                    token += std::to_string(++counts[{node.parent, node.type}]);
+                }
+                tree_keys[id] = tree_keys[node.parent] + "/" + token;
+                depth[id]     = node.parent ? depth[node.parent] + 1 : 0;
+                hidden[id]    = hidden[node.parent] || folded.contains(tree_keys[node.parent]);
+                if (hidden[id])
+                {
+                    continue;
+                }
+                auto caption = node.name.empty() ? node.type : node.name + " · " + node.type;
+                if (node.dynamic)
+                {
+                    caption += "  动态只读";
+                }
+                if (definitions.contains(node.type_range.begin))
+                {
+                    caption += "  实例";
+                }
+                names.push_back(caption);
+                tree_rows.push_back({id, depth[id], node.type, node.name, caption,
+                                     id < source->nodes.size() && source->nodes[id].parent == id,
+                                     folded.contains(tree_keys[id]), definitions.contains(node.type_range.begin),
+                                     node.dynamic});
+            }
+        }
+        populate(*structure, std::move(names));
+    }
+
+    void Workbench::reveal_structure()
+    {
+        auto it = std::ranges::find(tree_rows, design_node, &StructureRow::node);
+        if (it == tree_rows.end())
+        {
+            auto source = index.files[*active].session.document()->snapshot();
+            for (auto id = source->nodes.at(design_node - 1).parent; id; id = source->nodes.at(id - 1).parent)
+            {
+                tabs.at(*active).folded.erase(tree_keys.at(id));
+            }
+            refresh_structure();
+            it = std::ranges::find(tree_rows, design_node, &StructureRow::node);
+        }
+        auto row = it - tree_rows.begin();
+        take(structure->set_selected_key(std::to_string(row)));
+        take(structure->reveal(row));
+    }
+
+    void Workbench::fold_structure(size_t id, bool fold)
+    {
+        if (!current_design() || !id)
+        {
+            return;
+        }
+        auto it = std::ranges::find(tree_rows, id, &StructureRow::node);
+        if (it == tree_rows.end())
+        {
+            return;
+        }
+        auto source = index.files[*active].session.document()->snapshot();
+        if (!it->branch || it->folded == fold)
+        {
+            auto next = fold ? source->nodes[id - 1].parent : (it->branch ? id + 1 : 0);
+            if (next)
+            {
+                pick_design(next);
+            }
+            return;
+        }
+        auto &folded = tabs.at(*active).folded;
+        if (fold)
+        {
+            folded.insert(tree_keys[id]);
+        }
+        else
+        {
+            folded.erase(tree_keys[id]);
+        }
+        refresh_structure();
+        if (std::ranges::find(tree_rows, design_node, &StructureRow::node) == tree_rows.end())
+        {
+            pick_design(id);
+        }
+        else
+        {
+            reveal_structure();
+        }
+        window.focus(structure->id());
+        schedule_checkpoint();
+        note(std::format("控件树    {} 行", tree_rows.size()));
+    }
+
     void Workbench::sync_design()
     {
         if (!active)
@@ -258,26 +376,7 @@ namespace StudioProject
             {
                 take(button->set_enabled(false));
             }
-            std::vector<str> names;
-            if (source)
-            {
-                std::vector<size_t> depth(source->nodes.size() + 1);
-                for (auto &node : source->nodes)
-                {
-                    if (node.parent)
-                    {
-                        depth[node.id] = depth[node.parent] + 1;
-                    }
-                    auto label = node.name.empty() ? node.type : node.name + " · " + node.type;
-                    if (label.size() + depth[node.id] * 2 > 22 && !node.name.empty())
-                    {
-                        label = node.name;
-                    }
-                    names.push_back(str(std::min<size_t>(depth[node.id], 6) * 2, ' ') + (node.dynamic ? "只读 " : "") +
-                                    control_icon(node.type) + "  " + label);
-                }
-            }
-            populate(*structure, std::move(names));
+            refresh_structure();
             projection  = std::make_unique<DesignSnapshot>();
             auto staged = projection->stage(index);
             report      = true;
@@ -385,8 +484,7 @@ namespace StudioProject
         auto &file = index.files[*active];
         auto  src  = file.session.document()->snapshot();
         auto &node = src->nodes.at(design_node - 1);
-        take(structure->set_selected_key(std::to_string(design_node - 1)));
-        take(structure->reveal(design_node - 1));
+        reveal_structure();
         const bool writable = file.session.path() && !node.dynamic;
         const bool movable  = writable && node.parent && selected.size() == 1;
         take(delete_node->set_enabled(writable && node.parent));

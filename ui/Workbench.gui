@@ -284,7 +284,7 @@ component Main {
                                 TextBlock { Text: "添加"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                             }
                         }
-                        ListBox Structure { TextField: 1; RowHeight: 27; SemanticName: "控件树"; Style: "Side"; }
+                        Panel StructureHost { Gap: 0; Style: "Side"; }
                         Row {
                             Gap: 4;
                             Button Favorite { SemanticName: "收藏"; Flex: 1; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
@@ -367,6 +367,7 @@ component Main {
                 DockLayout Documents { Grid.Row: 3; Grid.Column: 0; Style: "Paper"; }
             }
         }
+        ToolTip StructureTip { Style: "Side"; TextBlock StructureHint { MaxWidth: 420; Wrap: true; } }
         ToolTip QuickFileTip { Style: "Side"; TextBlock { Text: "快速打开  Ctrl+P"; } }
         ToolTip QuickCommandTip { Style: "Side"; TextBlock { Text: "命令面板  Ctrl+Shift+P"; } }
         ToolTip QuickLayoutTip { Style: "Side"; TextBlock { Text: "工作台布局"; } }

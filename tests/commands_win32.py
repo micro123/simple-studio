@@ -24,9 +24,12 @@ for theme in ("dark", "light"):
             time.sleep(0.35)
             v.click(26, y)
             wait(title)
+            # The native input session starts after the popup frame is presented.
+            time.sleep(0.15)
             for c in query:
                 win32gui.PostMessage(v.window, key.WM_CHAR, ord(c), 1)
-            time.sleep(0.25)
+            wait(f"palette_bytes={len(query.encode())} selected=1")
+            time.sleep(0.15)
             capture(v).save(exe.parent / f"{theme}-{y}.png")
             v.press(key.VK_RETURN)
             wait(result)

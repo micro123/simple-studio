@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include <libsimple/native_gui/menu.hpp>
 #include "toolbox.hpp"
 #include <libsimple/native_gui/preview_settings.hpp>
 #include <algorithm>
@@ -75,7 +76,7 @@ namespace StudioProject
         }
     };
 
-    void Workbench::setup_design(Container &grid, Button &drag)
+    void Workbench::setup_design(Container &grid, Button &drag, UiComponent *shell)
     {
         take(NativeDesigner::register_preview_models());
         canvas = add<UiHost>(*viewport, {.width = 640, .height = 360}, window);
@@ -83,6 +84,71 @@ namespace StudioProject
         guides = add<Guides>(grid, {.row = 2, .column = 0});
         take(guides->set_hit_test_visible(false));
         take(guides->set_style({.border = colors.secondary_text, .accent = colors.focus}));
+
+        // Keep ListBox virtualization, selection, keyboard and accessibility semantics.
+        struct StructureList final: ListBox
+        {
+            using ListBox::make_list_row;
+        };
+
+        auto *parent = dynamic_cast<Container *>(shell->named("StructureHost"));
+        auto *tree   = add<StructureList>(*parent, {.flex = 1});
+        structure    = tree;
+        tree->set_semantics("控件树", Role::List);
+        take(tree->set_row_height(27));
+        take(tree->set_selection_border_visible(false));
+        take(tree->set_row_colors({.hover = colors.hover, .selection = colors.info_surface}));
+        auto *tip  = dynamic_cast<ToolTip *>(shell->named("StructureTip"));
+        auto *hint = dynamic_cast<TextBlock *>(shell->named("StructureHint"));
+        take(tree->set_factory(
+            [this, tree, tip, hint](const SequenceRow           &source,
+                                    Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
+            {
+                const auto &item = tree_rows.at(source.source_row);
+                auto        row  = take(tree->make_list_row(source, snapshot->info(), item.caption,
+                                                            structure_item(item, colors), 2048 + item.caption.size()));
+                struct Owner
+                {
+                    std::shared_ptr<void> original;
+                    Connection            input;
+                };
+                auto owner      = std::make_shared<Owner>();
+                owner->original = std::move(row.owner);
+                owner->input    = take(row.control->input.connect(
+                    [this, tip, hint, button = row.control.get(), index = source.source_row](InputEvent &e)
+                    {
+                        if (e.kind == InputEvent::Kind::PointerLeave || e.kind == InputEvent::Kind::Down)
+                        {
+                            tip->close();
+                        }
+                        if (e.kind == InputEvent::Kind::PointerEnter)
+                        {
+                            auto &entry = tree_rows.at(index);
+                            if (entry.caption.size() + entry.depth * 2 > 18 || entry.name.size() > 11 ||
+                                entry.instance || entry.dynamic)
+                            {
+                                take(hint->set_text(entry.caption));
+                                take(tip->show_at(*button, {20, 27}));
+                            }
+                        }
+                        if (e.kind == InputEvent::Kind::Down && !e.button)
+                        {
+                            auto &entry = tree_rows.at(index);
+                            auto  left  = std::min<size_t>(entry.depth, 8) * 12;
+                            if (entry.branch && e.position.x >= left && e.position.x < left + 17)
+                            {
+                                e.handle();
+                                pending.push_back(
+                                    [this, id = entry.node, fold = !entry.folded]
+                                    {
+                                        fold_structure(id, fold);
+                                    });
+                            }
+                        }
+                    }));
+                row.owner       = std::move(owner);
+                return row;
+            }));
         take(toolbox->set_editable(true));
         take(toolbox->set_item_height(toolbox_row_height));
         for (auto *combo : {toolbox, component_field, edit_scope, category})
@@ -173,6 +239,16 @@ namespace StudioProject
                 {
                     space_pan     = event.pressed;
                     event.handled = true;
+                }
+                if (event.kind == InputEvent::Kind::Key && event.pressed &&
+                    (event.key == Platform::Key::Left || event.key == Platform::Key::Right))
+                {
+                    event.handle();
+                    pending.push_back(
+                        [this, fold = event.key == Platform::Key::Left]
+                        {
+                            fold_structure(design_node, fold);
+                        });
                 }
                 if (event.kind == InputEvent::Kind::Key && event.pressed && !event.handled)
                 {

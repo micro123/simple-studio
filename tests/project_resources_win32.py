@@ -66,13 +66,13 @@ with tempfile.TemporaryDirectory(dir=studio.parent) as temp:
         def locate(text):
             v.click(145, 72)
             time.sleep(0.15)
-            v.press(key.VK_END)
-            v.press(key.VK_UP)
-            v.press(key.VK_RETURN)
+            v.click(196, 352)  # View > 资源与译文
             wait("资源与译文    5 项")
+            # The native input session starts after the popup frame is presented.
+            time.sleep(0.15)
             for c in text:
                 win32gui.PostMessage(v.window, key.WM_CHAR, ord(c), 1)
-            time.sleep(0.18)
+            wait(f"palette_bytes={len(text.encode())} selected=1")
             v.press(key.VK_RETURN)
 
         compile_catalog()

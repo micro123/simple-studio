@@ -5,7 +5,7 @@
 #include <libsimple/native_gui/value_editors.hpp>
 #include "regression.hpp"
 #include <libsimple/core/execution/task_scope.hpp>
-#include "widgets.hpp"
+#include "toolbox.hpp"
 #include <libsimple/native_gui/command_palette.hpp>
 #include <libsimple/native_gui/ui_document.hpp>
 #include <libsimple/native_gui/selection.hpp>
@@ -44,6 +44,7 @@ namespace StudioProject
             str           digest;
             TextSelection selection;
             Point         scroll;
+            std::set<str> folded;
         };
 
         std::set<str>                favorites;
@@ -112,13 +113,14 @@ namespace StudioProject
 
         struct Tab
         {
-            TextArea  *editor {};
-            DockItem  *item {};
-            Connection edited, closing;
-            str        baseline;
-            Point      canvas_scroll {};
-            float      canvas_zoom {};
-            bool       pinned {};
+            TextArea     *editor {};
+            DockItem     *item {};
+            Connection    edited, closing;
+            str           baseline;
+            Point         canvas_scroll {};
+            float         canvas_zoom {};
+            bool          pinned {};
+            std::set<str> folded;
         };
 
         struct Preview
@@ -315,6 +317,11 @@ namespace StudioProject
         TextBlock                      *design_status {};
         Button                         *design_button {}, *insert_node {}, *delete_node {}, *move_up {}, *move_down {};
         ListBox                        *structure {};
+        std::vector<StructureRow>       tree_rows;
+        std::vector<str>                tree_keys;
+        void                            refresh_structure();
+        void                            fold_structure(size_t node, bool fold);
+        void                            reveal_structure();
         ComboBox                       *toolbox {};
         std::optional<size_t>           design_file;
         u64                             design_revision {};
@@ -357,7 +364,7 @@ namespace StudioProject
         void                            sync_design();
         void                            pick_design(size_t node, bool extend = false);
         void                            change_structure(StructureEdit action);
-        void                            setup_design(Container &grid, Button &drag);
+        void                            setup_design(Container &grid, Button &drag, UiComponent *shell);
         void                            catalog();
         void                            zoom(float factor);
         void                            pointer(PreviewInput event, bool palette = false);

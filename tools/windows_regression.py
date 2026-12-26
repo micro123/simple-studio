@@ -76,6 +76,9 @@ if args.desktop:
     test("relocated", archive)
     test("recovery", exe)
     test("self_host", exe, out / "self")
+    test("project_structure", exe, out / "structure")
+    test("project_editing", exe)
+    test("project_resources", exe, "-")
     test("project_music_preview", exe, gui, os.environ["MUSIC_PREVIEW"], out / "music")
     test("project_music", exe, profile)
     test(

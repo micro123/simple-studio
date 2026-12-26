@@ -94,7 +94,9 @@ namespace StudioProject
                 views[name] = {
                     state.at("digest").get<str>(),
                     {state.at("anchor").get<size_t>(), state.at("caret").get<size_t>()},
-                    {state.at("x").get<float>(),       state.at("y").get<float>()     }
+                    {state.at("x").get<float>(), state.at("y").get<float>()},
+                    state.value("folded", std::set<str> {}
+                    )
                 };
             }
         }
@@ -197,12 +199,13 @@ namespace StudioProject
                 std::cerr << error.what() << '\n';
             }
         }
-        for (const auto &[id, tab] : tabs)
+        for (auto &[id, tab] : tabs)
         {
             auto &file = index.files[id];
             auto  view = settings.views.find(file.name);
             if (view != settings.views.end() && view->second.digest == digest(file.session.document()->text()))
             {
+                tab.folded = view->second.folded;
                 if (tab.editor->select(view->second.selection))
                 {
                     tab.editor->set_text_scroll(view->second.scroll);
@@ -296,7 +299,8 @@ namespace StudioProject
                 {"anchor", selection.anchor                               },
                 {"caret",  selection.caret                                },
                 {"x",      scroll.x                                       },
-                {"y",      scroll.y                                       }
+                {"y",      scroll.y                                       },
+                {"folded", tab.folded                                     }
             };
             if (checkpoint_drafts && doc.dirty())
             {

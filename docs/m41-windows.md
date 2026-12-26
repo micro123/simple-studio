@@ -1,0 +1,30 @@
+# M41 控件树与安装版回归
+
+基线为 Studio 405cb8a 加本次改动、libsimple d37b4360 工作区，Windows 11 x64，MSVC Release。框架工作区另有并行改动，本阶段只使用已公开的 ListBox 行工厂、Icon、TextBlock、ToolTip、CommandPalette 和工作区状态接口。没有修改第三方代码。
+
+## 使用与复跑
+
+拆分和设计视图的控件树使用独立的展开箭头、图标、名称与类型。单击箭头或用左右键折叠、展开，叶节点按左键跳到父级，已展开分支按右键选首个子项。上下键按可见行移动，源码与画布选区会展开祖先并滚入可视区域。悬停长名称可查看完整内容。工作区按文档内容摘要恢复树的折叠状态。匿名同类节点用同级次序标识，重排后折叠位置可能变化。
+
+从已配置的构建树安装至新目录，在交互式桌面逐项运行。控件树测试会短暂移动鼠标并恢复原位置。日志、画面与重建目录保留在本地构建树。
+
+```powershell
+cmake --build build-m6 --target simple-studio studio-toolbox-tests
+ctest --test-dir build-m6 --output-on-failure
+cmake --install build-m6 --prefix build-m6/m41-install
+$exe = 'build-m6/m41-install/bin/simple-studio.exe'
+python -B tests/project_structure_win32.py $exe build-m6/m41-tree
+python -B tests/project_resources_win32.py $exe -
+python -B tests/self_host_win32.py $exe build-m6/m41-self
+foreach ($test in 'project_editing','commands','typography','project_selection','property_table','project_views','gesture','project_theme') {
+    python -B "tests/$($test)_win32.py" $exe
+}
+```
+
+## 实测
+
+- CTest 12/12。单独测控件树六行，在深浅主题及 100%、125%、150%、175%、200% 五档离屏渲染中，计算非透明图标与文字上下界中点。60 组最大绝对差为 1 个物理像素。工具箱原有样本仍通过。
+- 物理桌面为 3840 × 2160、144 DPI。实看深浅主题的标题、菜单、工具栏、活动栏、项目与控件列表、属性表、标签、状态栏、命令筛选和下拉层。图标与文字同排，层级和选中底色清晰，长名列保留类型位置，悬停层能读到完整名称及类型，移开后关闭。折叠按钮子树后向下选到 Phase，重新展开后可选子文本。退出重开工作区，折叠位置与选区对应正确。第一次测试等待的恢复提示被属性状态覆盖，改为核对恢复文件、重开后的选中节点，双主题复跑通过。
+- 安装版三项回归通过。布尔选项按紧凑列表实际位置命中，译文检索核对输入字节数及可选项再回车，验证中文更新、英文不变及缺失资源。自编辑等到输入、撤销和重做各自的光标位置，保存后逐字节比对，重新构建工作台资源并启动检查背景。
+- 扩展实窗用例通过。首次布局命令在弹层刚显示时未收到查询，误选前次候选。给原生输入留出激活时间，再等完整查询，深浅主题重跑通过。另检查属性表的编辑、取消、焦点切换和空值，复核主题菜单、按下与聚焦画面、字体、图片、图标、布局拖动、复制、撤销和保存。
+- 其他物理缩放比例未测。现有状态画面只覆盖上述组合，尚未对所有控件逐个核验八种状态和右键菜单。全新 Windows 与远端执行情况见 [S30](s30-windows.md)。

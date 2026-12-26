@@ -155,14 +155,52 @@ namespace StudioProject
         return it == glyphs.end() ? "\ue612" : it->second;
     }
 
+    static void add_icon(Container &row, const str &type, Color ink)
+    {
+        auto *icon = add<Icon>(row, {.width = 18, .height = 18, .vertical_alignment = Alignment::Center});
+        take(icon->set_glyph(control_icon(type)));
+        take(icon->set_style({.foreground = ink, .font_size = 17, .font_family = "Studio Icons"}));
+    }
+
+    std::unique_ptr<Container> structure_item(const StructureRow &item, const FluentPalette &colors)
+    {
+        auto row = std::make_unique<Container>(Flow::Row);
+        take(row->set_hit_test_visible(false));
+        take(row->set_layout({
+            .padding = {float(std::min<size_t>(item.depth, 8) * 12 + 2), 0, 4, 0},
+            .gap     = 4
+        }));
+        auto *arrow = label(*row, item.branch ? (item.folded ? "▸" : "▾") : "", colors.secondary_text, 12, 400,
+                            {.width = 12, .vertical_alignment = Alignment::Center});
+        arrow->set_center_ink(true);
+        add_icon(*row, item.type, item.instance ? colors.accent : colors.info_text);
+        if (!item.name.empty())
+        {
+            auto *name = label(*row, item.name, colors.text, 13, 400,
+                               {.max_width = 92, .vertical_alignment = Alignment::Center});
+            name->set_center_ink(true);
+            name->set_scroll_on_overflow(true);
+        }
+        auto *type = label(*row, (item.name.empty() ? str {} : "· ") + item.type,
+                           item.name.empty() ? colors.text : colors.secondary_text, 13, 400,
+                           {.flex = 1, .vertical_alignment = Alignment::Center});
+        type->set_center_ink(true);
+        type->set_scroll_on_overflow(true);
+        if (item.dynamic || item.instance)
+        {
+            label(*row, item.dynamic ? "动态只读" : "实例", colors.info_text, 11, 400,
+                  {.vertical_alignment = Alignment::Center})
+                ->set_center_ink(true);
+        }
+        return row;
+    }
+
     std::unique_ptr<Container> toolbox_item(const str &type, Color ink)
     {
         auto row = std::make_unique<Container>(Flow::Row);
         take(row->set_hit_test_visible(false));
         take(row->set_layout({.gap = 7}));
-        auto *icon = add<Icon>(*row, {.width = 18, .height = 18, .vertical_alignment = Alignment::Center});
-        take(icon->set_glyph(control_icon(type)));
-        take(icon->set_style({.foreground = ink, .font_size = 17, .font_family = "Studio Icons"}));
+        add_icon(*row, type, ink);
         auto *name = add<TextBlock>(*row, {.flex = 1, .vertical_alignment = Alignment::Center}, type);
         name->set_wrap(false);
         name->set_center_ink(true);

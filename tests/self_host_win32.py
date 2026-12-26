@@ -38,12 +38,12 @@ with launch(work / "edit.log", args) as (proc, wait):
         view.press(key.VK_DELETE)
     for ch in "174347":
         win32gui.PostMessage(view.window, key.WM_CHAR, ord(ch), 1)
-    wait("dirty=1")
-    time.sleep(0.5)
+    end = original.index(b"1c2029") + 6
+    wait(f"range={end}-{end} history=0 dirty=1")
     view.command("undo")
-    time.sleep(0.3)
+    wait(f"range={end - 1}-{end - 1} history=0 dirty=1")
     view.command("redo")
-    time.sleep(0.3)
+    wait(f"range={end}-{end} history=0 dirty=1")
     view.command("save")
     wait("已保存")
     view.close()

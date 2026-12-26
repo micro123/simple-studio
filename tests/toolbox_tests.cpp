@@ -76,6 +76,65 @@ try
         }
         std::cout << '\n';
     }
+    for (bool dark : {true, false})
+    {
+        auto rows = std::make_unique<Container>(Flow::Column);
+        take(rows->set_layout({.gap = 0}));
+        const StudioProject::StructureRow samples[] = {
+            {1, 0, "Grid", "Root", "", true},
+            {2, 1, "Row", "", "", true},
+            {3, 2, "TextBlock"},
+            {4, 2, "Button", "Theme"},
+            {5, 3, "TextBlock"},
+            {6, 2, "Button", "Add"}
+        };
+        for (auto &entry : samples)
+        {
+            auto item   = StudioProject::structure_item(entry, fluent_palette(dark));
+            auto spec   = item->layout();
+            spec.height = 27;
+            take(item->set_layout(spec));
+            rows->append(std::move(item));
+        }
+        surface->set_root(std::move(rows));
+        for (float scale : {1.f, 1.25f, 1.5f, 1.75f, 2.f})
+        {
+            auto  frame = take(surface->render({240, 27 * std::size(samples)}, scale));
+            auto &image = frame.pixels;
+            std::cout << "tree " << dark << " " << scale;
+            for (unsigned i = 0; i < std::size(samples); ++i)
+            {
+                auto center = [&](float begin, float end)
+                {
+                    int top = image.height, bottom = -1;
+                    for (int y = std::lround(i * 27 * scale); y < std::lround((i + 1) * 27 * scale); ++y)
+                    {
+                        for (int x = std::lround(begin * scale); x < std::lround(end * scale); ++x)
+                        {
+                            if (std::to_integer<int>(image.pixels[y * image.stride + x * 4 + 3]) > 80)
+                            {
+                                top    = std::min(top, y);
+                                bottom = std::max(bottom, y);
+                            }
+                        }
+                    }
+                    if (bottom < 0)
+                    {
+                        throw std::runtime_error("missing tree content " + samples[i].type);
+                    }
+                    return (top + bottom) * .5f;
+                };
+                float x     = 18 + 12 * samples[i].depth;
+                auto  delta = center(x + 20, 235) - center(x - 1, x + 20);
+                std::cout << " " << samples[i].type << "=" << delta;
+                if (std::abs(delta) > 1)
+                {
+                    passed = false;
+                }
+            }
+            std::cout << '\n';
+        }
+    }
     return passed ? 0 : 1;
 }
 catch (const std::exception &err)

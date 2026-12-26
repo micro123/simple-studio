@@ -178,6 +178,15 @@ namespace StudioProject
                 compile_translations();
             })));
 
+        if (verbose)
+        {
+            take(links.add(palette->query_changed.connect(
+                [this](const str &query)
+                {
+                    std::cout << "palette_bytes=" << query.size() << " selected=" << !palette->current_key().empty()
+                              << std::endl;
+                })));
+        }
         take(links.add(palette->executed.connect(
             [this](const str &)
             {
@@ -389,8 +398,8 @@ namespace StudioProject
                       {
                           zoom(viewport->zoom() * .8f);
                       });
-        list(structure, "Structure");
-        setup_design(*grid, *drag);
+
+        setup_design(*grid, *drag, page.get());
         list(files, "Files");
         list(outline, "Outline");
         named(properties, "Properties");
@@ -646,7 +655,7 @@ namespace StudioProject
                 if (auto row = structure->selected_index())
                 {
                     pending.push_back(
-                        [this, id = *row + 1]
+                        [this, id = tree_rows.at(*row).node]
                         {
                             pick_design(id);
                         });
