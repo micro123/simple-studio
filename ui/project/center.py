@@ -153,7 +153,9 @@ class Center(Model):
         self.layout = layout
         self.style = (
             "2    模板    "
-            + dict(blank="空白", settings="设置", dashboard="仪表盘")[layout]
+            + dict(blank="空白", settings="设置", dashboard="仪表盘", ledger="账本")[
+                layout
+            ]
         )
 
     def preview(self, plan):

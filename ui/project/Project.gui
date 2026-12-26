@@ -127,6 +127,9 @@ component Main {
                         Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_layout("dashboard") }
                             Caption { label: "仪表盘"; }
                         }
+                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_layout("ledger") }
+                            Caption { label: "账本"; }
+                        }
                     }
                     Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; Height: 36; on Click { script.dispatch_new(state.path) }
                         Caption { label: "预览新项目"; }

@@ -14,7 +14,7 @@ ctest --test-dir build --output-on-failure
 python3 -B tools/studio_project.py center
 ```
 
-其他构建目录需为命令行工具设置 `STUDIO_BUILD`。在工作台按 **Ctrl+Alt+P** 或选「文件 → 项目与源码工具」打开同一窗口。先保存现有草稿。输入空目录路径，选语言与模板，点击「预览新项目」，确认差异后「应用变更」。已有目录用「打开目录」，「最近项目」列出近期路径。项目中心本身使用随 Studio 提供的 Python 模型和 NativeGui 页面。打开目录、检查配置和模拟预览均不导入项目脚本。只对可信项目启动构建、业务或自定义宿主。
+其他构建目录需为命令行工具设置 `STUDIO_BUILD`。在工作台按 **Ctrl+Shift+E** 或选「文件 → 高级源码工具」打开同一窗口。先保存现有草稿。输入空目录路径，选语言与模板，点击「预览新项目」，确认差异后「应用变更」。已有目录用「打开目录」，「最近项目」列出近期路径。项目中心本身使用随 Studio 提供的 Python 模型和 NativeGui 页面。打开目录、检查配置和模拟预览均不导入项目脚本。只对可信项目启动构建、业务或自定义宿主。
 
 ## S19 源码和事件
 
@@ -42,9 +42,9 @@ python3 -B "$app/tests/check.py"
 
 | 选择 | 作用 |
 | --- | --- |
-| python、lua | 空白、设置页和仪表盘分别使用 blank、settings、dashboard。脚本由预构建宿主运行，无需构建应用 |
+| python、lua | 空白、设置页、仪表盘和账本分别使用 blank、settings、dashboard、ledger。脚本由预构建宿主运行，无需构建应用 |
 | native | C++ 入口和页面，CMake 在单独的 build-Release 或 build-Debug 下构建 |
-| mixed | Lua 与 C++ 服务。仪表盘显示波形，其他模板用计数器演示原生调用 |
+| mixed | 仪表盘使用 Lua 和 C++ 显示波形，空白与设置页使用 Lua 计数器。[账本](m32-m33-linux.md)使用 Python 和 C++ 核对结余 |
 | add-native | 为已有脚本工程生成 native/、插件目标和服务登记，保留页面、模型和测试。业务脚本自行选择何时调用服务 |
 | migrate | 从已有 app.json 和资源清单建立 studio.json，或升级版本 0 配置。保留已选配置和带预览描述的页面 |
 | select | 设置 page、configuration、target、sdk、host、preview_host。目标为 application、design 或 preview。sdk 默认 source，自定义控件由受信任的 preview_host 注册 |

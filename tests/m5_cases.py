@@ -1,5 +1,6 @@
 """Isolated model and X11 cases for the Studio CI example."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -37,7 +38,8 @@ def screenshot(window, name):
 
 
 def save_error(center):
-    project = shutil.copytree(ROOT / "examples/books", root / "project")
+    project = root / "project"
+    ui.change(ui.Plan(project), "new", ["python", "ledger"]).apply()
     source = project / "books.py"
     text = source.read_text().replace(
         "            values = validated",
@@ -48,7 +50,11 @@ def save_error(center):
     )
     source.write_text(text)
     lineno = text[: text.index('raise RuntimeError("Save test')].count("\n") + 1
-    db = root / "studio.books/books.sqlite"
+    db = (
+        root
+        / json.loads((project / "app.json").read_text())["applicationId"]
+        / "books.sqlite"
+    )
 
     def rows():
         with sqlite3.connect(db) as conn:

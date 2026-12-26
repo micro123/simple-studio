@@ -265,14 +265,36 @@ if(TARGET studio-script-examples)
     STUDIO_PYTHON="${Python3_EXECUTABLE}")
 endif()
 if(TARGET studio-script-examples AND TEST studio_design_x11)
+  foreach(dpi IN ITEMS 96 192)
+    foreach(theme IN ITEMS dark light)
+      set(test_name studio_workbench_x11_${dpi}_${theme})
+      add_test(NAME ${test_name}
+        COMMAND xvfb-run -a -s "-screen 0 3000x2000x24 -noreset -dpi ${dpi}"
+                "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/workbench_x11.py"
+                "$<TARGET_FILE:simple-studio>" --dpi ${dpi} --theme ${theme})
+      set_tests_properties(${test_name} PROPERTIES RESOURCE_LOCK studio_x11
+        ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 120)
+    endforeach()
+  endforeach()
+  foreach(language IN ITEMS cpp py lua)
+    set(test_name studio_language_server_x11_${language})
+    add_test(NAME ${test_name}
+      COMMAND xvfb-run -a -s "-screen 0 1700x1000x24 -noreset -dpi 96"
+              "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/language_server_x11.py"
+              "$<TARGET_FILE:studio-script-editor>" ${language})
+    set_tests_properties(${test_name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 45 RESOURCE_LOCK studio_x11)
+  endforeach()
   add_test(NAME studio_project_tools
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_projects.py")
+  add_test(NAME studio_ledger_x11
+    COMMAND xvfb-run -a -s "-screen 0 1700x1000x24 -noreset -dpi 96"
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/ledger_x11.py")
   add_test(NAME studio_live_x11
     COMMAND xvfb-run -a -s "-screen 0 1700x1000x24 -noreset -dpi 96"
             "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_x11.py")
-  set_tests_properties(studio_project_tools studio_live_x11 PROPERTIES
+  set_tests_properties(studio_project_tools studio_live_x11 studio_ledger_x11 PROPERTIES
     ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 160)
-  set_tests_properties(studio_live_x11 PROPERTIES RESOURCE_LOCK studio_x11)
+  set_tests_properties(studio_live_x11 studio_ledger_x11 PROPERTIES RESOURCE_LOCK studio_x11)
 endif()
 
 if(TARGET studio-benchmark)

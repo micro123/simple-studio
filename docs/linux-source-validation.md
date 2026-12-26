@@ -2,6 +2,8 @@
 
 2026-12-26，Arch Linux x86_64，GCC 16.2.1，Ninja，Release。基于 Studio `803d608` 和 libsimple `cf698a66`，包含本轮两个仓库的修复。使用相邻的 libsimple 源码，启用 Lua、Python 及测试目标。
 
+> 后续的 [M32 与 M33](m32-m33-linux.md) 将工作台主题、DPI、语言服务和账本纳入 CTest。下文记录新增这些用例之前的 27 项基线。
+
 ## 结论与范围
 
 Linux CTest 全量通过 27/27。补充脚本热更新用例和符号字体回退后，复跑项目工作台、设计器、脚本联调、工具箱对齐和追踪面板，通过 5/5。X11 交互使用 Xvfb 独立显示器、真实窗口和临时项目副本。Wayland 仅在独立 KWin 虚拟输出中强制使用原生后端，取消 DISPLAY 后打开 selection 工程，核对工作台首帧、Wayland 窗口标题、缓冲区提交与释放。未验证 Wayland 桌面交互、物理显示器、独立 SDK、安装包、Windows 和 ARM64。M25 至 M31 的 Windows 记录仍按各自的实测范围保留。

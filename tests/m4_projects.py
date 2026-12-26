@@ -86,10 +86,21 @@ def templates(root):
     for kind in projects.KINDS:
         for layout in projects.STYLES:
             project = root / f"{kind} {layout}"
+            if layout == "ledger" and kind == "native":
+                rejected(lambda: projects.change(Plan(project), "new", [kind, layout]))
+                assert not project.exists()
+                continue
             projects.change(Plan(project), "new", [kind, layout]).apply()
             parse(pages_of(Plan(project)))
             projects.launch(Plan(project), "check")
             rejected(lambda: projects.change(Plan(project), "new", [kind, layout]))
+            if layout == "ledger":
+                assert projects.load(Plan(project))["pages"] == [
+                    "Main.gui",
+                    "Edit.gui",
+                    "Confirm.gui",
+                ]
+                continue
             if layout == "blank" and kind in ("python", "lua"):
                 assert len(list(project.iterdir())) == 3
                 assert projects.preview(Plan(project))["resources"]["script.count"] == 0
@@ -163,13 +174,15 @@ def books(root):
     model.add()
     model.dismiss()
     assert len(values["rows"]) == 2
+    assert (values["income"], values["expense"]) == (3200, 78)
     model.edit("2")
     model.draft = "Food, bad"
     model.save()
     assert model.mode == "edit" and changes.count("rows") == 1
     model.draft = "Food, -125"
     model.save()
-    assert changes.count("rows") == changes.count("bars") == 2
+    assert changes.count("rows") == changes.count("expense") == 2
+    assert (values["income"], values["expense"]) == (3200, 125)
     model.remove("2")
     model.dismiss()
     assert len(values["rows"]) == 2

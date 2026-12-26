@@ -3,6 +3,7 @@
 import csv
 import os
 import sqlite3
+from time import perf_counter_ns
 from pathlib import Path
 
 from simple import Model, ObservableList, action
@@ -24,7 +25,8 @@ class Books(Model):
     draft = ""
     message = ""
     summary = ""
-    bars = ""
+    income = 0
+    expense = 0
     card = "#ffffff"
     paper = "#f4f7fb"
     ink = "#18304a"
@@ -97,14 +99,9 @@ class Books(Model):
             self.rows = [dict(key=str(i), title=f"{c}     {a:+,}") for i, c, a in rows]
             income = sum(max(a, 0) for _, _, a in rows)
             expense = sum(max(-a, 0) for _, _, a in rows)
-            width = round(20 * income / max(1, income + expense))
             self.summary = f"收入   {income:,}       支出   {expense:,}       结余   {income - expense:,}"
-            self.bars = (
-                "收入  "
-                + "█" * width
-                + "   支出  "
-                + "█" * (20 - width if expense else 0)
-            )
+            self.income = income
+            self.expense = expense
             self.version += 1
             self.revision = str(self.version)
             self.message = message
@@ -224,6 +221,23 @@ class Books(Model):
                 self.message = "已导出 CSV"
         except (OSError, ValueError, sqlite3.Error, csv.Error) as error:
             self.message = str(error)
+
+    async def balance(self, amounts):
+        return sum(amounts)
+
+    @action
+    async def reconcile(self):
+        version = self.version
+        amounts = [
+            a for (a,) in self.db.execute("select amount from records order by id")
+        ]
+        started = perf_counter_ns()
+        net = await self.balance(amounts)
+        elapsed = (perf_counter_ns() - started) / 1_000_000
+        if version == self.version and not self.mode:
+            self.message = (
+                f"核对 {len(amounts)} 笔    结余 {net:,}    耗时 {elapsed:.3f} ms"
+            )
 
     def on_stop(self, *args):
         self.db.close()

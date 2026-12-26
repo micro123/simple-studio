@@ -41,7 +41,7 @@ if os.name == "nt":
     HOST = BUILD / "simple-app-host.exe" if INSTALLED else HOST.with_suffix(".exe")
 else:
     HOST_OPTIONS += ["--backend", "x11"]
-STYLES = ("blank", "settings", "dashboard")
+STYLES = ("blank", "settings", "dashboard", "ledger")
 KINDS = ("python", "lua", "native", "mixed")
 
 
@@ -109,11 +109,62 @@ def load(plan):
     return data
 
 
+def ledger(plan, kind):
+    if kind == "native":
+        raise ValueError("账本模板支持 Python、Lua 或 Python + C++")
+    source = ROOT / "examples/books"
+    app = json.loads((source / "app.json").read_text())
+    # Give each generated ledger its own persistent data directory.
+    suffix = hashlib.sha256(os.fsencode(plan.root.resolve())).hexdigest()[:12]
+    app["applicationId"] = "studio.books." + suffix
+    pages = [w["page"] for w in app["windows"]]
+    for page in pages:
+        layout = (source / page).read_text()
+        profile = Path(page).with_suffix(".preview.json").name
+        preview_data = json.loads((source / profile).read_text())
+        if kind == "lua":
+            # The in-memory Lua example has no file picker or CSV operations.
+            layout = "".join(
+                line
+                for line in layout.splitlines(True)
+                if not any(
+                    op in line for op in ("script.export_csv()", "script.load_csv()")
+                )
+            )
+            for action in ("export_csv", "load_csv"):
+                preview_data["bindings"]["commands"].pop(action, None)
+        plan.put(page, layout)
+        plan.put(profile, dump(preview_data))
+    if kind == "lua":
+        app["script"]["entry"] = "books.lua"
+        plan.put("books.lua", (TEMPLATES / "books.lua").read_text())
+    else:
+        model = (
+            (source / "books.py")
+            .read_text()
+            .replace('"studio.books"', json.dumps(app["applicationId"]))
+        )
+        if kind == "mixed":
+            model = model.replace(
+                "return sum(amounts)",
+                'return await self.call_service("counter.math", "balance", amounts)',
+            )
+        plan.put("books.py", model)
+    files = ["app.json", app["script"]["entry"], *pages]
+    if kind == "mixed":
+        native(plan, app, files)
+    plan.put("app.json", dump(app))
+    plan.put("assets.json", dump({"files": [dict(path=f, source=f) for f in files]}))
+    plan.put(CONFIG, dump(settings(kind, pages)))
+
+
 def new(plan, kind, style):
     if kind not in KINDS or style not in STYLES:
         raise ValueError("无效的语言或模板")
     if plan.root.exists() and any(plan.root.iterdir()):
         raise ValueError("请选择空目录")
+    if style == "ledger":
+        return ledger(plan, kind)
     lang = "py" if kind == "python" else "lua"
     script = "model." + lang
     pages = ["Main.gui", "Settings.gui"]
@@ -529,7 +580,9 @@ def launch(plan, op, frames=0, diagnostics=False, observe=""):
         dest = Path(directory)
         manifest = assets(plan)
         app = json.loads(plan.read("app.json"))
-        app["windows"][0]["page"] = page
+        # In multi-window applications the design selection may be a child dialog.
+        if len(app["windows"]) == 1:
+            app["windows"][0]["page"] = page
         for row in manifest["files"]:
             name = row["source"]
             target = local(dest, name)
@@ -655,7 +708,7 @@ def main():
         plan.before, plan.after = data["before"], data["after"]
     elif op == "wizard":
         kind = input("1/3  python / lua / mixed / native [python]  ") or "python"
-        style = input("2/3  blank / settings / dashboard [blank]  ") or "blank"
+        style = input("2/3  blank / settings / dashboard / ledger [blank]  ") or "blank"
         if kind not in KINDS or style not in STYLES:
             raise ValueError("模板无效")
         new(plan, kind, style)
@@ -663,7 +716,9 @@ def main():
         if op == "new" and (
             len(a.args) != 2 or a.args[0] not in KINDS or a.args[1] not in STYLES
         ):
-            raise ValueError("new DIR python|lua|native|mixed blank|settings|dashboard")
+            raise ValueError(
+                "new DIR python|lua|native|mixed blank|settings|dashboard|ledger"
+            )
         change(plan, op, a.args, a.page)
     print("".join(plan.diff()))
     if not plan.after:

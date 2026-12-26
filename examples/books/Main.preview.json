@@ -16,7 +16,8 @@
     "script.draft": "日用品, -78",
     "script.message": "",
     "script.summary": "收入 3,200    支出 78    结余 3,122",
-    "script.bars": "收入  █████████    支出  █",
+    "script.income": 3200,
+    "script.expense": 78,
     "script.prompt": "删除 日用品  -78 ？"
   },
   "bindings": {
@@ -30,6 +31,7 @@
       "dismiss": [],
       "theme": [],
       "confirm": [],
+      "reconcile": [],
       "export_csv": [],
       "load_csv": []
     }

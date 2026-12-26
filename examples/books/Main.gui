@@ -8,7 +8,12 @@ component Main {
             Button Add { CornerRadius: 7; BorderWidth: 0; Width: 112; Background: "#2360ba"; Foreground: "#ffffff"; on Click { script.add() } TextBlock { Text: "新增记录"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         }
         TextBlock Summary { Grid.Row: 1; Grid.Column: 0; Text: script.summary; FontSize: 18; Wrap: false; }
-        TextBlock Ratio { Grid.Row: 2; Grid.Column: 0; Text: script.bars; Foreground: "#498bdd"; Wrap: false; }
+        Row Ratio { Grid.Row: 2; Grid.Column: 0; Height: 20; Gap: 8;
+            TextBlock { Text: "收入"; VerticalAlignment: "Center"; }
+            Border Income { Height: 9; VerticalAlignment: "Center"; CornerRadius: 4; Background: "#3986d5"; Flex: resource("script.income"); }
+            Border Expense { Height: 9; VerticalAlignment: "Center"; CornerRadius: 4; Background: "#df8753"; Flex: resource("script.expense"); }
+            TextBlock { Text: "支出"; VerticalAlignment: "Center"; }
+        }
         Scroll Records { Grid.Row: 3; Grid.Column: 0; Flex: 1; Gap: 6;
             repeat row in script.rows key row.key {
                 Grid { ColumnSpec: "*,82"; RowSpec: "*"; Height: 40; Gap: 8;
@@ -23,6 +28,7 @@ component Main {
         Row { Grid.Row: 5; Grid.Column: 0; Height: 38; Gap: 10;
             Button Import { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.load_csv() } TextBlock { Text: "导入 CSV"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
             Button Export { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.export_csv() } TextBlock { Text: "导出 CSV"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            Button Reconcile { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.reconcile() } TextBlock { Text: "核对结余"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         }
     }
 }

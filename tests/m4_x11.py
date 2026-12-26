@@ -262,7 +262,13 @@ def hot_reload(tmp):
             expect("Live script rejected")
             increment(2)
             entry.write_text(original.replace("+ 1", "+ 5").replace("+= 1", "+= 5"))
-            expect("Live script updated")
+
+            # The new script can be ready before its replacement page accepts input.
+            def mounted():
+                _, updated, trace = log.read_text().partition("Live script updated")
+                return updated and "Main.gui v1 replaced" in trace
+
+            wait_for(p, mounted, log)
             increment(7)
             grant.unlink()
             expect("Live pages revoked")
@@ -274,7 +280,13 @@ def hot_reload(tmp):
 
 
 def books(tmp):
-    db = tmp / "studio.books/books.sqlite"
+    project = tmp / "ledger"
+    change(Plan(project), "new", ["python", "ledger"]).apply()
+    db = (
+        tmp
+        / json.loads((project / "app.json").read_text())["applicationId"]
+        / "books.sqlite"
+    )
 
     def records():
         with sqlite3.connect(db) as conn:
@@ -284,7 +296,7 @@ def books(tmp):
 
     args = [
         HOST,
-        ROOT / "examples/books",
+        project,
         "--preferences",
         tmp / "theme.conf",
         "--renderer",

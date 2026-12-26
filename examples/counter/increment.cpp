@@ -1,3 +1,4 @@
+#include <limits>
 #include <libsimple/plugin/plugin_scope.hpp>
 #include "samples.hpp"
 #include <libsimple/script/native_factory.hpp>
@@ -12,7 +13,8 @@ namespace
         return {
             .kind             = "counter.math",
             .create_arguments = ScriptValueSchema::any(),
-            .methods = {{"increment", number, ScriptResultSchema::value_result(number)},
+            .methods = {{"balance", ScriptValueSchema::array_of(number), ScriptResultSchema::value_result(number)},
+                        {"increment", number, ScriptResultSchema::value_result(number)},
                         {"sample", number, ScriptResultSchema::value_result(ScriptValueSchema::array_of(number))}}
         };
     }
@@ -27,6 +29,23 @@ namespace
 
         Result<ScriptNativeRequestHandle> submit(ScriptNativeCall call, ScriptNativeCompletion done) override
         {
+            if (call.method == "balance")
+            {
+                s64 total = 0;
+                for (const auto &entry : *call.arguments.as_array())
+                {
+                    const auto amount = *entry.as_signed_integer();
+                    if ((amount > 0 && total > std::numeric_limits<s64>::max() - amount) ||
+                        (amount < 0 && total < std::numeric_limits<s64>::min() - amount))
+                    {
+                        return std::unexpected(
+                            Error {ErrorKind::InvalidArgument, "counter.math", 0, "Balance overflow"});
+                    }
+                    total += amount;
+                }
+                done(ScriptInvocationResult::value_result(ScriptValue::signed_integer(total)));
+                return ScriptNativeRequestHandle {1};
+            }
             auto count = *call.arguments.as_signed_integer();
             if (call.method == "sample")
             {
