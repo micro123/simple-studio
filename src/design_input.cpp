@@ -109,10 +109,14 @@ namespace StudioProject
         name_title   = dynamic_cast<TextBlock *>(shell->named("NameTitle"));
         control_name = dynamic_cast<TextBox *>(shell->named("ControlName"));
         using E      = StructureEdit;
-        auto entry   = [&](const char *title, E action)
+        auto entry   = [&](const char *title, E action, const char *shortcut = nullptr)
         {
             auto item = std::make_unique<MenuItem>();
             take(item->set_text(title));
+            if (shortcut)
+            {
+                take(item->set_shortcut_hint(shortcut));
+            }
             take(item->header().set_style({.foreground = colors.text, .background = colors.surface}));
             take(links.add(item->clicked.connect(
                 [this, action]
@@ -125,17 +129,17 @@ namespace StudioProject
                 })));
             take(menu->append_item(std::move(item)));
         };
-        entry("重命名    F2", E::Rename);
-        entry("剪切    Ctrl+X", E::Cut);
-        entry("复制    Ctrl+C", E::Copy);
-        entry("粘贴到容器    Ctrl+V", E::Paste);
+        entry("重命名", E::Rename, "F2");
+        entry("剪切", E::Cut, "Ctrl+X");
+        entry("复制", E::Copy, "Ctrl+C");
+        entry("粘贴到容器", E::Paste, "Ctrl+V");
         entry("插入工具箱选项", E::Insert);
         entry("用面板包裹", E::Wrap);
         entry("解包容器", E::Unwrap);
         entry("上移", E::Up);
         entry("下移", E::Down);
         entry("转到定义", E::Definition);
-        entry("删除    Delete", E::Remove);
+        entry("删除", E::Remove, "Delete");
         entry("查看组件实例", E::Instances);
         take(links.add(control_name->input.connect(
             [this](InputEvent &e)

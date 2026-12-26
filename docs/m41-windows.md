@@ -60,3 +60,35 @@ foreach ($name in 'project_structure','tree_reveal','structure_commands') {
 ## M41.2 与 M41.3 属性表复验
 
 在 [连续键盘编辑测试](m44-windows.md) 同一构建上重跑 tree_reveal。深浅主题截图中未保存组件的属性行已显示“请先保存新组件”，底部为“FontSize · 只读”，重置和应用禁用。筛选、焦点、输入错误和修正的行位置保持一致。未将此结果外推到其余工作台控件。
+
+## M41.2、M41.3 工作台状态验收
+
+Studio `c334044` 加本次修订，联编 libsimple `0f5554e3` 工作区。Windows 11 x64，MSVC Release，144 DPI。工作台沿用 Tool 和 Primary 两组样式。原先十二个按钮未声明按下样式，深色主题下设计按钮为灰色。补齐视图、间距、属性和引用按钮的按下与禁用反馈。控件树右键菜单的五项按键原先拼在标题里，改用 MenuItem::set_shortcut_hint，与文件菜单共用右对齐提示列。直接声明 Shortcut 会注册按键且拒绝单独 Delete，树仍沿用原有键盘处理。
+
+在交互桌面运行第一项时会短暂移动指针并恢复。其余测试用独立桌面消息和 PrintWindow，独立桌面不验证系统指针悬停。先在配套框架测试树构建 native_gui_control_tests 并配置运行库路径。
+
+```powershell
+ctest --test-dir $env:LAB_BUILD -R '^native_gui_controls$' --output-on-failure
+cmake --build build-m6 --target simple-studio
+$out = 'build-m6/m41check'
+python -B tests/workbench_states_win32.py build-m6/simple-studio.exe "$out/pointer"
+cmake --install build-m6 --prefix "$out/install"
+$exe = "$out/install/bin/simple-studio.exe"
+foreach ($name in 'workbench_states','structure_commands','property_keys','tree_reveal') {
+    python -B tests/isolated_win32.py "tests/${name}_win32.py" $exe "$out/i-$name"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+python -B tests/isolated_win32.py tests/project_views_win32.py $exe
+python -B tests/isolated_win32.py tests/commands_win32.py $exe
+ctest --test-dir build-m6 --output-on-failure
+```
+
+| 区域 | 深浅主题实窗结果 |
+| --- | --- |
+| 标题栏、工具栏、活动栏、状态栏 | 实看应用图标、标题、预览和系统按钮，禁用的停止、保存和撤销文字较弱。设计按钮经系统指针悬停、按下、选中后分别取样。深色为 #313a4c、#354969、#273f60，浅色为 #e2e9f6、#cedefb、#ddeafb。按下区高 42 物理像素，相邻命令未移位。设计与侧栏联动。底部状态、文档类型、行列及编码清楚。 |
+| 菜单、上下文菜单 | 方向键在文件菜单跳过禁用的保存，控件树菜单移动到剪切。两者单行焦点变化区均为 42 物理像素，边界未挤压标题或快捷键。Escape 关闭后底层可操作，鼠标执行包裹、撤销、保存和重开通过。 |
+| 工具箱、下拉层 | 实看展开和收起、勾号及文字，按钮类三行图标、标记与文本中心差不超过一个物理像素。浮层覆盖下方控件，关闭后画布可选。 |
+| 项目树、控件树、标签 | 两份 GUI 切换后活动标签、项目选区、源码与画布对应。自动展开滚至末行，键盘焦点框清晰。未保存组件树行只读，禁用项与可编辑项可区分。 |
+| 属性表 | 筛选后聚焦、输入非法尺寸、错误原位提示、修正、连续编辑、撤销均通过。编辑与错误两帧的分类及相邻行名区域逐像素相同，错误未遮住输入或推移下一行。 |
+
+首次直接将鼠标放在按钮上时浅色主题没有产生悬停变化。改为先移至空白，再进入按钮并核对系统命中和指针位置，两种主题通过。六组安装版实窗、Studio CTest 12/12、框架控件测试 310 例通过。八种状态按适用控件检查，物理缩放仅 150%，其余缩放的离屏范围沿用上节。
