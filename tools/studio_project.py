@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import re
 import hashlib
 import filecmp
 import json
@@ -533,6 +534,8 @@ def main():
             "rename",
             "references",
             "search",
+            "search-regex",
+            "replace-regex",
             "replace",
             "sample",
             "format",
@@ -589,12 +592,15 @@ def main():
         return
     if op in ("run", "design", "preview", "check", "build"):
         return launch(plan, op, a.frames, a.diagnostics, a.observe)
-    if op in ("search", "references"):
+    if op in ("search", "search-regex", "references"):
         pages = pages_of(plan)
-        if op == "search":
+        if op != "references":
+            pattern = re.compile(
+                a.args[0] if op == "search-regex" else re.escape(a.args[0])
+            )
             for path, text in pages.items():
                 for line, s in enumerate(text.splitlines(), 1):
-                    if a.args[0] in s:
+                    if pattern.search(s):
                         print(f"{path}:{line}  {s.strip()}")
         else:
             for path, start, end in references(parse(pages), a.args[0]):
@@ -642,6 +648,7 @@ if __name__ == "__main__":
     except (
         ValueError,
         csv.Error,
+        re.error,
         KeyError,
         TypeError,
         OSError,

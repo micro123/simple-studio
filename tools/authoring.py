@@ -330,12 +330,15 @@ def edit(plan, op, args, page):
             if cfg.get("component") == old:
                 cfg["component"] = new
                 plan.put(profile, dump(cfg))
-    elif op == "replace":
+    elif op in ("replace", "replace-regex"):
         old, new = args
         if not old:
             raise ValueError("请输入查找内容")
+        pattern = re.compile(old, re.MULTILINE) if op == "replace-regex" else None
         for path, text in pages.items():
-            plan.put(path, text.replace(old, new))
+            plan.put(
+                path, pattern.sub(new, text) if pattern else text.replace(old, new)
+            )
     else:
         data = parse({page: pages[page]})[page]
         if op == "format":

@@ -60,6 +60,11 @@ def author(root):
     assert "FontSize" not in main.read_text() and "\n    TextBlock" in main.read_text()
     projects.change(Plan(page), "replace", ["ok", "done"]).apply()
     assert '"done"' in main.read_text()
+    before = main.read_bytes()
+    undo = projects.change(Plan(page), "replace-regex", ["(don)e", r"\1ation"]).apply()
+    assert '"donation"' in main.read_text()
+    undo.apply()
+    assert main.read_bytes() == before
     sample = root / "rows.csv"
     sample.write_text('key,title\n1,"中文,测试"\n', encoding="utf-8-sig")
     profile = page / "Main.preview.json"

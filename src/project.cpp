@@ -905,6 +905,81 @@ namespace StudioProject
             });
             shortcut(key, action);
         };
+        tool_item(view_menu, "项目查找", "Ctrl+Shift+F",
+                  [this]
+                  {
+                      auto hits = std::make_shared<std::map<str, Position>>();
+                      take(palette->set_source(
+                          [this, hits]
+                          {
+                              hits->clear();
+                              std::vector<PaletteCommand> options;
+                              const auto                 &query = palette->query_box().buffer().text();
+                              if (query.empty())
+                              {
+                                  return options;
+                              }
+                              for (size_t i = 0; i < index.files.size(); ++i)
+                              {
+                                  auto       &file = index.files[i];
+                                  const auto &doc  = *file.session.document();
+                                  const auto &text = doc.text();
+                                  size_t      row = 1, start = 0;
+                                  while (start < text.size())
+                                  {
+                                      auto at = text.find(query, start);
+                                      if (at == str::npos)
+                                      {
+                                          break;
+                                      }
+                                      row += std::count(text.begin() + start, text.begin() + at, '\n');
+                                      auto end   = std::min(text.size(), text.find_first_of("\r\n", at));
+                                      auto begin = text.rfind('\n', at);
+                                      begin      = begin == str::npos ? 0 : begin + 1;
+                                      auto id    = std::format("{}.{}.{}", i, doc.revision(), at);
+                                      hits->emplace(id, Position {
+                                                            i,
+                                                            {at, at + query.size()}
+                                      });
+                                      auto label = end - begin > 512 ? query : text.substr(begin, end - begin);
+                                      std::ranges::replace(label, '\t', ' ');
+                                      options.push_back({id, label, std::format("{}    第 {} 行", file.name, row)});
+                                      if (options.size() == 128)
+                                      {
+                                          return options;
+                                      }
+
+                                      start = end;
+                                  }
+                              }
+                              return options;
+                          },
+                          [this, hits](const str &id) -> Status
+                          {
+                              const auto pos = hits->at(id);
+                              pending.push_back(
+                                  [this, pos]
+                                  {
+                                      if (active)
+                                      {
+                                          auto *editor = tabs.at(*active).editor;
+                                          history.push_back({
+                                              {*active, {}},
+                                              index.files[*active].session.document()->revision(),
+                                              editor->buffer().selection(),
+                                              editor->text_scroll()
+                                          });
+                                      }
+                                      open(pos.file, pos.range, true);
+                                  });
+                              return {};
+                          }));
+                      take(palette_title->set_text("项目查找    ·    区分大小写，前 128 行"));
+                      take(palette->set_query(""));
+                      take(suggestions->open_from(*popup_anchor));
+                      window.focus(palette->query_box().id());
+                      note("项目查找");
+                  });
         tool_item(file_menu, "项目中心与发布", "Ctrl+Alt+P",
                   [this]
                   {

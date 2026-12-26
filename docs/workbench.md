@@ -111,3 +111,15 @@ Windows x64、150% DPI、Release、空闲交互桌面。工作区脚本隔离状
 工具栏设计、拆分和源码按钮使用矢量字形，鼠标悬停显示名称。新增图形的轮廓保存在 tools/workbench_icons.json，随原有字形一起重建字体。
 
 Windows x64、150% 实跑 `python -B tests/commands_win32.py build-m6/simple-studio.exe`，两种主题下查找并打开第二个文档、固定、关闭其他和切换三种布局。实看命令列表、禁用项、过滤输入和选中视图高亮。布局预设调整现有工作区的可见面板，尚不单独持久化三份自定义布局。
+
+## M30 项目查找
+
+Ctrl+Shift+F 或命令面板选择“项目查找”，按区分大小写的原文搜索项目索引中的 GUI 文档，包含未保存内容。每行显示首处，最多 128 行。Enter 选中原文，返回恢复上次选区和滚动位置。正则操作在项目工具执行，读取磁盘上的 GUI 文件。查找逐行匹配，替换按整份文档启用多行锚点，支持捕获组。先核对差异，再决定是否加 --apply。写入后可用 undo。
+
+~~~powershell
+python -B tools/studio_project.py search-regex examples/project 'FontSize:\s+\d+'
+python -B tools/studio_project.py replace-regex examples/project '(FontSize:\s+)18' '\g<1>20'
+python -B tests/search_win32.py build-m6/simple-studio.exe
+~~~
+
+Windows 11、150% 实窗核对了候选文字、文件行号、输入焦点、回车跳转、目标高亮与返回。Parts.gui 第 4 行的 FontSize 选区为 76 到 84 字节。项目工具测试覆盖分组替换及撤销。尚未接入跨语言服务。
