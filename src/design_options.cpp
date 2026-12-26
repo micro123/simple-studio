@@ -58,6 +58,11 @@ namespace StudioProject
                     scenario("many", "滚动列表 50 行");
                 }
             }
+            add("编辑模型字段和动作", "打开项目与源码工具，应用后按 F5 重读",
+                [this]
+                {
+                    project_center();
+                });
             auto values = config.value("resources", Json::object());
             if (values.contains("script.loading"))
             {
@@ -67,7 +72,37 @@ namespace StudioProject
             {
                 scenario("error", "读取失败");
             }
-            auto schema = config.value("bindings", Json::object());
+            auto schema   = config.value("bindings", Json::object());
+            auto generate = [this](str type, str name, str target, str handler = {})
+            {
+                auto             doc   = take(projection->candidate(index.files[*active]));
+                auto             types = TypeDB::instance().snapshot();
+                UiSourceTemplate spec {type};
+                if (type == "Button")
+                {
+                    spec.properties.emplace_back("Text", Json(name).dump());
+                }
+                auto id = doc->insert_template(types, doc->revision(), design_node, spec);
+                if (!id)
+                {
+                    note(id.error().message);
+                    return;
+                }
+                auto result = type == "Button"
+                                  ? doc->set_event(types, doc->revision(), *id, "Click", target)
+                                  : doc->set_expression(types, doc->revision(), *id,
+                                                        type == "CheckBox" ? "IsChecked" : "Text", target, true);
+                if (result && !handler.empty())
+                {
+                    result = doc->set_event(types, doc->revision(), *id, "Changed", handler);
+                }
+                if (!result)
+                {
+                    note(result.error().message);
+                    return;
+                }
+                commit_design(doc->text(), *id);
+            };
             for (auto &[name, field] : schema["fields"].items())
             {
                 str detail = field.value("type", "") + "    " + field.value("constraint", "") +
@@ -77,6 +112,26 @@ namespace StudioProject
                     {
                         design_options(Options::Bind, name);
                     });
+                const auto type = field.value("type", "");
+                if (type == "string" || type == "number" || type == "bool")
+                {
+                    str control = type == "bool" ? "CheckBox" : "TextBlock";
+                    add("生成显示    " + name, control + " · 单向绑定",
+                        [generate, control, name]
+                        {
+                            generate(control, name, name);
+                        });
+                    auto setter = field.value("setter", "");
+                    if (type == "string" && field.value("writable", false) && !setter.empty() &&
+                        schema["commands"].contains(setter) && schema["commands"][setter] == Json::array({"string"}))
+                    {
+                        add("生成输入    " + name, "TextBox · Changed → " + setter,
+                            [generate, name, setter, root = schema.value("root", str("script"))]
+                            {
+                                generate("TextBox", name, name, root + "." + setter + "(arg0)");
+                            });
+                    }
+                }
             }
             for (auto &[name, args] : schema["commands"].items())
             {
@@ -85,6 +140,14 @@ namespace StudioProject
                     {
                         design_options(Options::Event, name);
                     });
+                if (args.empty())
+                {
+                    add("生成按钮    " + name, "Button · Click",
+                        [generate, name, root = schema.value("root", str("script"))]
+                        {
+                            generate("Button", name, root + "." + name + "()");
+                        });
+                }
             }
         }
         else if (kind == Options::Properties)

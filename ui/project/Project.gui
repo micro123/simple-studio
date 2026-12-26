@@ -189,7 +189,36 @@ component Main {
                             Caption { label: "定位"; }
                         }
                     }
-                    TextArea Report { Height: 228; MinHeight: 0; MinWidth: 0; Wrap: true; Text: script.report; IsReadOnly: true; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; FontSize: 14; }
+                    Row { Height: 34; Gap: 6;
+                        TextBlock { Text: "模型名称"; Style: "Muted"; VerticalAlignment: "Center"; }
+                        TextBox Member { Text: bind(script.member); Flex: 1; MinWidth: 0; Padding: 5; Style: "Input"; Focused: "InputFocus"; SemanticName: "字段或动作名称";  }
+                        TextBlock { Text: "样本 / 参数"; Style: "Muted"; VerticalAlignment: "Center"; }
+                        TextBox Sample { Text: bind(script.sample); Flex: 1.3; MinWidth: 0; Padding: 5; Style: "Input"; Focused: "InputFocus"; SemanticName: "样本值或参数类型";  }
+                    }
+                    Row { Height: 32; Gap: 5;
+                        Button { MinWidth: 0; Flex: 1; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_model("list") }
+                            Caption { label: "查看"; }
+                        }
+                        Button { MinWidth: 0; Flex: 1; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_model("string") }
+                            Caption { label: "文本"; }
+                        }
+                        Button { MinWidth: 0; Flex: 1; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_model("number") }
+                            Caption { label: "数字"; }
+                        }
+                        Button { MinWidth: 0; Flex: 1; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_model("bool") }
+                            Caption { label: "布尔"; }
+                        }
+                        Button { MinWidth: 0; Flex: 1; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_model("action") }
+                            Caption { label: "动作"; }
+                        }
+                        Button { MinWidth: 0; Flex: 1; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_model("remove-field") }
+                            Caption { label: "删字段"; }
+                        }
+                        Button { MinWidth: 0; Flex: 1; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_model("remove-action") }
+                            Caption { label: "删动作"; }
+                        }
+                    }
+                    TextArea Report { Height: 142; MinHeight: 0; MinWidth: 0; Wrap: true; Text: script.report; IsReadOnly: true; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; FontSize: 14; }
                     Row { Height: 36; Gap: 8;
                         Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 86; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_inspect("format") }
                             Caption { label: "格式化"; }

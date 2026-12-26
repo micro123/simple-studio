@@ -234,6 +234,23 @@ def publishing(root):
         SimpleNamespace(properties=SimpleNamespace(set=values.__setitem__)), None
     )
     center.on_start()
+    center.member = "customer"
+    center.sample = "示例"
+    center.dispatch_model("string")
+    assert values["ready"]
+    center.dispatch_apply()
+    center.member = "accept"
+    center.sample = "string"
+    center.dispatch_model("action")
+    center.dispatch_apply()
+    cfg = json.loads((root / "Main.preview.json").read_bytes())
+    assert cfg["bindings"]["commands"]["accept"] == ["string"]
+    assert cfg["resources"]["script.customer"] == "示例"
+    center.dispatch_undo()
+    center.member = "count"
+    center.sample = "true"
+    center.dispatch_model("number")
+    assert not values["ready"] and not sentinel.exists()
     center.dispatch_profile()
     assert "windows-x64" in values["report"] and not sentinel.exists()
     center.dispatch_inspect("release version 1.2.3")

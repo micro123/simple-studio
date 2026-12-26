@@ -24,6 +24,7 @@ from authoring import (
     atomic,
     dump,
     edit,
+    identifier,
     local,
     pages_of,
     parse,
@@ -255,6 +256,45 @@ def native(plan, app, files):
 def change(plan, op, args, page=None):
     if op == "new":
         new(plan, *args)
+    elif op == "model":
+        kind, key, value = args
+        profile = Path(page or "Main.gui").with_suffix(".preview.json").as_posix()
+        cfg = json.loads(plan.read(profile) or "{}")
+        schema = cfg.setdefault("bindings", {})
+        fields = schema.setdefault("fields", {})
+        commands = schema.setdefault("commands", {})
+        name = key.strip().removeprefix("script.")
+        identifier(name)
+        path = "script." + name
+        if kind == "action":
+            args = [v.strip() for v in value.split(",")] if value.strip() else []
+            if not all(v in ("string", "bool", "number") for v in args):
+                raise ValueError(
+                    "参数类型可选 string、number、bool，多个参数用逗号分隔"
+                )
+            commands[name] = args
+        elif kind == "remove-action":
+            del commands[name]
+        elif kind == "remove-field":
+            del fields[path]
+            cfg.get("resources", {}).pop(path, None)
+        elif kind in ("string", "number", "bool"):
+            sample = value if kind == "string" else json.loads(value)
+            if (kind == "number" and type(sample) not in (int, float)) or (
+                kind == "bool" and type(sample) != bool
+            ):
+                raise ValueError("样本类型不匹配")
+            json.dumps(sample, allow_nan=False)
+            fields.setdefault(path, {})["type"] = kind
+            cfg.setdefault("resources", {})[path] = sample
+        else:
+            raise ValueError("未知模型操作")
+        for key, spec in fields.items():
+            if "setter" in spec and (
+                spec["type"] != "string" or commands.get(spec["setter"]) != ["string"]
+            ):
+                raise ValueError(key + " 的写回需要单个字符串参数")
+        plan.put(profile, dump(cfg))
     elif op == "sample":
         (source,) = args
         profile = Path(page or "Main.gui").with_suffix(".preview.json").as_posix()
@@ -537,6 +577,7 @@ def main():
             "search-regex",
             "replace-regex",
             "replace",
+            "model",
             "sample",
             "format",
             "fix",

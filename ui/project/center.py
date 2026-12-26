@@ -75,6 +75,9 @@ class Center(Model):
         self.plan = self.reverse = self.process = self.log = None
         self.page = os.environ.get("STUDIO_PAGE", "")
 
+    member = ""
+    sample = ""
+
     def on_start(self):
         self.project = Path(os.environ["STUDIO_ROOT"])
         if not self.page:
@@ -151,6 +154,26 @@ class Center(Model):
             projects.change(
                 Plan(Path(path).expanduser()), "new", [self.engine, self.layout]
             )
+        )
+
+    @guarded
+    def dispatch_model(self, kind):
+        name = self.member
+        value = self.sample
+        if kind == "list":
+            cfg = json.loads(
+                Plan(self.project).read(
+                    Path(self.page).with_suffix(".preview.json").as_posix()
+                )
+                or "{}"
+            )
+            self.report = dump(
+                {key: cfg.get(key, {}) for key in ("bindings", "resources")}
+            )
+            self.status = "设计模型    只编辑预览描述，脚本实现需同步"
+            return
+        self.preview(
+            projects.change(Plan(self.project), "model", [kind, name, value], self.page)
         )
 
     @guarded
