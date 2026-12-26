@@ -15,6 +15,7 @@ class Diagnostics:
         self.values = {}
         self.error = ""
         self.command = "等待命令"
+        self.command_busy = False
         self.partial = b""
         self.live = None
         self.started = False
@@ -82,7 +83,8 @@ class Diagnostics:
             elif kind == "property":
                 self.values[row["name"]] = row["value"]
             elif kind == "command":
-                self.command = "命令执行中" if row["busy"] else "命令已结束"
+                self.command_busy = row["busy"]
+                self.command = "命令执行中" if self.command_busy else "命令已结束"
             elif kind == "callback":
                 result = "失败" if row["failed"] else "完成"
                 self.lines.appendleft(

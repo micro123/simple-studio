@@ -28,16 +28,17 @@ kind = meta["kind"]
 out = Path(os.environ["STUDIO_ARTIFACTS"])
 
 
-def wait(check):
+def wait(check, *, idle=False):
     until = time.monotonic() + 6
     while time.monotonic() < until:
         diag = Diagnostics(run)
         diag.feed((run / "startup.log").read_bytes())
         assert not diag.error, diag.error
-        if check(diag.values):
+        # A property may be published before the button accepts another command.
+        if (not idle or not diag.command_busy) and check(diag.values):
             return
         time.sleep(0.08)
-    raise AssertionError(diag.values)
+    raise AssertionError((diag.command, diag.values))
 
 
 time.sleep(0.85)
@@ -111,16 +112,15 @@ elif kind == "mixed":
         )
     )
     main.click(524, 44)
-    wait(lambda v: v.get("action") == "Start")
-    # Allow the button to leave its busy state before a separate resume click.
-    time.sleep(0.25)
+    wait(lambda v: v.get("action") == "Start", idle=True)
     main.click(524, 44)
-    wait(lambda v: v.get("action") == "Pause")
+    wait(lambda v: v.get("action") == "Pause", idle=True)
 elif kind in ("lua", "python"):
     main = View(process, "Studio Application")
+    wait(lambda v: v.get("count") == 0)
     for n in (1, 2):
         main.click(90, 87)
-        wait(lambda v, n=n: v.get("count") == n)
+        wait(lambda v, n=n: v.get("count") == n, idle=True)
 else:
     raise AssertionError(kind)
 time.sleep(0.2)

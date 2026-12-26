@@ -401,6 +401,19 @@ def debug_actions():
             assert "动作完成" in trace.render(0)
 
 
+def command_feedback(root):
+    from diagnostics import Diagnostics
+
+    trace = Diagnostics(root)
+    trace.feed(b'STUDIO {"kind":"command","busy":true}\n')
+    trace.feed(b'STUDIO {"kind":"property","name":"count","value":1}\n')
+    assert trace.values["count"] == 1 and trace.command_busy
+    trace.feed(b'STUDIO {"kind":"command","busy":false}')
+    assert trace.command_busy
+    trace.feed(b"\n")
+    assert not trace.command_busy and trace.values["count"] == 1
+
+
 def live_feedback(root):
     from live_session import LiveSession
     from diagnostics import Diagnostics
@@ -483,6 +496,7 @@ if __name__ == "__main__":
         root = Path(directory)
         debug_actions()
         author(root)
+        command_feedback(root)
         live_feedback(root)
         os.environ["PATH"] = str(projects.BUILD) + os.pathsep + os.environ["PATH"]
         projects.STATE = root / "state"
