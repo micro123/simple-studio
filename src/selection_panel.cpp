@@ -24,7 +24,9 @@ namespace StudioProject
         for (size_t i = 0; i < attributes.size(); ++i)
         {
             const auto &field = attributes[i];
-            if (!field.matches(group, query))
+            if ((group == "收藏" && !favorite_properties.contains(field.name)) ||
+                (group == "表达式" && !field.locked) ||
+                !field.matches(group == "收藏" || group == "表达式" ? "全部" : group, query))
             {
                 continue;
             }

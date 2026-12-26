@@ -267,7 +267,7 @@ namespace StudioProject
         named(selection_label, "SelectionLabel");
         named(category, "AttributeCategory");
         LookupSpec categories;
-        for (str group : {"全部", "本地", "布局", "样式", "附加", "常规"})
+        for (str group : {"全部", "本地", "布局", "样式", "附加", "常规", "表达式", "收藏"})
         {
             categories.entries.push_back({group, group, group});
         }
@@ -997,6 +997,16 @@ namespace StudioProject
                 action
             });
         }
+        tool_item(view_menu, "选区属性操作", "Ctrl+Alt+A",
+                  [this]
+                  {
+                      if (!current_design())
+                      {
+                          note("请先选择画布控件");
+                          return;
+                      }
+                      design_options(Options::Properties);
+                  });
         for (auto mode : {str("设计"), str("代码"), str("调试")})
         {
             actions.push_back({

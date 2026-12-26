@@ -35,7 +35,131 @@ namespace StudioProject
             actions.push_back(std::move(action));
         };
         auto title = theme ? str("主题与资源") : events ? str("事件") : str("数据绑定");
-        if (kind == Options::Controls)
+        if (kind == Options::Properties)
+        {
+            title = "选区属性    ·    " + attribute_name;
+            if (attribute_index)
+            {
+                const auto &field = attributes[*attribute_index];
+                add(favorite_properties.contains(field.name) ? "取消收藏属性" : "收藏属性", field.name,
+                    [this, name = field.name]
+                    {
+                        if (!favorite_properties.erase(name))
+                        {
+                            favorite_properties.insert(name);
+                        }
+                        filter_attributes();
+                        note("已更新收藏    " + name);
+                    });
+                if (field.local && !field.locked && !field.mixed)
+                {
+                    add("复制当前属性", field.name + "  " + field.literal,
+                        [this, field]
+                        {
+                            copied_properties = {
+                                {field.name, field.literal}
+                            };
+                            note("已复制    " + field.name);
+                        });
+                    add("重置当前属性", field.name,
+                        [this]
+                        {
+                            write_attribute(true);
+                        });
+                }
+            }
+            std::map<str, str> style;
+            for (const auto &field : attributes)
+            {
+                if (field.local && !field.locked && !field.mixed && field.group == "样式")
+                {
+                    style.emplace(field.name, field.literal);
+                }
+            }
+            if (!style.empty())
+            {
+                add("复制本地样式", std::format("{} 项静态属性", style.size()),
+                    [this, style]
+                    {
+                        copied_properties = style;
+                        note(std::format("已复制 {} 项样式", style.size()));
+                    });
+            }
+            auto apply = [this](std::vector<std::pair<str, str>> values)
+            {
+                auto                             doc = take(projection->candidate(index.files[*active]));
+                std::vector<UiSourceLiteralEdit> edits;
+                for (auto id : selected)
+                {
+                    edits.push_back({id, values});
+                }
+                if (auto result = doc->set_node_literals(TypeDB::instance().snapshot(), doc->revision(), edits);
+                    !result)
+                {
+                    note(result.error().message);
+                    return;
+                }
+                commit_design(doc->text(), design_node);
+                if (edited)
+                {
+                    keep_selection = selected;
+                }
+                note(std::format("应用 {} 项属性到 {} 个控件", values.size(), selected.size()));
+            };
+            auto editable = [&](const str &name)
+            {
+                auto field = std::ranges::find(attributes, name, &SelectionProperty::name);
+                return field != attributes.end() && !field->locked && index.files[*active].session.path();
+            };
+            if (!copied_properties.empty())
+            {
+                str  names;
+                bool allowed = true;
+                for (auto &[name, value] : copied_properties)
+                {
+                    allowed &= editable(name);
+                    names += name + " ";
+                }
+                if (allowed)
+                {
+                    add("粘贴属性", names,
+                        [this, apply]
+                        {
+                            apply({copied_properties.begin(), copied_properties.end()});
+                        });
+                }
+                else
+                {
+                    add("无法粘贴属性", "不支持或已有表达式    " + names);
+                }
+            }
+            if (editable("HorizontalAlignment") && editable("VerticalAlignment"))
+            {
+                for (auto [x, h] : {
+                         std::pair {"Start",  "左"},
+                         {"Center", "中"},
+                         {"End",    "右"}
+                })
+                {
+                    for (auto [y, v] : {
+                             std::pair {"Start",  "上"},
+                             {"Center", "中"},
+                             {"End",    "下"}
+                    })
+                    {
+                        add(str("对齐  ") + v + h, str(x) + " / " + y,
+                            [apply, x, y]
+                            {
+                                apply({
+                                    {"HorizontalAlignment", str("\"") + x + "\""},
+                                    {"VerticalAlignment",   str("\"") + y + "\""}
+                                });
+                            });
+                    }
+                }
+            }
+        }
+        else if (kind == Options::Controls)
         {
             title            = "控件库    ·    选择后添加到当前容器";
             const auto types = TypeDB::instance().snapshot();

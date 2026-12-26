@@ -286,6 +286,8 @@ namespace StudioProject
         std::optional<size_t>          attribute_index;
         std::vector<size_t>            keep_selection;
         str                            attribute_name;
+        std::map<str, str>             copied_properties;
+        std::set<str>                  favorite_properties;
         std::optional<Position>        origin;
         DiagnosticSnapshot             design_tree;
         void                           refresh_attributes();
