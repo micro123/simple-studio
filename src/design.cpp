@@ -99,6 +99,7 @@ namespace StudioProject
             }
         }
         designing = !designing;
+        pending_attribute_focus.clear();
         properties->clear_target();
         grid_node.reset();
         for (auto *part : {source_header, source_footer})
@@ -494,6 +495,14 @@ namespace StudioProject
             }
             design_node = current;
             decorate();
+        }
+        if (!pending_attribute_focus.empty() && properties->state() != InspectorState::Loading)
+        {
+            const auto target = std::exchange(pending_attribute_focus, {});
+            if (!properties->focus_editor(target))
+            {
+                note("属性暂不可编辑，请检查筛选和折叠状态");
+            }
         }
         const auto path = properties->focused_path();
         if (!path.empty() && path != attribute_name)

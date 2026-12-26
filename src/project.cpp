@@ -427,6 +427,7 @@ namespace StudioProject
             for (const auto &[key, text] : {
                      std::pair {"Search",                   "筛选"    },
                      {"Search loaded properties", "筛选属性"},
+                     {"Invalid value",            "格式错误"},
                      {"Refresh",                  "刷新"    },
                      {"Property rows",            "属性行"  },
                      {"Apply",                    "应用"    },
@@ -1307,6 +1308,16 @@ namespace StudioProject
                  {
                      app.request_close();
                  });
+        shortcut("Ctrl+F6",
+                 [this]
+                 {
+                     step_attribute(false);
+                 });
+        shortcut("Shift+F6",
+                 [this]
+                 {
+                     step_attribute(true);
+                 });
         shortcut("F6",
                  [this]
                  {
@@ -1314,7 +1325,7 @@ namespace StudioProject
                      {
                          if (search_attribute->focused() && attribute_index)
                          {
-                             properties->focus_editor(attribute_name);
+                             pending_attribute_focus = attribute_name;
                          }
                          else
                          {

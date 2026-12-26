@@ -69,3 +69,20 @@ foreach ($name in 'state_style','named_style','canvas_arrange') {
 - 初次搜索 Focus 时所有选项的说明都带 Focused，回车错误关联 Base。将状态字段保留在面板标题，候选仅列名称和作用域。重跑写入 Focus，撤销还原原始字节，重做保存后重启仍显示目标色，解除只移除 Focused。
 - 深浅两种主题下实看筛选焦点、回车选择、树与源码联动、画布手柄和状态栏。最初设计选框填充使底色偏蓝。框架修复后在按钮内部逐项核对七种颜色，普通、悬停、按下、焦点、禁用、错误、选中均符合声明。文字及边缘清晰，切换到其他控件后原按钮恢复普通底色。未把预演当作真实设备输入。
 - 重跑既有样式提取、字号覆盖、更新、解除、撤销和引用定位，以及画布多选排列与工作区恢复，两个主题通过。Studio CTest 12/12。框架新增 33 项断言通过，运行时 UI 与其他任务并行时出现超时，单独复跑 17.32 秒通过。普通交付回归复跑 CTest 12/12，核验 Studio 和 SDK 两份归档。
+
+## M44.1 连续键盘编辑和格式错误
+
+Studio df5c4c8 加本次改动，libsimple 1e172110，Windows 11 x64、MSVC Release、144 DPI。设计视图在筛选框按 F6，等待当前来源就绪后聚焦匹配属性。Ctrl+F6 提交并进入下一个可编辑项，Shift+F6 回到上一个可编辑项。以提交前的可见次序为准，跳过只读、折叠和筛除行，到边界停止。输入法组合和未完成的枚举选择需先结束。普通单行格式错误保留输入和焦点，其他来源拒绝仍显示完整说明。
+
+```powershell
+cmake --build build-m6 --target all -j 1
+ctest --test-dir build-m6 --output-on-failure
+foreach ($suite in 'property_keys','property_state','tree_reveal') {
+    python -B tests/isolated_win32.py "tests/${suite}_win32.py" build-m6/simple-studio.exe "build-m6/p1/$suite"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+python -B tests/isolated_win32.py tests/property_table_win32.py build-m6/simple-studio.exe
+```
+
+- 深浅主题独立桌面窗口筛选 Max 后紧接 F6。输入 bad 后曾出现英文未注册类型提示并挤动下一行。改为值右侧显示红底白字“格式错误”，目视检查光标、选中底色、右侧短柄、两行边缘和错误文字，逐像素比较分类及两行名称区，无位移。修正后 MaxHeight 从 70 改为 75，MaxWidth 从 200 改为 210，焦点回到首行，保存和两次独立撤销逐字节通过。
+- 复验列宽、步进、分类、枚举、空值、失焦和只读草稿。Studio CTest 12/12。框架两个相关测试通过，公开头单独用 Clang 检查通过，既有 i18n 警告仍在。尝试单独用 Clang 编译整个设计测试时，缺少目标宏且有 Catch 断言和 MSVC 标准库的编译错误，测试程序实际由 MSVC 构建。并行部署 DLL 曾冲突，串行复跑通过。尚未逐类验证复合编辑器间的键盘切换。

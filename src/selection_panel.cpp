@@ -8,6 +8,31 @@ namespace StudioProject
 {
     using namespace StudioUi;
 
+    void Workbench::step_attribute(bool previous)
+    {
+        if (!current_design() || window.has_text_composition())
+        {
+            return;
+        }
+        const auto path  = properties->focused_path();
+        auto       paths = properties->editor_paths();
+        if (previous)
+        {
+            std::ranges::reverse(paths);
+        }
+        auto row = std::ranges::find(paths, path);
+        if (row == paths.end() || ++row == paths.end())
+        {
+            return;
+        }
+        if (auto status = properties->finish_edits(); !status)
+        {
+            note("请先修正当前属性");
+            return;
+        }
+        pending_attribute_focus = *row;
+    }
+
     void Workbench::refresh_attributes()
     {
         const auto src = index.files[*active].session.document()->snapshot();
@@ -55,10 +80,11 @@ namespace StudioProject
             {
                 return groups.contains(name);
             };
-            selection.mixed_label = "混合值";
-            selection.read_only   = !file.session.path();
-            const auto live       = mounted.contains(design_node) ? mounted.at(design_node) : NodeId {};
-            auto       source     = take(NativeDesigner::make_source_inspector(
+            selection.mixed_label     = "混合值";
+            selection.read_only       = !file.session.path();
+            selection.read_only_label = "请先保存新组件";
+            const auto live           = mounted.contains(design_node) ? mounted.at(design_node) : NodeId {};
+            auto       source         = take(NativeDesigner::make_source_inspector(
                 doc, TypeDB::instance().snapshot(), design_node,
                 [this, doc]
                 {
@@ -128,7 +154,7 @@ namespace StudioProject
         take(apply_attribute->set_enabled(editable));
         take(reset_attribute->set_enabled(editable && field.local));
         take(attribute_label->set_text(field.name + "   ·   " +
-                                       (field.locked  ? "只读"
+                                       (!editable     ? "只读"
                                         : field.mixed ? "混合值"
                                                       : field.group)));
         show_origin(field);

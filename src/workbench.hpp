@@ -333,7 +333,8 @@ namespace StudioProject
         std::vector<SelectionProperty>  attributes;
         std::optional<size_t>           attribute_index;
         std::vector<size_t>             keep_selection;
-        str                             attribute_name;
+        str                             attribute_name, pending_attribute_focus;
+        void                            step_attribute(bool previous);
         std::map<str, str>              copied_properties;
         std::set<str>                   favorite_properties;
         std::deque<std::pair<str, str>> property_history;
