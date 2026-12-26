@@ -22,6 +22,44 @@ int main(int argc, char **argv)
     };
 
     {
+        const str original = "style Base { FontSize: 11; }\r\ncomponent Main { Panel Root {\r\n"
+                             " Button A { FontSize: 18; /* stay */ Background: \"#123456\"; Text: \"one\"; }\r\n"
+                             " Button B { FontSize: 24; } } }";
+        auto      page     = UiSourceBuffer::create(original);
+        if (!page || !(**page).snapshot())
+        {
+            return 1;
+        }
+        auto &doc = **page;
+        check(!edit_style(doc, 2, StyleEdit::Extract, "Base") && !edit_style(doc, 2, StyleEdit::Extract, "bad name") &&
+                  doc.text() == original,
+              "reject conflicting style");
+        check(bool(edit_style(doc, 2, StyleEdit::Extract, "Card")) && doc.text().contains("style Card {\r\n") &&
+                  doc.text().contains("Style: \"Card\"; /* stay */") && doc.text().contains("Text: \"one\";"),
+              "extract style");
+        auto extracted = doc.text();
+        check(bool(edit_style(doc, 3, StyleEdit::Apply, "Card")) &&
+                  doc.text().contains("Style: \"Card\"; FontSize: 24;"),
+              "apply style");
+        check(bool(edit_style(doc, 3, StyleEdit::Promote, "Card")) && !doc.text().contains("FontSize: 18;") &&
+                  doc.text().contains("FontSize: 24;"),
+              "promote override");
+        check(bool(edit_style(doc, 3, StyleEdit::Detach, "")) && !doc.text().contains("Button B { Style:"),
+              "detach style");
+        check(doc.undo() && doc.undo() && doc.undo() && doc.text() == extracted && doc.undo() && doc.text() == original,
+              "undo style edits");
+        auto scoped = UiSourceBuffer::create("style Card { FontSize: 9; } component Main { style Card { FontSize: 10; "
+                                             "} Button Btn { Style: \"Card\"; FontSize: 17; } }");
+        check(scoped && edit_style(**scoped, 1, StyleEdit::Promote, "Card") &&
+                  (**scoped).text().starts_with("style Card { FontSize: 9; }") &&
+                  !(**scoped).text().contains("FontSize: 10;"),
+              "local style shadows global");
+        auto locked = UiSourceBuffer::create(
+            "style Card { FontSize: model.size; } component Main { Button B { Style: \"Card\"; FontSize: 16; } }");
+        check(locked && !edit_style(**locked, 1, StyleEdit::Promote, "Card") && !(**locked).can_undo(),
+              "protect style expression");
+    }
+    {
         auto tree = UiSourceBuffer::create(R"(component Main {
  Panel Root {
   Panel Left { Button A { Text: "Keep"; } TextBlock {} }

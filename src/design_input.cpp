@@ -106,6 +106,7 @@ namespace StudioProject
         auto *menu   = dynamic_cast<ContextMenu *>(shell->named("StructureMenu"));
         rename_box   = dynamic_cast<Popup *>(shell->named("RenameBox"));
         name_error   = dynamic_cast<TextBlock *>(shell->named("NameError"));
+        name_title   = dynamic_cast<TextBlock *>(shell->named("NameTitle"));
         control_name = dynamic_cast<TextBox *>(shell->named("ControlName"));
         using E      = StructureEdit;
         auto entry   = [&](const char *title, E action)
@@ -150,8 +151,8 @@ namespace StudioProject
                 }
             })));
         take(tree->set_factory(
-            [this, tree, tip, hint](const SequenceRow           &source,
-                                    Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
+            [this, tree, tip,
+             hint](const SequenceRow &source, Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
             {
                 const auto &item = tree_rows.at(source.source_row);
                 auto        row  = take(tree->make_list_row(source, snapshot->info(), item.caption,

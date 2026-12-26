@@ -370,7 +370,7 @@ component Main {
         ContextMenu StructureMenu { Style: "Side"; }
         Popup RenameBox {
             Width: 284; Padding: 10; Style: "Side";
-            TextBlock { Text: "控件名称"; Height: 26; Style: "Accent"; }
+            TextBlock NameTitle { Text: "控件名称"; Height: 26; Style: "Accent"; }
             TextBox ControlName { Height: 32; MinHeight: 0; SemanticName: "控件名称"; Padding: 4; Style: "Paper"; BorderWidth: 1; CornerRadius: 4; }
             TextBlock NameError { Text: "Enter 确认，Esc 取消"; Height: 26; FontSize: 13; }
         }

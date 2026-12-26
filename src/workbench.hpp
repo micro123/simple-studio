@@ -348,7 +348,9 @@ namespace StudioProject
         ListBox                        *structure {};
         Popup                          *rename_box {};
         TextBox                        *control_name {};
-        TextBlock                      *name_error {};
+        TextBlock                      *name_error {}, *name_title {};
+        bool                            naming_style {};
+        void                            request_name(bool style);
         std::vector<StructureRow>       tree_rows;
         std::vector<str>                tree_keys;
         void                            refresh_structure();

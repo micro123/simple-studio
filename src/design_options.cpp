@@ -200,6 +200,98 @@ namespace StudioProject
                         note(std::format("已复制 {} 项样式", style.size()));
                     });
             }
+            if (selected.size() == 1 && index.files[*active].session.path())
+            {
+                const auto  source  = index.files[*active].session.document()->snapshot();
+                const auto &control = source->nodes.at(design_node - 1);
+                const auto &props   = control.properties;
+                const auto  binding = std::ranges::find(props, "Style", &UiSourceProperty::name);
+                const auto  change  = [this](StyleEdit action, const str &name)
+                {
+                    auto doc = take(projection->candidate(index.files[*active]));
+                    if (auto result = edit_style(*doc, design_node, action, name); !result)
+                    {
+                        note(result.error().message);
+                        return;
+                    }
+                    commit_design(doc->text(), design_node);
+                    note(action == StyleEdit::Detach  ? "已解除样式关联"
+                         : action == StyleEdit::Apply ? "已应用样式    " + name
+                                                      : "已更新共享样式    " + name);
+                };
+                if (binding == props.end() && !style.empty() && !control.dynamic)
+                {
+                    add("提取共享样式", "将本地外观移入当前文件的新样式",
+                        [this]
+                        {
+                            request_name(true);
+                        });
+                }
+                else if (binding != props.end())
+                {
+                    add("解除样式关联", "移除 Style，保留本地覆盖",
+                        [change]
+                        {
+                            change(StyleEdit::Detach, {});
+                        });
+                }
+                for (const auto &rule : source->styles)
+                {
+                    const auto &name = rule.name;
+                    if (rule.ambiguous || resolve_style(*source, control, name) != &rule)
+                    {
+                        continue;
+                    }
+                    const auto refers = [&](const UiSourceNode &item)
+                    {
+                        return std::ranges::any_of(item.properties,
+                                                   [&](const UiSourceProperty &prop)
+                                                   {
+                                                       return prop.name == "Style" && prop.literal &&
+                                                              source->text.substr(prop.value.begin,
+                                                                                  prop.value.end - prop.value.begin) ==
+                                                                  "\"" + name + "\"";
+                                                   }) &&
+                               resolve_style(*source, item, name) == &rule;
+                    };
+                    const bool used  = refers(control);
+                    const str  scope = rule.component.empty() ? "文件" : rule.component;
+                    if (!used)
+                    {
+                        add("应用样式    " + name, scope + "    保留本地覆盖",
+                            [change, name]
+                            {
+                                change(StyleEdit::Apply, name);
+                            });
+                    }
+                    else if (!style.empty())
+                    {
+                        add("更新共享样式    " + name, scope + "    将本地外观写入共享定义并移除覆盖",
+                            [change, name]
+                            {
+                                change(StyleEdit::Promote, name);
+                            });
+                    }
+                    add("样式定义    " + name, scope,
+                        [this, range = rule.name_range]
+                        {
+                            toggle_design();
+                            open(*active, range, true);
+                        });
+                    for (const auto &item : source->nodes)
+                    {
+                        if (refers(item))
+                        {
+                            add("样式引用    " + name + "    " + item.name, item.component + " · " + item.type,
+                                [this, range = item.type_range]
+                                {
+                                    toggle_design();
+                                    open(*active, range, true);
+                                });
+                        }
+                    }
+                }
+            }
             auto apply = [this](std::vector<std::pair<str, str>> values)
             {
                 auto                             doc = take(projection->candidate(index.files[*active]));

@@ -730,6 +730,24 @@ namespace StudioProject
         commit_design(doc->text(), *id);
     }
 
+    void Workbench::request_name(bool style)
+    {
+        naming_style        = style;
+        auto        src     = index.files[*active].session.document()->snapshot();
+        const auto &node    = src->nodes.at(design_node - 1);
+        const str   title   = style ? "新样式名称" : "控件名称";
+        const str   initial = style ? (node.name.empty() ? node.type : node.name) + "Style" : node.name;
+        take(name_title->set_text(title));
+        control_name->set_semantic_name(title);
+        take(control_name->set_text(initial));
+        take(name_error->set_style({.foreground = colors.secondary_text}));
+        take(name_error->set_text("Enter 确认，Esc 取消"));
+        take(rename_box->open_from(*structure));
+        window.focus(control_name->id());
+        take(control_name->select({0, initial.size()}));
+        note(style ? "提取共享样式" : "重命名控件");
+    }
+
     void Workbench::change_structure(StructureEdit action)
     {
         if (!current_design() || !design_node)
@@ -794,26 +812,23 @@ namespace StudioProject
             }
             if (action == E::Rename)
             {
-                take(control_name->set_text(node.name));
-                take(name_error->set_style({.foreground = colors.secondary_text}));
-                take(name_error->set_text("Enter 确认，Esc 取消"));
-                take(rename_box->open_from(*structure));
-                window.focus(control_name->id());
-                take(control_name->select({0, node.name.size()}));
-                note("重命名控件");
+                request_name(false);
                 return;
             }
             if (action == E::ApplyName)
             {
-                auto result = doc->rename_node(doc->revision(), node.id, str(control_name->buffer().text()));
+                const str name(control_name->buffer().text());
+                auto      result = naming_style ? edit_style(*doc, node.id, StyleEdit::Extract, name)
+                                                : doc->rename_node(doc->revision(), node.id, name);
                 if (!result)
                 {
                     take(name_error->set_style({
                         .foreground = dark ? Color {1.f, .56f, .56f, 1.f}
                              : Color {.7f, .08f, .08f, 1.f}
                     }));
-                    take(name_error->set_text(result.error().kind == ErrorKind::Conflict ? "名称已被占用"
-                                                                                         : "请输入有效的控件名"));
+                    take(name_error->set_text(naming_style                                 ? result.error().message
+                                              : result.error().kind == ErrorKind::Conflict ? "名称已被占用"
+                                                                                           : "请输入有效的控件名"));
                     note(result.error().message);
                     return;
                 }

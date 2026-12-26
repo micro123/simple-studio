@@ -106,6 +106,153 @@ namespace StudioProject
         return result;
     }
 
+    const UiSourceStyle *resolve_style(const UiSourceSnapshot &src, const UiSourceNode &node, const str &name)
+    {
+        const UiSourceStyle *file {};
+        for (const auto &style : src.styles)
+        {
+            if (style.name == name)
+            {
+                if (style.component == node.component)
+                {
+                    return &style;
+                }
+                if (style.component.empty())
+                {
+                    file = &style;
+                }
+            }
+        }
+        return file;
+    }
+
+    Status edit_style(UiSourceBuffer &doc, size_t id, StyleEdit action, const str &name)
+    {
+        using StudioSource::refused;
+        const auto  src  = doc.snapshot();
+        const auto &node = src->nodes.at(id - 1);
+        if (node.dynamic)
+        {
+            return refused("动态节点请在源码中编辑");
+        }
+        const auto &fields  = node.properties;
+        const auto  current = std::ranges::find(fields, "Style", &UiSourceProperty::name);
+        const bool  bound   = current != fields.end();
+        if (bound && (!current->literal || std::ranges::count(fields, "Style", &UiSourceProperty::name) != 1))
+        {
+            return refused("存在多个样式或表达式，请在源码中处理");
+        }
+        const auto *rule = resolve_style(*src, node, name);
+        const auto  text = [&](UiSourceRange r)
+        {
+            return src->text.substr(r.begin, r.end - r.begin);
+        };
+        std::vector<UiSourceReplacement> edits;
+        auto                             replace = [&](UiSourceRange range, str value)
+        {
+            edits.push_back({range, text(range), std::move(value)});
+        };
+        const auto reference = "\"" + name + "\"";
+        if (action == StyleEdit::Detach)
+        {
+            if (!bound)
+            {
+                return refused("没有命名样式");
+            }
+            replace(current->declaration, {});
+        }
+        else if (action == StyleEdit::Apply)
+        {
+            if (!rule || rule->ambiguous)
+            {
+                return refused("未找到唯一的样式");
+            }
+            if (bound)
+            {
+                replace(current->value, reference);
+            }
+            else
+            {
+                replace({node.body.begin, node.body.begin}, " Style: " + reference + ";");
+            }
+        }
+        else
+        {
+            const bool extract = action == StyleEdit::Extract;
+            if (extract)
+            {
+                if (bound || rule || name.empty())
+                {
+                    return refused("已有样式引用、名称为空或已被占用");
+                }
+            }
+            else if (!rule || rule->ambiguous || !bound || text(current->value) != reference)
+            {
+                return refused("需要唯一的当前样式");
+            }
+            const auto nl = src->text.contains("\r\n") ? "\r\n" : "\n";
+            str        body;
+            for (const auto &p : fields)
+            {
+                if (p.name != "Foreground" && p.name != "Background" && p.name != "BorderColor" && p.name != "Accent" &&
+                    p.name != "FontFamily" && p.name != "FontWeight" && p.name != "FontStyle" && p.name != "FontSize" &&
+                    p.name != "BorderWidth")
+                {
+                    continue;
+                }
+                if (!p.literal || std::ranges::count(fields, p.name, &UiSourceProperty::name) != 1)
+                {
+                    return refused("样式含表达式或重复声明");
+                }
+                replace(p.declaration, extract && edits.empty() ? "Style: " + reference + ";" : str {});
+                if (!extract)
+                {
+                    const auto &props = rule->properties;
+                    auto        found = std::ranges::find(props, p.name, &UiSourceProperty::name);
+                    if (found != props.end())
+                    {
+                        if (!found->literal || std::ranges::count(props, p.name, &UiSourceProperty::name) != 1)
+                        {
+                            return refused("共享样式含表达式或重复声明");
+                        }
+                        replace(found->value, text(p.value));
+                        continue;
+                    }
+                }
+                body += "    " + text(p.declaration) + nl;
+            }
+            if (edits.empty())
+            {
+                return refused("没有可提取的本地外观声明");
+            }
+            if (extract)
+            {
+                const auto component = std::ranges::find(src->components, node.component, &UiSourceComponent::name);
+                const auto offset    = component->declaration.begin;
+                replace({offset, offset}, "style " + name + " {" + nl + body + "}" + nl + nl);
+            }
+            else if (!body.empty())
+            {
+                replace({rule->body.end, rule->body.end}, str(nl) + body);
+            }
+        }
+        auto candidate = UiSourceBuffer::create(src->text, src->file);
+        if (!candidate)
+        {
+            return std::unexpected(candidate.error());
+        }
+        if (auto result = (*candidate)->apply((*candidate)->revision(), edits); !result)
+        {
+            return result;
+        }
+        const auto next = (*candidate)->snapshot();
+        if (!next || (action == StyleEdit::Extract && !resolve_style(*next, node, name)))
+        {
+            return refused("请输入有效的样式名");
+        }
+        return replace_source(doc, doc.revision(), next->text);
+    }
+
     Status change_literals(UiSourceBuffer &doc, u64 revision, std::span<const size_t> nodes, const str &name,
                            const std::optional<str> &literal)
     {
