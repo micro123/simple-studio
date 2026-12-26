@@ -130,6 +130,14 @@ if args.desktop:
     test("project_events", workbench, host)
     test("project_theme", workbench)
     test("project_components", workbench, host)
+    if any(
+        os.environ.get(k) for k in ("STUDIO_CLANGD", "STUDIO_PYRIGHT", "STUDIO_LUA_LS")
+    ):
+        test(
+            "language_server",
+            build,
+            Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe",
+        )
     test("replace", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")
     test("hot", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")
     test("schema", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")

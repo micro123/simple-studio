@@ -3,6 +3,10 @@
 #include <libsimple/native_gui/source_file.hpp>
 #include <libsimple/core/event/connection_group.hpp>
 #include <libsimple/platform/system_font.hpp>
+#include <libsimple/core/os/process.hpp>
+#include <libsimple/core/execution/task_scope.hpp>
+#include <nlohmann/json.hpp>
+#include <cstdlib>
 #include <iostream>
 #include <regex>
 #include <map>
@@ -11,6 +15,64 @@ using namespace StudioUi;
 
 namespace
 {
+    using Json = nlohmann::json;
+
+    Result<Json> query_service(SubProcessOptions options, const str &source, StopToken stop)
+    {
+        auto fail = [](str message)
+        {
+            return std::unexpected(Error {ErrorKind::InvalidState, "studio.language", 0, std::move(message)});
+        };
+        options.stdin_mode = options.stdout_mode = SubProcessStreamMode::Pipe;
+        options.stderr_mode                      = SubProcessStreamMode::Null;
+        SubProcess child;
+        if (auto result = child.start(std::move(options)); !result)
+        {
+            return fail(result.error().message);
+        }
+        auto                deadline = SteadyClock::now() + std::chrono::seconds(10);
+        std::span<const u8> input(reinterpret_cast<const u8 *>(source.data()), source.size());
+        while (!input.empty())
+        {
+            auto sent = child.write_stdin(input, deadline);
+            if (!sent)
+            {
+                return fail(sent.error().message);
+            }
+            input = input.subspan(*sent);
+        }
+        child.close_stdin();
+        str                  output;
+        std::array<u8, 8192> buffer;
+        while (!stop.stop_requested() && SteadyClock::now() < deadline)
+        {
+            auto count = child.read_stdout(buffer, SteadyClock::now() + std::chrono::milliseconds(100));
+            if (!count)
+            {
+                if (count.error().kind == ErrorKind::TimedOut)
+                {
+                    continue;
+                }
+                return fail(count.error().message);
+            }
+            if (!*count)
+            {
+                auto result = Json::parse(output, nullptr, false);
+                if (!result.is_object())
+                {
+                    return fail("Language service unavailable");
+                }
+                if (result.contains("error"))
+                {
+                    return fail(result["error"].get<str>());
+                }
+                return result;
+            }
+            output.append(reinterpret_cast<const char *>(buffer.data()), *count);
+        }
+        return fail("Language service timed out");
+    }
+
     struct Language
     {
         bool                              lua, cpp;
@@ -40,7 +102,8 @@ namespace
                                         : lua ? script
                                               : python),
                  end;
-                 i != end; ++i)
+                 i != end;
+                 ++i)
             {
                 str    word = i->str();
                 size_t pos  = i->position();
@@ -160,7 +223,12 @@ try
             (void)status->set_text(
                 std::format("{}   •   {} members", doc->dirty() ? "Unsaved" : "Saved", language.members.size()));
         }));
-    auto     word     = [&](bool jump)
+    auto     python = std::getenv("STUDIO_PYTHON"), tools = std::getenv("STUDIO_TOOLS");
+    auto     server = std::getenv(language.cpp ? "STUDIO_CLANGD" : language.lua ? "STUDIO_LUA_LS" : "STUDIO_PYRIGHT");
+    std::shared_ptr<TaskScope>      scope;
+    std::optional<TaskHandle<Json>> task;
+    TaskCompletionConnection        completion;
+    auto                            word = [&](bool jump)
     {
         const auto &text  = doc->view();
         auto        at    = editor->buffer().selection().caret;
@@ -178,7 +246,114 @@ try
             ++last;
         }
         auto prefix = text.substr(first, (jump ? last : at) - first);
-        auto match  = language.members.lower_bound(prefix);
+        if (server && *server && python && tools && std::getenv("STUDIO_ROOT"))
+        {
+            if (task)
+            {
+                return;
+            }
+            if (!scope)
+            {
+                scope = take(TaskScope::create(app->runtime().task_environment(), {.max_outstanding_tasks = 1}));
+            }
+            SubProcessOptions options;
+            options.executable = Path {python};
+            options.arguments  = {"-I",
+                                  "-B",
+                                  "-X",
+                                  "utf8",
+                                  (Path {tools} / "source_service.py").path(),
+                                  file.path()->path(),
+                                  std::to_string(at),
+                                  jump ? "definition" : "completion"};
+            auto job           = scope->submit(
+                [options = std::move(options), source = str(text)](TaskContext &ctx) mutable
+                {
+                    return query_service(std::move(options), source, ctx.stop.stop_token());
+                });
+            if (!job)
+            {
+                (void)status->set_text(job.error().message);
+                return;
+            }
+            task = std::move(*job);
+            (void)status->set_text("Querying language server...");
+            completion = take(task->connect_completion(
+                app->runtime().main_executor()->post_target(),
+                {.run =
+                     [&, first, last, at, jump, prefix, version = doc->revision()]
+                 {
+                     auto result = task->take_result();
+                     completion.disconnect();
+                     task.reset();
+                     if (version != doc->revision() || at != editor->buffer().selection().caret)
+                     {
+                         (void)status->set_text("Source or cursor changed");
+                         return;
+                     }
+                     if (!result)
+                     {
+                         (void)status->set_text(result.error().message);
+                         return;
+                     }
+                     auto &reply = *result;
+                     if (jump)
+                     {
+                         auto offset = reply.at("offset").get<size_t>();
+                         auto target = reply.at("path").get<str>();
+                         if (reply.at("same").get<bool>())
+                         {
+                             (void)editor->select({offset, offset + prefix.size()});
+                         }
+                         else
+                         {
+                             SubProcess        other;
+                             SubProcessOptions launch;
+                             launch.executable = Path {argv[0]};
+                             launch.arguments  = {target, std::to_string(offset)};
+                             if (auto started = other.start(std::move(launch)); !started)
+                             {
+                                 (void)status->set_text(started.error().message);
+                                 return;
+                             }
+                             (void)other.detach_checked();
+                         }
+                         (void)status->set_text("Definition    " + Path {target}.filename() + ":" +
+                                                reply.at("line").dump());
+                         return;
+                     }
+                     str list, choice;
+                     for (auto &item : reply.at("names"))
+                     {
+                         auto name = item.get<str>();
+                         if (!name.starts_with(prefix))
+                         {
+                             continue;
+                         }
+                         if (choice.empty())
+                         {
+                             choice = name;
+                         }
+                         list += name + "   ";
+                         if (list.size() > 80)
+                         {
+                             break;
+                         }
+                     }
+                     if (choice.empty())
+                     {
+                         (void)status->set_text("No matching member");
+                         return;
+                     }
+                     (void)editor->select({first, last});
+                     (void)editor->replace_selection(choice);
+                     (void)info->set_text(list);
+                     (void)status->set_text("Completed    " + choice);
+                 },
+                 .reject = [](Error) {}}));
+            return;
+        }
+        auto match = language.members.lower_bound(prefix);
         if (match == language.members.end() || !match->first.starts_with(prefix) || (jump && match->first != prefix))
         {
             (void)status->set_text("No matching member");
@@ -268,6 +443,11 @@ try
         take(editor->select({pos, pos}));
     }
     take(app->run());
+    completion.disconnect();
+    if (scope)
+    {
+        scope->request_stop();
+    }
     take(app->shutdown());
     return 0;
 }

@@ -310,8 +310,11 @@ class Center(Model):
 
     def edit(self, name, pos=0):
         file = local(self.project, name)
-        offset = len(file.read_text()[:pos].encode())
-        sp.Popen([BUILD / "studio-script-editor", file, str(offset)])
+        offset = len(file.read_text(encoding="utf-8-sig")[:pos].encode())
+        sp.Popen(
+            [BUILD / "studio-script-editor", file, str(offset)],
+            env=dict(os.environ, STUDIO_ROOT=str(self.project)),
+        )
 
     @guarded
     def dispatch_editor(self):

@@ -122,7 +122,7 @@ python -B tools/studio_project.py replace-regex examples/project '(FontSize:\s+)
 python -B tests/search_win32.py build-m6/simple-studio.exe
 ~~~
 
-Windows 11、150% 实窗核对了候选文字、文件行号、输入焦点、回车跳转、目标高亮与返回。Parts.gui 第 4 行的 FontSize 选区为 76 到 84 字节。项目工具测试覆盖分组替换及撤销。尚未接入跨语言服务。
+Windows 11、150% 实窗核对了候选文字、文件行号、输入焦点、回车跳转、目标高亮与返回。Parts.gui 第 4 行的 FontSize 选区为 76 到 84 字节。项目工具测试覆盖分组替换及撤销。此用例使用内置查找。
 
 ### 自定义布局与文档组
 
@@ -132,13 +132,13 @@ Windows 11、150% 实跑 `python -B tests/layouts_win32.py build-m6/simple-studi
 
 ### 项目正则替换与跨语言定位
 
-Ctrl+Shift+H 打开项目与源码窗口的查找模式。上方两栏填写模式及替换文字。可在 GUI、Python、Lua 和 C++ 源文件中搜索磁盘原文，输出文件和行号，并报告 Python 语法错误。定位按钮打开首个匹配的非 GUI 源文件，编辑器提供词法高亮、Ctrl+J 成员候选和 F12 文件内定义跳转。C++ 使用词法索引，不解析编译器重载和宏。GUI 原文或正则替换会重新解析并预览差异，通过应用按钮提交，整体撤销可还原。工作台按 F5 重读。
+Ctrl+Shift+H 打开项目与源码窗口的查找模式。上方两栏填写模式及替换文字。可在 GUI、Python、Lua 和 C++ 源文件中搜索磁盘原文，输出文件和行号，并报告 Python 语法错误。定位按钮打开首个匹配的非 GUI 源文件，编辑器提供词法高亮、Ctrl+J 成员候选和 F12 文件内定义跳转。没有配置外部服务时，C++ 使用词法索引，不解析编译器重载和宏。GUI 原文或正则替换会重新解析并预览差异，通过应用按钮提交，整体撤销可还原。工作台按 F5 重读。
 
 Windows 11、150% 运行 `python -B tests/replace_win32.py build-m6 $env:STUDIO_PYTHON_HOME/python.exe`。实看捕获组模式、替换文本、差异和应用按钮，核对账本字号更换与整体撤销。项目工具测试验证跨语言检索没有运行项目入口。
 
 ## M25–M31 增强回归记录
 
-Windows 11 x64、150% 桌面，MSVC Release，Studio e6cb5a8 加本轮联调改动，libsimple 25bfeae3。Studio CTest 11 项通过，框架源码测试 33 例、18739 项断言通过。实窗用例分组串行执行，18 组通过。命令面板两种主题、布局拆分与合并、拖放参考线、模板与插槽、属性选区、字体和最近值、模型描述、捕获组替换、脚本调试与联调均在范围内。截图和日志留在本地构建目录。完整发布、远端 CI、其他缩放与平台不在本次复测范围。独立图片、图标、字体族选择和 C++ 跨文件语义分析没有独立实窗验收。
+Windows 11 x64、150% 桌面，MSVC Release，Studio e6cb5a8 加本轮联调改动，libsimple 25bfeae3。Studio CTest 11 项通过，框架源码测试 33 例、18739 项断言通过。实窗用例分组串行执行，18 组通过。命令面板两种主题、布局拆分与合并、拖放参考线、模板与插槽、属性选区、字体和最近值、模型描述、捕获组替换、脚本调试与联调均在范围内。截图和日志留在本地构建目录。完整发布、远端 CI、其他缩放与平台不在本次复测范围。随后又补测了[字体族、图标和主题图片](s16-properties.md)以及下文的三种语言服务。
 
 ~~~powershell
 ctest --test-dir build-m6 --output-on-failure
@@ -149,3 +149,17 @@ foreach ($case in 'hot','debug','schema','replace') {
     python -B "tests/${case}_win32.py" build-m6 "$env:STUDIO_PYTHON_HOME/python.exe"
 }
 ~~~
+
+### 源码编辑器的语言服务
+
+在启动 Studio 前，将所需环境变量设为可信的本地可执行文件绝对路径。C++ 用 STUDIO_CLANGD，Python 用 STUDIO_PYRIGHT，Lua 用 STUDIO_LUA_LS。服务独立安装，不随 Studio 发布。只为可信工程启用，语言服务可读取工程和导入依赖。项目与源码窗口打开的编辑器继承当前项目根目录。按 Ctrl+J 查询匹配前缀的标识符，首项写入文档，候选列在顶部。F12 定位首个项目内定义，跨文件时新开编辑器。服务返回项目外的首个结果时会报告错误。
+
+复用框架 SubProcess、TaskScope、主线程完成通知及现有编辑器文档。tools/source_service.py 负责一次标准输入输出语言服务请求的协议交互，使用当前草稿和其他文件的磁盘版本。等待期间可继续输入，版本或光标变化会取消应用结果。单次查询限时十秒。未配置服务时保留文件内索引。未实现常驻服务、跨窗口共享草稿、代码片段或外部服务批量改写。
+
+Windows 11 x64、150%，Studio d81fd9e 加本次改动，libsimple 25bfeae3。设置上述三个变量后执行以下命令。测试按已配置的语言逐项执行，桌面回归在配置服务时自动加入此用例。
+
+~~~powershell
+python -B tests/language_server_win32.py build-m6 "$env:STUDIO_PYTHON_HOME/python.exe"
+~~~
+
+实测 clangd、basedpyright 和 Lua Language Server。三种语言均从未保存的 s.ampl 补全为 s.amplitude，保存后按 F12 跳到各自模块，插入下划线后保存并核对字节位置。C++ 头文件包含两个同名字段和中文注释，跳到第二个结构体。实看高亮、行号、候选、定义位置状态、键盘焦点和目标插入点。修复首轮请求早于依赖解析以及盘符冒号编码导致的错误定位。复跑查找替换、脚本调试实窗及 Studio CTest 11 项。
