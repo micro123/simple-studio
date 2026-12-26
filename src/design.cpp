@@ -215,6 +215,10 @@ namespace StudioProject
                                                });
                 if (found != src->nodes.end() && view.origin.source_end == found->declaration.end && !found->dynamic)
                 {
+                    if (tabs.at(*active).canvas_hidden.contains(tree_keys.at(found->id)))
+                    {
+                        take(window.find(view.id)->set_visibility(Visibility::Hidden));
+                    }
                     mounted.try_emplace(found->id, view.id);
                     hit_nodes.emplace(view.id, found->id);
                 }
@@ -239,7 +243,9 @@ namespace StudioProject
         std::vector<str> names;
         if (source)
         {
-            const auto &folded = tabs.at(*active).folded;
+            const auto &tab    = tabs.at(*active);
+            const auto &folded = tab.folded;
+            canvas_blocked.clear();
             tree_keys.resize(source->nodes.size() + 1);
             std::vector<size_t>                      depth(tree_keys.size());
             std::vector<bool>                        hidden(tree_keys.size());
@@ -260,9 +266,15 @@ namespace StudioProject
                 {
                     token += std::to_string(++counts[{node.parent, node.type}]);
                 }
-                tree_keys[id] = tree_keys[node.parent] + "/" + token;
-                depth[id]     = node.parent ? depth[node.parent] + 1 : 0;
-                hidden[id]    = hidden[node.parent] || folded.contains(tree_keys[node.parent]);
+                tree_keys[id]     = (node.parent ? tree_keys[node.parent] : node.component) + "/" + token;
+                const bool locked = tab.canvas_locked.contains(tree_keys[id]);
+                const bool masked = tab.canvas_hidden.contains(tree_keys[id]);
+                if (locked || masked || canvas_blocked.contains(node.parent))
+                {
+                    canvas_blocked.insert(id);
+                }
+                depth[id]  = node.parent ? depth[node.parent] + 1 : 0;
+                hidden[id] = hidden[node.parent] || folded.contains(tree_keys[node.parent]);
                 if (hidden[id])
                 {
                     continue;
@@ -280,11 +292,19 @@ namespace StudioProject
                 {
                     caption += "  实例";
                 }
+                if (locked)
+                {
+                    caption += "  画布锁定";
+                }
+                if (masked)
+                {
+                    caption += "  画布隐藏";
+                }
                 names.push_back(caption);
                 tree_rows.push_back({id, depth[id], node.type, node.name, caption,
                                      id < source->nodes.size() && source->nodes[id].parent == id,
                                      folded.contains(tree_keys[id]), definitions.contains(node.type_range.begin),
-                                     node.dynamic, !file.session.path()});
+                                     node.dynamic, !file.session.path(), locked, masked});
             }
         }
         populate(*structure, std::move(names));
@@ -573,7 +593,7 @@ namespace StudioProject
             {
                 for (auto [view, source] : hit_nodes)
                 {
-                    if (id == source && highlight.size() < 256)
+                    if (id == source && !canvas_blocked.contains(id) && highlight.size() < 256)
                     {
                         highlight.push_back(view);
                     }
@@ -588,6 +608,7 @@ namespace StudioProject
             take(window.preview_selection(highlight,
                                           movable && unique ? PreviewResizeHandles::Size : PreviewResizeHandles::None));
             take(design_status->set_text("设计    " + node.type + "  " + node.name +
+                                         (canvas_blocked.contains(design_node) ? "    画布交互已停用" : "") +
                                          (node.dynamic ? "    动态结构只读" : "")));
             metrics_pending = true;
         }

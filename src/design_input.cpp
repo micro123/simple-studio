@@ -151,8 +151,8 @@ namespace StudioProject
                 }
             })));
         take(tree->set_factory(
-            [this, tree, tip, hint](const SequenceRow           &source,
-                                    Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
+            [this, tree, tip,
+             hint](const SequenceRow &source, Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
             {
                 const auto &item = tree_rows.at(source.source_row);
                 auto        row  = take(tree->make_list_row(source, snapshot->info(), item.caption,
@@ -263,7 +263,7 @@ namespace StudioProject
                         {
                             auto &entry = tree_rows.at(row_index);
                             if (entry.caption.size() + entry.depth * 2 > 18 || entry.name.size() > 11 ||
-                                entry.instance || entry.dynamic || entry.read_only)
+                                entry.instance || entry.dynamic || entry.read_only || entry.locked || entry.masked)
                             {
                                 take(hint->set_text(entry.caption));
                                 take(tip->show_at(*button, {20, row_height}));
@@ -588,7 +588,7 @@ namespace StudioProject
 
     void Workbench::measure_selection()
     {
-        if (!mounted.contains(design_node) || proposed || definition)
+        if (!mounted.contains(design_node) || canvas_blocked.contains(design_node) || proposed || definition)
         {
             metrics_pending = false;
             return;
@@ -724,7 +724,8 @@ namespace StudioProject
             {
                 if (hit_nodes.contains(view->id))
                 {
-                    return hit_nodes.at(view->id);
+                    const auto node = hit_nodes.at(view->id);
+                    return canvas_blocked.contains(node) ? 0 : node;
                 }
             }
             return 0;
@@ -741,7 +742,8 @@ namespace StudioProject
             const bool pan  = e.button == 2 || (!palette && space_pan);
             const bool copy = ctrl && !palette && !pan && !box && id && input.handle == PreviewHandle::None;
             if (!palette && !box && !pan && !ctrl && !e.button && selected.size() == 1 &&
-                mounted.contains(design_node) && src->nodes[design_node - 1].type == "Grid")
+                !canvas_blocked.contains(design_node) && mounted.contains(design_node) &&
+                src->nodes[design_node - 1].type == "Grid")
             {
                 auto grid = window.preview_layout(mounted.at(design_node));
                 if (grid && grid->flow == Flow::Grid && grid->clip.contains(p) && grid->content.contains(p))
@@ -865,7 +867,7 @@ namespace StudioProject
             for (auto [id, mount] : mounted)
             {
                 auto view = find(mount);
-                if (!view || !view->has_layout || !src->nodes[id - 1].parent)
+                if (canvas_blocked.contains(id) || !view || !view->has_layout || !src->nodes[id - 1].parent)
                 {
                     continue;
                 }

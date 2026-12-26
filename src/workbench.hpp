@@ -44,7 +44,7 @@ namespace StudioProject
             str           digest;
             TextSelection selection;
             Point         scroll;
-            std::set<str> folded;
+            std::set<str> folded, canvas_locked, canvas_hidden;
             Point         canvas_scroll {};
             float         canvas_zoom {1};
         };
@@ -126,7 +126,7 @@ namespace StudioProject
             bool          pinned {};
             ImageView    *image {};
             Connection    loaded, failed;
-            std::set<str> folded;
+            std::set<str> folded, canvas_locked, canvas_hidden;
         };
 
         struct Preview
@@ -357,6 +357,7 @@ namespace StudioProject
         void                            request_name(bool style);
         std::vector<StructureRow>       tree_rows;
         std::vector<str>                tree_keys;
+        std::set<size_t>                canvas_blocked;
         void                            refresh_structure();
         void                            fold_structure(size_t node, bool fold);
         void                            reveal_structure();

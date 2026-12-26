@@ -186,10 +186,12 @@ namespace StudioProject
                            {.flex = 1, .vertical_alignment = Alignment::Center});
         type->set_center_ink(true);
         type->set_scroll_on_overflow(true);
-        if (item.dynamic || item.instance || item.read_only)
+        if (item.dynamic || item.instance || item.read_only || item.locked || item.masked)
         {
             label(*row,
-                  item.dynamic     ? "动态只读"
+                  item.masked      ? (item.locked ? "锁定·隐藏" : "隐藏")
+                  : item.locked    ? "锁定"
+                  : item.dynamic   ? "动态只读"
                   : item.read_only ? "只读"
                                    : "实例",
                   colors.info_text, 11, 400, {.vertical_alignment = Alignment::Center})

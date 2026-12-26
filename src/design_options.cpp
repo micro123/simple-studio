@@ -231,6 +231,59 @@ namespace StudioProject
                         });
                 }
             }
+            auto &tab = tabs.at(*active);
+            if (canvas_ready && std::ranges::all_of(selected,
+                                                    [&](size_t id)
+                                                    {
+                                                        return mounted.contains(id);
+                                                    }))
+            {
+                for (bool hide : {false, true})
+                {
+                    const auto &marks = hide ? tab.canvas_hidden : tab.canvas_locked;
+                    const bool  clear = std::ranges::all_of(selected,
+                                                            [&](size_t id)
+                                                            {
+                                                               return marks.contains(tree_keys.at(id));
+                                                            });
+                    add(hide ? (clear ? "显示画布选区" : "隐藏画布选区") : (clear ? "解锁画布选区" : "锁定画布选区"),
+                        hide ? "保留布局占位，不改变源码" : "禁止画布点选与拖动，仍可从控件树编辑",
+                        [this, hide, clear]
+                        {
+                            auto &view  = tabs.at(*active);
+                            auto &items = hide ? view.canvas_hidden : view.canvas_locked;
+                            for (auto id : selected)
+                            {
+                                if (clear)
+                                {
+                                    items.erase(tree_keys.at(id));
+                                }
+                                else
+                                {
+                                    items.insert(tree_keys.at(id));
+                                }
+                            }
+                            keep_selection = selected;
+                            design_file.reset();
+                            schedule_checkpoint();
+                            note(hide ? (clear ? "画布已显示" : "画布已隐藏") : (clear ? "画布已解锁" : "画布已锁定"));
+                        });
+                }
+            }
+            if (!tab.canvas_hidden.empty() || !tab.canvas_locked.empty())
+            {
+                add("恢复全部画布交互", "显示并解锁本文档所有控件",
+                    [this]
+                    {
+                        auto &view = tabs.at(*active);
+                        view.canvas_hidden.clear();
+                        view.canvas_locked.clear();
+                        keep_selection = selected;
+                        design_file.reset();
+                        schedule_checkpoint();
+                        note("画布已恢复");
+                    });
+            }
             std::map<str, str> style;
             for (const auto &field : attributes)
             {

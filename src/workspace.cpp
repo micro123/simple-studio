@@ -102,6 +102,10 @@ namespace StudioProject
                     {state.at("x").get<float>(), state.at("y").get<float>()},
                     state.value("folded", std::set<str> {}
                     ),
+                    state.value("canvas_locked", std::set<str> {}
+                    ),
+                    state.value("canvas_hidden", std::set<str> {}
+                    ),
                     {state.value("canvas_x", 0.f), state.value("canvas_y", 0.f)},
                     std::clamp(state.value("canvas_zoom", 1.f), .25f, 8.f)
                 };
@@ -210,6 +214,8 @@ namespace StudioProject
             if (view != settings.views.end() && view->second.digest == digest(file.session.document()->text()))
             {
                 tab.folded        = view->second.folded;
+                tab.canvas_locked = view->second.canvas_locked;
+                tab.canvas_hidden = view->second.canvas_hidden;
                 tab.canvas_scroll = view->second.canvas_scroll;
                 tab.canvas_zoom   = view->second.canvas_zoom;
                 if (tab.editor->select(view->second.selection))
@@ -311,10 +317,12 @@ namespace StudioProject
             };
             if (file.page())
             {
-                auto &view          = views[file.name];
-                view["canvas_x"]    = tab.canvas_scroll.x;
-                view["canvas_y"]    = tab.canvas_scroll.y;
-                view["canvas_zoom"] = tab.canvas_zoom;
+                auto &view            = views[file.name];
+                view["canvas_locked"] = tab.canvas_locked;
+                view["canvas_hidden"] = tab.canvas_hidden;
+                view["canvas_x"]      = tab.canvas_scroll.x;
+                view["canvas_y"]      = tab.canvas_scroll.y;
+                view["canvas_zoom"]   = tab.canvas_zoom;
             }
             if (checkpoint_drafts && doc.dirty())
             {
