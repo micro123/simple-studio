@@ -9,6 +9,13 @@ namespace StudioProject
     using namespace StudioUi;
     namespace fs = std::filesystem;
 
+    static str launch_profile(StudioProfile::Json config)
+    {
+        config.erase("resources");
+        config.erase("languages");
+        return config.dump();
+    }
+
     Workbench::Preview::~Preview()
     {
         timer.cancel();
@@ -85,6 +92,7 @@ namespace StudioProject
         watch(root / fs::path(entry).replace_extension(".preview.json"));
         if (auto cfg = StudioProfile::read(root, entry))
         {
+            session->launch_profile = launch_profile(*cfg);
             if (canvas_state && session->live)
             {
                 options.arguments.push_back(preview_dark.value_or(cfg->value("dark", dark)) ? "--dark" : "--light");
@@ -187,8 +195,9 @@ namespace StudioProject
         auto &s = *preview;
         ++s.source;
         s.resources_changed |= resources;
-        s.stale = true;
-        s.due   = SteadyClock::now() + std::chrono::milliseconds(280);
+        s.stale      = true;
+        s.changed_at = SteadyClock::now();
+        s.due        = s.changed_at + std::chrono::milliseconds(280);
         preview_note(std::format("源码 v{}    画面 v{}    等待更新", s.source, s.displayed));
     }
 
@@ -205,7 +214,6 @@ namespace StudioProject
             }
             stamp = next;
             if (file == fs::path(preview_host.path()) || file.extension() != ".json" ||
-                file.filename().string().ends_with(".preview.json") ||
                 file.filename().string().ends_with(".catalog.json"))
             {
                 session.live = false;
@@ -231,6 +239,15 @@ namespace StudioProject
                     return fail(file.name + (at ? std::format(":{}:{}", at->line, at->column) : str {}) + "    " +
                                 error->message);
                 }
+            }
+            if (session.live && session.resources_changed)
+            {
+                auto cfg = StudioProfile::read(root, entry);
+                if (!cfg)
+                {
+                    return fail(cfg.error().message);
+                }
+                session.live = launch_profile(*cfg) == session.launch_profile;
             }
             if (!session.live)
             {
@@ -263,6 +280,8 @@ namespace StudioProject
             {
                 return fail(ec.message());
             }
+            session.sent_at           = session.changed_at;
+            session.sent_resources    = session.resources_changed;
             session.in_flight         = true;
             session.resources_changed = false;
         }
@@ -303,10 +322,13 @@ namespace StudioProject
                     }
                     else
                     {
-                        session.resources_changed = true;
+                        session.resources_changed |= session.sent_resources;
                     }
-                    preview_note(std::format("源码 v{}    画面 v{}    {}", session.source, session.displayed,
-                                             line.substr(line.find(' ') + 1)));
+                    preview_note(std::format(
+                        "源码 v{}    画面 v{}    {}    {} ms", session.source, session.displayed,
+                        line.substr(line.find(' ') + 1),
+                        std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - session.sent_at)
+                            .count()));
                 }
                 if (line.starts_with("ERROR "))
                 {

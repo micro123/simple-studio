@@ -216,6 +216,7 @@ try
                     {
                         throw std::runtime_error("预览版本无效");
                     }
+                    marker.close();
                     fs::remove(snapshot / "update");
                     auto next      = snapshot / "next";
                     auto doc       = take(UiDocument::load(Path {(next / entry).native()}));

@@ -122,7 +122,9 @@ namespace StudioProject
             std::set<str>         controls;
             bool                  ready {}, stale {}, alternate {}, canvas_state {}, live {}, in_flight {};
             u64                   source {1}, displayed {}, sent {};
-            SteadyTimePoint       due {};
+            SteadyTimePoint       due {}, changed_at {}, sent_at {};
+            str                   launch_profile;
+            bool                  sent_resources {};
             std::map<std::filesystem::path, std::filesystem::file_time_type> watched;
             bool                                                             resources_changed {};
 
