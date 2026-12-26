@@ -4,7 +4,12 @@
   "script": {
     "entry": "books.py",
     "items": "rows",
-    "desktop": true
+    "desktop": true,
+    "live": {
+      "rules": "rules.py",
+      "editor": "Draft",
+      "defer": "confirm"
+    }
   },
   "windows": [
     {

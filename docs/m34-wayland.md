@@ -2,6 +2,8 @@
 
 2026-12-26，Arch Linux x86_64，Release 源码联编。Studio 基于 `b2b8738`，libsimple 基于 `8acf506b`，两边都包含本轮修改。项目中心、工程运行和示例启动器沿用 libsimple 的后端选择。设置了 `WAYLAND_DISPLAY` 时框架优先选择 Wayland，仍可用 `LIBSIMPLE_PLATFORM_BACKEND` 显式指定后端。X11 自动化继续在私有 Xvfb 中运行。
 
+后续 [M36–M38 项目联调](m36-m38-live.md)在同一用例增加账本跨屏组合输入与更新等待，并在 GTK Portal 取消、保存和打开期间更新规则。
+
 ## 会话和覆盖范围
 
 | 环境 | 验证方式 |

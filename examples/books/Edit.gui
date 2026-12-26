@@ -1,9 +1,11 @@
+import "Notice.gui";
+
 component Main {
     Panel { Flex: 1; Padding: 24; Gap: 14; Background: script.paper; Foreground: script.ink;
         TextBlock { Text: "分类与金额"; FontSize: 21; FontWeight: 600; }
         TextBlock { Text: "用逗号分隔，支出填负数。例如  午餐, -28"; }
         TextBox Draft { Text: bind(script.draft); Height: 40; CompleteOnEnter: true; on EditCompleted { script.save() } }
-        TextBlock { Text: script.message; Height: 24; Wrap: false; ScrollOnOverflow: true; }
+        Notice { }
         Row { Height: 38; Gap: 10;
             Button { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.dismiss() } TextBlock { Text: "取消"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
             Button { CornerRadius: 7; BorderWidth: 0; Flex: 1; Background: "#2360ba"; Foreground: "#ffffff"; on Click { script.save() } TextBlock { Text: "保存"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }

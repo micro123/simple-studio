@@ -8,14 +8,7 @@ from pathlib import Path
 
 from simple import Model, ObservableList, action
 
-
-def validated(category, amount):
-    category = category.strip()
-    if not category or len(category) > 48 or any(c in category for c in "\n\r\t,"):
-        raise ValueError("请输入有效分类")
-    if not amount.strip().removeprefix("-").isdecimal() or len(amount.strip()) > 9:
-        raise ValueError("金额需要整数，最多 9 个字符")
-    return category, int(amount)
+from .rules import validated, totals
 
 
 class Books(Model):
@@ -32,6 +25,7 @@ class Books(Model):
     ink = "#18304a"
     prompt = ""
     revision = "0"
+    editKey = ""
     rows = ObservableList()
 
     def __init__(self, host, args):
@@ -39,6 +33,8 @@ class Books(Model):
         self.mode = ""
         self.key = None
         self.version = 0
+        self.validate = validated
+        self.totals = totals
 
     def on_start(self):
         folder = (
@@ -91,14 +87,38 @@ class Books(Model):
         self.dark = not self.dark
         self.palette()
 
-    def publish(self, message):
-        rows = list(
+    def committed(self):
+        return list(
             self.db.execute("select id,category,amount from records order by id desc")
         )
+
+    @action
+    def reload_rules(self, source: str):
+        candidate = {}
+        exec(compile(source, "rules.py", "exec"), candidate)
+        records = tuple(self.committed())
+        if self.mode != self.window or self.key != (self.editKey or None):
+            raise ValueError("编辑目标已更改，请重新打开记录")
+        if self.key is not None and not any(str(i) == self.key for i, _, _ in records):
+            raise ValueError("编辑目标已更改，请重新打开记录")
+        amounts = candidate["restore"](self.draft, self.mode, self.key, records)
+        if (
+            not callable(candidate["validated"])
+            or not callable(candidate["totals"])
+            or not isinstance(amounts, tuple)
+            or len(amounts) != 2
+            or any(type(n) is not int or not 0 <= n < 2**63 for n in amounts)
+        ):
+            raise ValueError("统计或校验规则不兼容")
+        self.validate, self.totals = candidate["validated"], candidate["totals"]
+        self.publish(self.message, records, amounts)
+
+    def publish(self, message, rows=None, amounts=None):
+        if rows is None:
+            rows = self.committed()
+        income, expense = amounts or self.totals(rows)
         with self.update():
             self.rows = [dict(key=str(i), title=f"{c}     {a:+,}") for i, c, a in rows]
-            income = sum(max(a, 0) for _, _, a in rows)
-            expense = sum(max(-a, 0) for _, _, a in rows)
             self.summary = f"收入   {income:,}       支出   {expense:,}       结余   {income - expense:,}"
             self.income = income
             self.expense = expense
@@ -110,6 +130,7 @@ class Books(Model):
         if self.mode:
             return
         self.key = key
+        self.editKey = key or ""
         self.mode = mode
         self.message = ""
         self.window = mode
@@ -133,6 +154,7 @@ class Books(Model):
 
     @action
     def dismiss(self):
+        self.editKey = ""
         self.key = None
         self.mode = ""
         self.draft = ""
@@ -145,17 +167,19 @@ class Books(Model):
             return
         try:
             category, _, amount = self.draft.replace("，", ",").partition(",")
-            values = validated(category, amount)
+            values = self.validate(category, amount)
             with self.db:
                 if self.key is None:
                     self.db.execute(
                         "insert into records(category,amount) values(?,?)", values
                     )
                 else:
-                    self.db.execute(
+                    updated = self.db.execute(
                         "update records set category=?,amount=? where id=?",
                         (*values, self.key),
                     )
+                    if updated.rowcount != 1:
+                        raise ValueError("正在编辑的记录已不存在")
         except (ValueError, sqlite3.Error) as error:
             self.message = str(error)
             return
@@ -203,7 +227,7 @@ class Books(Model):
                         raise ValueError("需要 category,amount 表头")
                     records = []
                     for category, amount in reader:
-                        records.append(validated(category, amount))
+                        records.append(self.validate(category, amount))
                 with self.db:
                     self.db.executemany(
                         "insert into records(category,amount) values(?,?)", records

@@ -1,7 +1,9 @@
 """One explicitly launched, disposable project-center session."""
 
+import ast
 import re
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -13,6 +15,14 @@ class LiveSession:
         self.project = project
         self.entry = app["script"]["entry"]
         self.page = app["windows"][0]["page"]
+        self.pages = [window["page"] for window in app["windows"]]
+        self.desktop = app["script"].get("desktop", False)
+        self.rules = app["script"].get("live", {}).get("rules")
+        self.extension = Path(self.entry).suffix
+        self.config = {
+            key: (project / key).read_bytes() if (project / key).is_file() else None
+            for key in ("app.json", "assets.json", "studio.json")
+        }
         self.folder = tempfile.TemporaryDirectory(prefix="studio-live-")
         self.root = Path(self.folder.name).resolve()
         self.session = self.root.name
@@ -20,13 +30,15 @@ class LiveSession:
         self.stamps = {}
         self.saved = self.script = 1
         self.active = 0
-        self.files = [self.entry, self.page]
+        self.files = [self.entry, *self.pages]
         self.changed = {name: 1 for name in self.files}
         self.state = "正在启动"
         self.duration = "—"
         self.issue = ""
         self.position = None
         self.revoked = False
+        self.restart = ""
+        self.draft = None
         try:
             files = []
             for row in manifest["files"]:
@@ -37,11 +49,13 @@ class LiveSession:
                     target.write_text(dump(app))
                 else:
                     source = local(project, row["source"])
-                    if name.endswith(".gui") or name == self.entry:
+                    if name.endswith((".gui", self.extension)):
                         self.sources[name] = row["source"]
                         self.stamps[name] = self.stamp(source)
                     target.write_bytes(source.read_bytes())
                 files.append(dict(path=name, source=name))
+            if self.desktop and self.rules not in self.sources:
+                raise ValueError("联调清单缺少业务规则")
             if not all(name in self.sources for name in self.files):
                 raise ValueError("联调清单缺少入口脚本或页面")
             (self.root / "assets.json").write_text(dump(dict(files=files)))
@@ -49,6 +63,46 @@ class LiveSession:
         except Exception:
             self.folder.cleanup()
             raise
+
+    def imports(self, text):
+        if self.extension == ".lua":
+            literal = r"""\brequire\s*(?:\(\s*["']([a-zA-Z_][.\w]*)["']\s*\)|["']([a-zA-Z_][.\w]*)["'])"""
+            if re.search(r"\brequire\b", re.sub(literal, "", text)) or re.search(
+                r"\b(?:dofile|loadfile|load)\s*\(", text
+            ):
+                raise RuntimeError("动态加载需要重启联调")
+            return [
+                (a or b).replace(".", "/") + ".lua"
+                for a, b in re.findall(literal, text)
+            ]
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            return []  # The host supplies the authoritative diagnostic.
+        files = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level:
+                if node.module:
+                    files.append(node.module.replace(".", "/") + ".py")
+                else:
+                    files.extend(alias.name + ".py" for alias in node.names)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                names = (
+                    [node.module]
+                    if isinstance(node, ast.ImportFrom)
+                    else [a.name for a in node.names]
+                )
+                if any(
+                    n.split(".")[0] not in sys.stdlib_module_names and n != "simple"
+                    for n in names
+                ):
+                    raise RuntimeError("外部模块需要重启联调，项目内模块请使用相对导入")
+            elif isinstance(node, ast.Call) and (
+                getattr(node.func, "id", "") in ("__import__", "exec", "eval")
+                or getattr(node.func, "attr", "") == "import_module"
+            ):
+                raise RuntimeError("动态加载需要重启联调")
+        return files
 
     @staticmethod
     def stamp(path):
@@ -65,32 +119,72 @@ class LiveSession:
             self.position = None
             return True
         try:
+            for key, original in self.config.items():
+                path = self.project / key
+                if (path.read_bytes() if path.is_file() else None) != original:
+                    self.files = [key]
+                    raise RuntimeError(key + " 已更改，请重启联调")
             paths = {k: local(self.project, v) for k, v in self.sources.items()}
-            stamps = {k: self.stamp(v) for k, v in paths.items()}
+            stamps = {}
+            for name, path in paths.items():
+                if not path.is_file():
+                    self.files = [name]
+                    self.position = self.sources[name], 0, 1
+                    raise FileNotFoundError("缺少项目文件 " + self.sources[name])
+                stamps[name] = self.stamp(path)
             changed = [k for k, v in stamps.items() if self.stamps[k] != v]
-            if not changed and self.state != "同步失败":
+            if not changed and self.state not in ("同步失败", "需要重启"):
                 return False
+            self.files = changed or self.files
+            scripts = [name for name in changed if name.endswith(self.extension)]
+            if self.desktop and any(
+                name != self.rules
+                and paths[name].read_bytes() != (self.root / name).read_bytes()
+                for name in scripts
+            ):
+                raise RuntimeError("入口或生命周期发生变化，请保留草稿后重启联调")
             version = self.saved + 1
             dest = self.root / ".studio-updates" / str(version)
             # The host only opens published versions. A partial copy is retried.
             for name, source in paths.items():
                 target = local(dest, name)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(source.read_bytes())
+                data = source.read_bytes()
+                if (
+                    scripts
+                    and name.endswith(self.extension)
+                    and (not self.desktop or name == self.rules)
+                ):
+                    for dep in self.imports(data.decode("utf-8-sig")):
+                        if self.desktop:
+                            raise RuntimeError("账本规则增加模块依赖后需要重启联调")
+                        if dep not in paths:
+                            raise RuntimeError(
+                                "依赖 " + dep + " 未纳入当前快照，请登记后重启联调"
+                            )
+                target.write_bytes(data)
             if any(self.stamp(v) != stamps[k] for k, v in paths.items()):
                 return False
-            script = version if self.entry in changed else self.script
+            script = (
+                version
+                if (self.rules in scripts if self.desktop else scripts)
+                else self.script
+            )
             updates = self.changed | {name: version for name in changed}
             files = list(updates) or self.files
             atomic(
                 self.root / ".studio-version",
                 dump(dict(version=version, script=script, files=files)),
             )
-        except (OSError, ValueError) as error:
-            self.state = "同步失败"
+        except (OSError, ValueError, RuntimeError) as error:
+            state = "需要重启" if isinstance(error, RuntimeError) else "同步失败"
+            if self.state == state and self.issue == str(error):
+                return False
+            self.state = state
             self.duration = "—"
             self.issue = str(error)
-            self.position = None
+            if not isinstance(error, FileNotFoundError):
+                self.position = None
             return True
         self.saved, self.script, self.stamps = version, script, stamps
         self.files, self.changed = files, updates
@@ -131,10 +225,16 @@ class LiveSession:
                         and int(folder.name) != self.active
                     ):
                         shutil.rmtree(folder, ignore_errors=True)
-        if version != self.saved or self.state == "同步失败":
+        if version != self.saved or self.state in ("同步失败", "需要重启"):
             return state == "applied"
-        if state in ("received", "waiting"):
-            self.state = "等待动作结束" if state == "waiting" else "宿主已接收"
+        progress = {
+            "received": "宿主已接收",
+            "waiting": "等待动作结束",
+            "dialog": "等待确认结束",
+            "composing": "等待输入完成",
+        }
+        if state in progress:
+            self.state = progress[state]
             return True
         if state not in ("applied", "rejected"):
             return False
@@ -147,7 +247,11 @@ class LiveSession:
         name = source.get("file", "").replace("\\", "/")
         name = name.removeprefix("application:").lstrip("/")
         target = max(
-            (f for f in self.sources if name == f or name.endswith("/" + f)),
+            (
+                f
+                for f in self.sources
+                if name == f or name.endswith("/" + f) or f.endswith("/" + name)
+            ),
             key=len,
             default=self.entry,
         )

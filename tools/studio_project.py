@@ -148,7 +148,11 @@ def ledger(plan, kind):
                 'return await self.call_service("counter.math", "balance", amounts)',
             )
         plan.put("books.py", model)
-    files = ["app.json", app["script"]["entry"], *pages]
+    plan.put("Notice.gui", (source / "Notice.gui").read_text())
+    rules = "rules.lua" if kind == "lua" else "rules.py"
+    app["script"]["live"]["rules"] = rules
+    plan.put(rules, ((TEMPLATES if kind == "lua" else source) / rules).read_text())
+    files = ["app.json", app["script"]["entry"], rules, "Notice.gui", *pages]
     if kind == "mixed":
         native(plan, app, files)
     plan.put("app.json", dump(app))
@@ -366,6 +370,40 @@ def change(plan, op, args, page=None):
             raise ValueError("样本 key 重复")
         cfg.setdefault("sample", {})["items"] = items
         plan.put(profile, dump(cfg))
+    elif op == "split-rules":
+        app = json.loads(plan.read("app.json"))
+        entry = app["script"]["entry"]
+        source = plan.read(entry)
+        lang = Path(entry).suffix
+        if lang == ".py":
+            old, replacement = "self.count += 1", "self.count = increment(self.count)"
+            header = "from .rules import increment"
+            rules = "from .step import STEP\n\ndef increment(value):\n    return value + STEP\n"
+            step = "STEP = 1\n"
+        elif lang == ".lua":
+            old, replacement = (
+                "self.count = self.count + 1",
+                "self.count = increment(self.count)",
+            )
+            header = 'local increment = require("rules")'
+            rules = 'local step = require("step")\nreturn function(value) return value + step end\n'
+            step = "return 1\n"
+        else:
+            raise ValueError("只支持 Python 和 Lua 计数器")
+        if source != (COUNTER / ("counter" + lang)).read_text():
+            raise ValueError("请使用未修改的空白模板计数器，避免覆盖现有业务代码")
+        manifest = assets(plan)
+        plan.put(entry, header + "\n" + source.replace(old, replacement))
+        for name, body in (("rules", rules), ("step", step)):
+            path = name + lang
+            plan.put(path, body, create=True)
+            manifest["files"].append(dict(path=path, source=path))
+        plan.put("assets.json", dump(manifest))
+        if not plan.read(CONFIG):
+            plan.put(
+                CONFIG,
+                dump(settings("python" if lang == ".py" else "lua", ["Main.gui"])),
+            )
     elif op == "add-native":
         app = json.loads(plan.read("app.json"))
         data = assets(plan)
@@ -620,6 +658,7 @@ def main():
             "design",
             "preview",
             "add-native",
+            "split-rules",
             "migrate",
             "event",
             "rename",

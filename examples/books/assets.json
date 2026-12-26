@@ -19,6 +19,14 @@
     {
       "path": "Confirm.gui",
       "source": "Confirm.gui"
+    },
+    {
+      "path": "rules.py",
+      "source": "rules.py"
+    },
+    {
+      "path": "Notice.gui",
+      "source": "Notice.gui"
     }
   ]
 }

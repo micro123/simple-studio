@@ -30,8 +30,8 @@ def counter(root, lang):
 
 
 @contextmanager
-def launch_center(root, lang, build, base_env):
-    project = counter(root, lang)
+def launch_center(root, lang, build, base_env, project=None):
+    project = project or counter(root, lang)
     log = root / "center.log"
     env = dict(
         base_env,
@@ -39,11 +39,11 @@ def launch_center(root, lang, build, base_env):
         STUDIO_TOOLS=str(ROOT / "tools"),
         STUDIO_BUILD=str(build),
         STUDIO_PYTHON=sys.executable,
-        STUDIO_OBSERVE="count",
+        STUDIO_OBSERVE="count,summary,window,draft,message,revision,editKey",
         STUDIO_LIGHT="1" if lang == "lua" else "0",
     )
     env.pop("STUDIO_ARTIFACTS", None)
-    observed = "liveState,liveSaved,liveActive,liveIssue,liveFiles,liveIdentity,liveDuration,liveJump,liveRunning,report,status"
+    observed = "liveState,liveSaved,liveActive,liveIssue,liveFiles,liveIdentity,liveDuration,liveJump,liveRunning,liveConfirm,report,status"
     with launch(
         [
             build / "_deps/libsimple/tools/simple-app-host/simple-app-host",
@@ -57,6 +57,7 @@ def launch_center(root, lang, build, base_env):
         log,
         env,
     ) as p:
+        wait_for(p, lambda: '"kind":"frame"' in log.read_text(), log)
         trace = Diagnostics(project)
         offset = 0
 

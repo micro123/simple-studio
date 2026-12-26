@@ -1,3 +1,5 @@
+import "Notice.gui";
+
 component Main {
     Grid Root {
         ColumnSpec: "*"; RowSpec: "40,auto,auto,*,auto,38";
@@ -24,7 +26,7 @@ component Main {
                 }
             }
         }
-        TextBlock { Grid.Row: 4; Grid.Column: 0; Text: script.message; Wrap: false; ScrollOnOverflow: true; }
+        Panel { Grid.Row: 4; Grid.Column: 0; Notice { } }
         Row { Grid.Row: 5; Grid.Column: 0; Height: 38; Gap: 10;
             Button Import { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.load_csv() } TextBlock { Text: "导入 CSV"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
             Button Export { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Flex: 1; on Click { script.export_csv() } TextBlock { Text: "导出 CSV"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }

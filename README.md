@@ -10,6 +10,7 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 | 在 Linux 新建账本、编辑页面、把 Python 计算接入 C++ 服务 | [M32 工作台回归与 M33 账本](docs/m32-m33-linux.md) |
 | 在 Wayland 下验证中文输入、剪贴板、弹窗、拖放、文件选择与跨屏缩放 | [M34 原生 Wayland 验收](docs/m34-wayland.md) |
 | 查看 Python、Lua 保存和生效版本，定位失败行并继续联调 | [M35 单窗口脚本联调](docs/m35-live.md) |
+| 更新 Python、Lua 项目模块，同步账本窗口并保留编辑草稿 | [M36–M38 项目联调](docs/m36-m38-live.md) |
 | 复跑当前 Linux 源码联编、脚本模型、设计器和诊断测试 | [Linux 源码联编验收](docs/linux-source-validation.md) |
 | 在 Linux 上验证独立 SDK、安装目录、工作区恢复与中文输入 | [S13 Linux 验收](docs/s13-linux.md) |
 | 从 Windows ZIP 启动、用安装 SDK 构建或检查 DLL | [安装与发布](docs/s12-install.md) |

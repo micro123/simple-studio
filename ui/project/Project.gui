@@ -83,7 +83,7 @@ component Main {
                 Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 99; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; on Click { script.dispatch_live() }
                     Caption { label: script.livePanel ? "重启联调" : "脚本联调"; }
                 }
-                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 120; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; on Click { script.dispatch_run() }
+                Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 120; IsEnabled: !script.liveRunning; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; on Click { script.dispatch_run() }
                     Caption { label: "运行 / 重启"; }
                 }
             }
@@ -175,6 +175,18 @@ component Main {
                         TextBlock { Text: script.liveFailed ? "更新诊断" : "运行输出"; FontWeight: 600; FontSize: 16; VerticalAlignment: "Center"; Flex: 1; }
                         Button { Width: 112; Visibility: script.liveJump ? "Visible" : "Collapsed"; MinWidth: 0; CornerRadius: 5; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus"; on Click { script.dispatch_live_source() }
                             Caption { label: "定位源码"; }
+                        }
+                    }
+                    Row { Height: 38; Gap: 8; Visibility: script.liveConfirm ? "Visible" : "Collapsed";
+                        TextBlock { Text: "重启将关闭当前窗口"; Flex: 1; VerticalAlignment: "Center"; FontWeight: 600; }
+                        Button { Width: 166; CornerRadius: 5; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus"; on Click { script.dispatch_restart("save") }
+                            Caption { label: "另存草稿并重启"; }
+                        }
+                        Button { Width: 144; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_restart("discard") }
+                            Caption { label: "放弃并重启"; }
+                        }
+                        Button { Width: 108; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_restart("cancel") }
+                            Caption { label: "取消"; }
                         }
                     }
                     TextArea LiveLog { Flex: 1; MinHeight: 0; MinWidth: 0; Wrap: true; Text: script.liveFailed ? script.liveIssue : script.report; IsReadOnly: true; Style: "Input"; Focused: "InputFocus"; Padding: 12; CornerRadius: 5; FontSize: 14; }

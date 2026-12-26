@@ -16,7 +16,7 @@ import time
 
 from PIL import Image
 from layout_baseline import launch, wait_for
-from live_center import exercise_wayland
+from live_center import exercise_wayland, launch_center, atomic
 
 # Linux evdev codes for libsimple_native_input_driver.
 KEYS = dict(
@@ -332,7 +332,7 @@ def popup(d, p, log, scale, target):
     print(f"PASS {scale:g}x popup bounds and click -> {target}.gui")
 
 
-def workbench(d, build):
+def workbench(d, build, im):
     project = shutil.copytree(ROOT / "examples/editing", d.root / "编辑")
     page = project / "Main.gui"
     page.write_bytes(b'// \nimport "Parts.gui";\n' + page.read_bytes())
@@ -340,7 +340,7 @@ def workbench(d, build):
         'component Parts { TextBlock { Text: "Parts"; } }\n'
     )
     log = d.root / "app.log"
-    with input_method(d) as im, launch(
+    with launch(
         [
             build / "simple-studio",
             "--verbose",
@@ -384,9 +384,9 @@ def workbench(d, build):
         assert p.wait(timeout=8) == 0
 
 
-def picker(d):
+def picker(d, build, im):
     app = shutil.copytree(ROOT / "examples/books", d.root / "账本")
-    log = d.root / "books.log"
+    log = d.root / "center.log"
     # Start the installed Portal on the private bus before the host probes it.
     d.run(
         "gdbus",
@@ -401,20 +401,10 @@ def picker(d):
         "org.freedesktop.portal.FileChooser",
         "version",
     )
-    with launch(
-        [
-            sys.executable,
-            "-B",
-            ROOT / "tools/studio_project.py",
-            "run",
-            app,
-            "--diagnostics",
-            "--observe",
-            "message",
-        ],
-        log,
-        d.env,
-    ) as p:
+    with launch_center(d.root, "python", build, d.env, app) as (p, _, trace, check):
+        d.focus(p)
+        d.click(760, 41)
+        check(liveActive="v1")
 
         def focused(app_id):
             return next(
@@ -434,33 +424,93 @@ def picker(d):
             d.rect = wait_for(p, lambda: focused("xdg-desktop-portal-gtk"), log)["rect"]
             time.sleep(0.25)
 
+        # Keep the main window on output 1 and compose Chinese on the 150% output.
+        main = wait_for(p, lambda: focused("studio.books"), log)
+        d.rect = main["rect"]
+        d.click(485, 43)
+        edit = wait_for(
+            p,
+            lambda: next(
+                (w for w in d.windows() if w["focused"] and w["name"] == "Books Edit"),
+                None,
+            ),
+            log,
+        )
+        d.msg("move container to output HEADLESS-2")
+        d.msg("focus output HEADLESS-2")
+        d.on(2)
+        d.rect = wait_for(p, lambda: focused("studio.books"), log)["rect"]
+        assert d.rect["x"] >= 1440
+        wait_for(
+            p,
+            lambda: focused("studio.books")
+            and focused("studio.books")["rect"] == d.rect,
+            log,
+        )
+        d.click(84, 118)
+        d.key("ctrl+a")
+        d.run("fcitx5-remote", "-o")
+        wait_for(
+            im,
+            lambda: d.run("fcitx5-remote", "-n").strip() == b"pinyin",
+            d.root / "im.log",
+        )
+        for key in "nihao":
+            d.key(key)
+        shared = app / "Notice.gui"
+        atomic(shared, shared.read_text().replace("Height: 24", "Height: 25"))
+        check(liveState="等待输入完成", liveActive="v1")
+        d.key("space")
+        check(liveActive="v2", report="draft = 你好")
+        d.run("fcitx5-remote", "-c")
+        assert focused("studio.books")["id"] == edit["id"]
+        d.key("ctrl+a")
+        d.key("ctrl+c")
+        assert d.run("wl-paste", "-n").decode() == "你好"
+        d.click(95, 210)
+        wait_for(p, lambda: not any(w["id"] == edit["id"] for w in d.windows()), log)
+        d.msg("focus output HEADLESS-1")
+        d.msg('[title="Books Main"] focus')
+        d.on(1)
+        assert focused("studio.books")["id"] == main["id"]
+        print("PASS Wayland 150% live page, preedit, commit and retained focus")
+
         path = d.root / "账本 导出.csv"
         dialog(120)
+        rules = app / "rules.py"
+        atomic(rules, rules.read_text() + "\n")
+        check(liveState="等待动作结束", liveActive="v2")
         d.click(55, 22)
         wait_for(p, lambda: focused("studio.books"), log)
-        wait_for(p, lambda: "选取已取消" in log.read_text(), log)
+        check(liveActive="v3", report="选取已取消")
         assert not path.exists()
         dialog(280)
+        atomic(rules, rules.read_text() + "\n")
+        check(liveState="等待动作结束", liveActive="v3")
         d.key("ctrl+a")
         d.paste(str(path))
         time.sleep(0.5)
         d.key("enter")
-        wait_for(p, lambda: "已导出 CSV" in log.read_text(), log)
+        check(liveActive="v4", report="已导出 CSV")
         assert path.read_text(encoding="utf-8-sig").splitlines() == [
             "category,amount",
             "工资,3200",
             "日用品,-78",
         ]
         dialog(120)
+        atomic(rules, rules.read_text() + "\n")
+        check(liveState="等待动作结束", liveActive="v4")
         d.key("ctrl+l")
         d.paste(str(path))
         time.sleep(0.5)
         d.key("enter")
-        wait_for(p, lambda: "已导入 2 条" in log.read_text(), log)
+        check(liveActive="v5", report="已导入 2 条")
         with sqlite3.connect(d.root / "DATA_HOME/studio.books/books.sqlite") as db:
             assert db.execute("select count(*) from records").fetchone() == (4,)
         db.close()
         d.msg('[app_id="studio.books"] kill')
+        check(liveState="已退出")
+        d.msg('[app_id="studio.project.center"] kill')
         assert p.wait(timeout=10) == 0
         print("PASS GTK Portal cancel, save, open and SQLite import")
 
@@ -481,8 +531,9 @@ def main():
             "HEADLESS-1": 1,
             "HEADLESS-2": 2,
         }
-        workbench(d, build)
-        picker(d)
+        with input_method(d) as im:
+            workbench(d, build, im)
+            picker(d, build, im)
         exercise_wayland(d, build)
         host = build / "_deps/libsimple/tools/simple-app-host/simple-app-host"
         for example in ("lua", "python"):

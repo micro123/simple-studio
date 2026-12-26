@@ -19,6 +19,7 @@ from live_session import LiveSession
 from authoring import (
     BUILD,
     Plan,
+    atomic,
     STATE,
     dump,
     local,
@@ -78,6 +79,7 @@ class Center(Model):
     idle = True
     livePanel = False
     liveRunning = False
+    liveConfirm = False
     liveFailed = False
     liveJump = False
     liveFiles = ""
@@ -372,19 +374,48 @@ class Center(Model):
 
     @guarded
     def dispatch_live(self):
+        if self.live and self.live.desktop:
+            self.liveConfirm = True
+            self.status = "重新启动会结束当前会话，Lua 记录仅在本次会话内有效"
+            return
+        self.start_live()
+
+    @guarded
+    def dispatch_restart(self, choice):
+        if not self.liveConfirm or not self.live:
+            return
+        if choice == "cancel":
+            self.live.restart = ""
+            self.liveConfirm = False
+            self.status = "已取消重启，当前窗口继续运行"
+            return
+        if self.live.revoked:
+            if choice == "save":
+                raise ValueError("联调已撤销，请在原窗口保存，或选择放弃后重启")
+            self.start_live()
+            return
+        self.live.draft = None
+        self.live.restart = choice
+        (self.live.root / ".studio-draft").touch()
+        self.status = "正在等待当前操作和输入完成"
+
+    def start_live(self):
         plan = Plan(self.project)
         cfg = projects.load(plan)
         app = json.loads(plan.read("app.json"))
         if (
             cfg["kind"] not in ("python", "lua")
-            or len(app["windows"]) != 1
-            or app["script"].get("desktop")
+            or (
+                (len(app["windows"]) != 1 or app["script"].get("desktop"))
+                and not app["script"].get("live")
+            )
             or app["script"].get("services")
         ):
-            raise ValueError("脚本联调仅支持单窗口、无原生服务的 Python 或 Lua 项目")
+            raise ValueError("需使用纯脚本项目，多窗口项目需声明 script.live")
         host = projects.check(plan, cfg)
         manifest = projects.assets(plan)
-        app["windows"][0]["page"] = cfg["page"]
+        if not app["script"].get("desktop"):
+            app["windows"][0]["page"] = cfg["page"]
         live = LiveSession(self.project, app, manifest)
         try:
             self.start_process(
@@ -415,7 +446,13 @@ class Center(Model):
         self.status = "联调仅同步已保存的文件    停止后清理临时副本"
 
     def live_event(self, row):
-        if self.live and self.live.receive(row):
+        if (
+            self.live
+            and row.get("session") == self.live.session
+            and row.get("state") == "draft"
+        ):
+            self.live.draft = row
+        elif self.live and self.live.receive(row):
             self.refresh_live()
 
     def refresh_live(self):
@@ -429,7 +466,9 @@ class Center(Model):
             self.liveFailed = bool(live.issue)
             self.live_position = live.position
             self.liveJump = live.position is not None
-            self.liveFiles = "、".join(live.sources[name] for name in live.files)
+            self.liveFiles = "、".join(
+                live.sources.get(name, name) for name in live.files
+            )
 
     @guarded
     def dispatch_live_source(self):
@@ -452,6 +491,7 @@ class Center(Model):
     def dispatch_stop_live(self):
         if self.live:
             self.stop_process()
+            self.liveConfirm = False
             self.liveState = "已停止"
             self.liveRunning = False
             self.status = "联调已停止    临时副本已清理"
@@ -461,7 +501,7 @@ class Center(Model):
     def leave_live(self):
         if self.live:
             self.stop_process()
-        self.liveRunning = self.livePanel = False
+        self.liveConfirm = self.liveRunning = self.livePanel = False
 
     @guarded
     def dispatch_run(self):
@@ -533,7 +573,7 @@ class Center(Model):
 
     def start_process(self, cmd, entry=""):
         self.stop_process()
-        self.liveRunning = self.livePanel = False
+        self.liveConfirm = self.liveRunning = self.livePanel = False
         self.trace = Diagnostics(self.project)
         self.offset = 0
         self.binding = False
@@ -589,10 +629,32 @@ class Center(Model):
                 for key in ("binding", "exception"):
                     setattr(self, key, key in self.trace.positions)
         if code is None:
+            if self.live and self.live.restart and self.live.draft:
+                path = None
+                try:
+                    if self.live.restart == "save":
+                        path = STATE / "drafts" / (self.live.session + ".json")
+                        atomic(
+                            path,
+                            dump(
+                                dict(
+                                    project=str(self.project), **self.live.draft["data"]
+                                )
+                            ),
+                        )
+                    self.live.restart = ""
+                    self.start_live()
+                    if path:
+                        self.status = "草稿已另存    " + str(path)
+                    return
+                except (OSError, ValueError, KeyError) as exc:
+                    if self.live:
+                        self.live.restart = ""
+                    self.status = "无法重启    " + str(exc)
             self.schedule_poll()
             return
         if self.live:
-            self.liveRunning = False
+            self.liveRunning = self.liveConfirm = False
             self.liveState = "启动失败" if code and not self.live.active else "已退出"
             if code and not self.liveFailed:
                 self.liveFailed = True

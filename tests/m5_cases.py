@@ -42,11 +42,11 @@ def save_error(center):
     ui.change(ui.Plan(project), "new", ["python", "ledger"]).apply()
     source = project / "books.py"
     text = source.read_text().replace(
-        "            values = validated",
+        "            values = self.validate",
         """            if category == "Crash":
                 self._host.log.info("checking save")
                 raise RuntimeError("Save test failure")
-            values = validated""",
+            values = self.validate""",
     )
     source.write_text(text)
     lineno = text[: text.index('raise RuntimeError("Save test')].count("\n") + 1

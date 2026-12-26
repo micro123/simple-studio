@@ -2,7 +2,7 @@
 
 2026-12-26，Arch Linux x86_64，GCC 16.2.1，Ninja，Release。基于 Studio `803d608` 和 libsimple `cf698a66`，包含本轮两个仓库的修复。使用相邻的 libsimple 源码，启用 Lua、Python 及测试目标。
 
-> 后续的 [M32 与 M33](m32-m33-linux.md) 将工作台主题、DPI、语言服务和账本纳入 CTest。[M34](m34-wayland.md) 在独立 Sway 会话中补齐原生 Wayland 桌面交互。下文记录新增这些用例之前的 27 项基线。
+> 后续的 [M32 与 M33](m32-m33-linux.md) 将工作台主题、DPI、语言服务和账本纳入 CTest。[M34](m34-wayland.md) 在独立 Sway 会话中补齐原生 Wayland 桌面交互。[M35](m35-live.md) 和 [M36–M38](m36-m38-live.md) 继续覆盖项目中心、模块更新、多窗口与账本草稿。下文记录新增这些用例之前的 27 项基线。
 
 ## 结论与范围
 

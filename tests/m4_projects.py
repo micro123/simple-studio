@@ -152,9 +152,12 @@ def templates(root):
 def books(root):
     os.environ["XDG_DATA_HOME"] = str(root)
     spec = importlib.util.spec_from_file_location(
-        "books", ROOT / "examples/books/books.py"
+        "books",
+        ROOT / "examples/books/books.py",
+        submodule_search_locations=[str(ROOT / "examples/books")],
     )
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     changes = []
     values = {}
@@ -220,6 +223,29 @@ def books(root):
         and len(values["rows"]) == 5
         and any("Food" in r["title"] for r in values["rows"])
     )
+    rules = (ROOT / "examples/books/rules.py").read_text()
+    connection = model.db
+    model.edit("2")
+    model.draft = "Unsaved, -1"
+    income = model.income
+    model.reload_rules(
+        rules.replace("return income, expense", "return income + 1, expense")
+    )
+    assert model.db is connection and model.income == income + 1
+    assert model.editKey == "2" and model.draft == "Unsaved, -1"
+    previous = model.validate, model.totals, model.version
+    connection.execute("delete from records where id=2")
+    rejected(lambda: model.reload_rules(rules))
+    connection.rollback()
+    rejected(
+        lambda: model.reload_rules(
+            rules.replace("return totals(records)", "return True, 0")
+        )
+    )
+    assert (model.validate, model.totals, model.version) == previous
+    assert model.draft == "Unsaved, -1"
+    model.reload_rules(rules)
+    assert model.income == income
     model.on_stop()
 
 

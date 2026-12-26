@@ -1,0 +1,3 @@
+component Notice {
+    TextBlock { Text: script.message; Height: 24; Wrap: false; ScrollOnOverflow: true; }
+}
