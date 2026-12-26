@@ -463,6 +463,10 @@ namespace StudioProject
             auto  src  = file.session.document()->snapshot();
             for (size_t id = 0; id < index.files.size(); ++id)
             {
+                if (!index.files[id].page())
+                {
+                    continue;
+                }
                 const auto parsed = index.files[id].session.document()->snapshot();
                 if (!parsed)
                 {
@@ -858,22 +862,7 @@ namespace StudioProject
                                         note(path.error().message);
                                         return;
                                     }
-                                    SubProcessOptions options;
-#ifdef _WIN32
-                                    options.executable =
-                                        take(current_module_path()).parent() / "studio-script-editor.exe";
-#else
-                        options.executable=take(current_module_path()).parent()/"studio-script-editor";
-#endif
-                                    options.arguments = {path->path(), "--member", name};
-                                    SubProcess child;
-                                    if (auto status = child.start(std::move(options)); !status)
-                                    {
-                                        note(status.error().message);
-                                        return;
-                                    }
-                                    take(child.detach_checked());
-                                    note("已打开脚本方法    " + name);
+                                    open_local(path->get_relative_path(Path {root.native()}), name);
                                 });
                             continue;
                         }

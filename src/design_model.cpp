@@ -31,6 +31,10 @@ namespace StudioProject
         }
         for (const auto &file : index.files)
         {
+            if (!file.page())
+            {
+                continue;
+            }
             if (auto error = file.session.document()->error())
             {
                 return refused(file.name + "  " + error->message);
@@ -65,6 +69,10 @@ namespace StudioProject
         }
         for (const auto &file : index.files)
         {
+            if (!file.page())
+            {
+                continue;
+            }
             const auto out = directory / fs::path(std::u8string(file.name.begin(), file.name.end()));
             fs::create_directories(out.parent_path(), ec);
             if (ec)
@@ -258,6 +266,10 @@ namespace StudioProject
         }
         for (auto &part : index.files)
         {
+            if (!part.page())
+            {
+                continue;
+            }
             auto snapshot = part.session.document()->snapshot();
             if (!snapshot ||
                 std::ranges::find(snapshot->components, name, &UiSourceComponent::name) != snapshot->components.end())

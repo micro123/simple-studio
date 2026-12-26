@@ -9,6 +9,8 @@ cmake --build build --target simple-studio
 
 [Workbench.gui](../ui/Workbench.gui) 声明标题栏、命令区、活动栏、停靠区、工具面板和状态栏。F7 和 F10 分别预览 1080 × 740 和 920 × 560 dp 的外壳。预览没有项目控制器，中央停靠区为空。修改界面文件后重新构建并重启工作台，可检查带文档和面板的实际交互。构建与安装都会在可执行文件旁部署 `ui/Workbench.gui`、`ui/Studio.png` 和 `ui/StudioIcons.ttf`。
 
+用 Ctrl+P 打开脚本、原生代码、配置和图片标签，Ctrl+Alt+O 打开构建与动作调试面板。文档操作、冲突处理和调试输入见 [混合文档与调试](m42-windows.md)。
+
 ## 图标
 
 - 标题栏的应用标志用 `ImageView` 加载 `@bin:/ui/Studio.png`，保留原图颜色和透明度。需要给 `Icon` 提供位图时，可以用 `Bitmap: model.icon_frame` 绑定已经解码的 RGBA8 帧。

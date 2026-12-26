@@ -61,15 +61,10 @@ class NativeBuild:
             return ""
         text = self.log.read_bytes().decode(errors="replace").replace("\\", "/")
         text = text.replace(self.root.as_posix() + "/", "")
-        for line in text.splitlines():
-            match = re.search(
-                r"(native/.+?)(?:\((\d+)(?:,\d+)?\)|:(\d+)(?::\d+)?):?\s*(?:fatal )?error",
-                line,
-                re.I,
-            )
-            if match and match[1] in self.inputs[0]:
-                self.position = match[1], int(match[2] or match[3]), 1
-                return line + "\n\n" + text[-3500:]
+        result = projects.build_location(text, self.inputs[0])
+        if result:
+            line, self.position = result
+            return line + "\n\n" + text[-3500:]
         return text[-3500:] or "未生成服务模块"
 
     def cleanup(self):

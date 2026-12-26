@@ -188,12 +188,12 @@ namespace StudioProject
         auto &file = index.files[*active];
         if (!proposed)
         {
-            if (extraction && !index.files.back().session.path())
+            if (extraction && index.files.back().page() && !index.files.back().session.path())
             {
                 note("请先保存上一笔提取");
                 return;
             }
-            if (index.files.size() >= 65)
+            if (std::ranges::count_if(index.files, &File::page) >= 65)
             {
                 note("已达到项目文件上限");
                 return;
@@ -281,7 +281,7 @@ namespace StudioProject
 
     bool Workbench::save_extraction()
     {
-        if (!extraction || index.files.back().session.path())
+        if (!extraction || !index.files.back().page() || index.files.back().session.path())
         {
             return false;
         }

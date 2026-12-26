@@ -1,0 +1,663 @@
+#include "workbench.hpp"
+#include "profile.hpp"
+#include <libsimple/core/encoding/utf8.hpp>
+#include <fstream>
+#include <algorithm>
+#include <sstream>
+
+namespace StudioProject
+{
+    using namespace StudioUi;
+    namespace fs = std::filesystem;
+
+    static bool picture(const str &name)
+    {
+        return name.ends_with(".png") || name.ends_with(".jpg") || name.ends_with(".jpeg") || name.ends_with(".gif") ||
+               name.ends_with(".bmp") || name.ends_with(".ico") || name.ends_with(".webp");
+    }
+
+    static bool document_name(const str &name)
+    {
+        static constexpr std::string_view extensions[] = {".py",   ".lua", ".cpp", ".cc",  ".c",   ".h",  ".hpp",
+                                                          ".json", ".xml", ".po",  ".pot", ".txt", ".md", ".svg"};
+        return picture(name) || std::ranges::any_of(extensions,
+                                                    [&](auto suffix)
+                                                    {
+                                                        return name.ends_with(suffix);
+                                                    });
+    }
+
+    std::vector<str> Workbench::project_documents() const
+    {
+        std::vector<str> names;
+        for (auto &file : index.files)
+        {
+            names.push_back(file.name);
+        }
+        std::error_code ec;
+        std::set<str>   extra;
+        for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
+             it != end && !ec; it.increment(ec))
+        {
+            auto filename = it->path().filename();
+            if (it->is_directory(ec))
+            {
+                if (it.depth() >= 12 || filename.native().starts_with(fs::path(".").native()) ||
+                    filename.native().starts_with(fs::path("build-").native()) || filename == "__pycache__" ||
+                    filename == "node_modules" || filename == "build" || it->is_symlink(ec))
+                {
+                    it.disable_recursion_pending();
+                }
+                continue;
+            }
+            auto name = Path {it->path().native()}.get_relative_path(Path {root.native()});
+            if (document_name(name) && it->is_regular_file(ec) && !it->is_symlink(ec) &&
+                !std::ranges::contains(names, name))
+            {
+                extra.insert(name);
+            }
+            if (extra.size() + names.size() >= 4096)
+            {
+                break;
+            }
+        }
+        names.insert(names.end(), extra.begin(), extra.end());
+        std::ranges::stable_sort(names, {},
+                                 [&](auto &name)
+                                 {
+                                     return std::ranges::find(recent_files, name) - recent_files.begin();
+                                 });
+        return names;
+    }
+
+    void Workbench::open_local(str name, str member)
+    {
+        auto found = std::ranges::find(index.files, name, &File::name);
+        if (found == index.files.end())
+        {
+            if (!document_name(name))
+            {
+                return;
+            }
+            if (extraction && index.files.back().page() && !index.files.back().session.path())
+            {
+                note("请先保存或撤销组件提取");
+                return;
+            }
+            auto path = StudioProfile::local(root, fs::u8path(name));
+            if (!path)
+            {
+                note(path.error().message);
+                return;
+            }
+            if (picture(name))
+            {
+                auto empty = take(UiSourceBuffer::create("", name));
+                index.files.push_back({name, NativeDesigner::SourceFile(std::move(empty)), {}, {}, true});
+            }
+            else
+            {
+                auto session = NativeDesigner::SourceFile::open(*path);
+                if (!session)
+                {
+                    note(session.error().message);
+                    return;
+                }
+                index.files.push_back({name, std::move(*session)});
+            }
+            refresh_files();
+            found = index.files.end() - 1;
+        }
+        size_t id = found - index.files.begin();
+        if (!member.empty() && active)
+        {
+            auto &editor = *tabs.at(*active).editor;
+            history.push_back({
+                {*active, {}},
+                index.files[*active].session.document()->revision(),
+                editor.buffer().selection(),
+                editor.text_scroll()
+            });
+        }
+        open(id, {}, true);
+        if (active != id)
+        {
+            return;
+        }
+        if (!member.empty())
+        {
+            auto symbol = std::ranges::find(found->symbols, member, &Symbol::title);
+            if (symbol == found->symbols.end())
+            {
+                note("未找到脚本方法    " + member);
+            }
+            else
+            {
+                open(id, symbol->range, true);
+            }
+        }
+    }
+
+    void Workbench::close_group(bool right)
+    {
+        if (!active)
+        {
+            return;
+        }
+        using namespace Docking;
+        std::vector<size_t> ids;
+        if (right)
+        {
+            auto collect = [&](auto &&self, const LayoutNode &node) -> void
+            {
+                if (auto *group = std::get_if<TabGroup>(&node.value))
+                {
+                    bool after = false;
+                    for (auto &key : group->panes)
+                    {
+                        if (key == tabs.at(*active).item->key())
+                        {
+                            after = true;
+                        }
+                        else if (after)
+                        {
+                            for (auto &[id, tab] : tabs)
+                            {
+                                if (tab.item->key() == key)
+                                {
+                                    ids.push_back(id);
+                                }
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    for (auto &child : std::get<LayoutSplit>(node.value).children)
+                    {
+                        self(self, child);
+                    }
+                }
+            };
+            collect(collect, *dock->layout_model().root);
+        }
+        else
+        {
+            for (auto &[id, tab] : tabs)
+            {
+                ids.push_back(id);
+            }
+        }
+        size_t kept = 0;
+        for (auto id : ids)
+        {
+            if (tabs.at(id).pinned || index.files[id].session.document()->dirty())
+            {
+                ++kept;
+            }
+            else
+            {
+                remove(id);
+            }
+        }
+        note(std::format("关闭 {} 项，保留固定或未保存文档 {} 项", ids.size() - kept, kept));
+        schedule_checkpoint();
+    }
+
+    void Workbench::disk_changes(bool reload)
+    {
+        if (!active || window.has_text_composition())
+        {
+            return;
+        }
+        auto  id   = *active;
+        auto &file = index.files[id];
+        if (file.image)
+        {
+            take(tabs.at(id).image->reload());
+            return;
+        }
+        if (!file.session.path())
+        {
+            note("当前文档尚未创建");
+            return;
+        }
+        auto path = StudioProfile::local(root, fs::u8path(file.name));
+        if (!path)
+        {
+            note(path.error().message);
+            return;
+        }
+        auto next = NativeDesigner::SourceFile::open(*path);
+        if (!next)
+        {
+            note(next.error().message);
+            return;
+        }
+        auto &tab = tabs.at(id);
+        auto &doc = *file.session.document();
+        if (reload)
+        {
+            if (doc.dirty())
+            {
+                note("保留草稿。请先关闭并确认放弃修改，或查看磁盘差异");
+                return;
+            }
+            if (file.page() && next->document()->error())
+            {
+                note(next->document()->error()->message);
+                return;
+            }
+            auto selected = tab.editor->buffer().selection();
+            auto scroll   = tab.editor->text_scroll();
+            take(tab.editor->set_document_source(next->document()));
+            file.session = std::move(*next);
+            (void)tab.editor->select(selected);
+            tab.editor->set_text_scroll(scroll);
+            mark_baseline(id);
+            design_file.reset();
+            inspected.reset();
+            index.rebuild();
+            outline_for(id);
+            refresh_files();
+            update_buttons();
+            preview_changed();
+            note("已重载    " + file.name);
+            return;
+        }
+        std::istringstream          left(doc.view()), right(next->document()->view());
+        str                         a, b;
+        std::vector<PaletteCommand> rows;
+        for (size_t line = 1; rows.size() < 512; ++line)
+        {
+            bool have_a = bool(std::getline(left, a)), have_b = bool(std::getline(right, b));
+            if (!have_a && !have_b)
+            {
+                break;
+            }
+            if (have_a == have_b && a == b)
+            {
+                continue;
+            }
+            auto clip = [](str s)
+            {
+                std::ranges::replace(s, '\t', ' ');
+                if (s.size() > 1000)
+                {
+                    size_t n = 1000;
+                    while ((s[n] & 0xc0) == 0x80)
+                    {
+                        --n;
+                    }
+                    s.resize(n);
+                    s += "…";
+                }
+                return s;
+            };
+            rows.push_back({std::to_string(line), std::format("{}    编辑器    {}", line, have_a ? clip(a) : "∅"),
+                            "磁盘    " + (have_b ? clip(b) : "∅")});
+        }
+        if (rows.empty())
+        {
+            note(doc.text() == next->document()->text() ? "当前文档与磁盘一致" : "仅换行或文件标记不同");
+            return;
+        }
+        take(palette->set_source(
+            [rows = std::move(rows)]
+            {
+                return rows;
+            },
+            [this, id](const str &key) -> Status
+            {
+                pending.push_back(
+                    [this, id, line = std::stoull(key)]
+                    {
+                        auto  &text  = index.files[id].session.document()->text();
+                        size_t start = 0;
+                        for (size_t n = 1; n < line; ++n)
+                        {
+                            auto end = text.find('\n', start);
+                            if (end == str::npos)
+                            {
+                                start = text.size();
+                                break;
+                            }
+                            start = end + 1;
+                        }
+                        open(id, UiSourceRange {start, std::min(text.find_first_of("\r\n", start), text.size())}, true);
+                    });
+                return {};
+            }));
+        take(palette_title->set_text("磁盘差异    ·    同行对照，前 512 处，Enter 定位"));
+        take(palette->set_query(""));
+        take(suggestions->open_from(*popup_anchor));
+        window.focus(palette->query_box().id());
+        note("磁盘差异    保留编辑器内容");
+    }
+
+    using namespace std::chrono_literals;
+
+    void Workbench::show_console()
+    {
+        if (entry.empty())
+        {
+            note("请先打开项目");
+            return;
+        }
+        if (designing)
+        {
+            select_view(false, false);
+        }
+        if (!console.output)
+        {
+            auto pane = std::make_unique<DockItem>();
+            take(pane->set_key("console"));
+            take(pane->set_header("构建、输出与动作调试"));
+            auto *panel = add<Container>(*pane, {.padding = 8, .gap = 6}, Flow::Column);
+            auto *tools = add<Container>(*panel, {.height = 32, .gap = 5}, Flow::Row);
+            for (str action : {"检查", "构建", "调试", "单步", "继续", "停止", "问题"})
+            {
+                auto *b       = add<Button>(*tools, {.min_width = 0, .padding = 2, .flex = 1}, action);
+                auto  caption = std::make_unique<TextBlock>(action);
+                caption->set_center_ink(true);
+                take(caption->set_layout(
+                    {.horizontal_alignment = Alignment::Center, .vertical_alignment = Alignment::Center}));
+                take(caption->set_hit_test_visible(false));
+                take(b->set_content(std::move(caption)));
+                take(apply_fluent_button(*b, colors, action == "调试"));
+                take(links.add(b->clicked.connect(
+                    [this, action]
+                    {
+                        pending.push_back(
+                            [this, action]
+                            {
+                                console_action(action);
+                            });
+                    })));
+            }
+            auto *row = add<Container>(*panel, {.height = 30, .gap = 6}, Flow::Row);
+            label(*row, "动作  断点行  JSON 参数", colors.secondary_text, 13, 400,
+                  {.vertical_alignment = Alignment::Center});
+            console.command = add<TextBox>(*row, {.padding = 4, .flex = 1});
+            take(console.command->set_style({.background = colors.canvas, .border = colors.border, .border_width = 1}));
+            console.command->set_semantics("动作、断点行与参数", Role::TextBox);
+            console.output = add<TextArea>(*panel, {.padding = 6, .flex = 1});
+            take(console.output->set_read_only(true));
+            take(console.output->set_style({.background = colors.canvas, .font_size = 14}));
+            take(console.output->set_text(
+                "检查或构建已保存的工程。输入 Python 同步动作名，可附断点行与参数数组，例如 add 36。"));
+            take(workspace->register_item(std::move(pane)));
+            auto moved = workspace->move("main", {"console"}, "main",
+                                         {.group = "editors", .side = Docking::Side::Bottom}, workspace->revision());
+            if (!moved)
+            {
+                note(moved.error().message);
+            }
+        }
+        if (workspace->snapshot()->hidden.contains("console"))
+        {
+            take(workspace->show("console"));
+        }
+        take(dock->select("console"));
+        window.focus(console.command->id());
+        note("构建、输出与动作调试");
+    }
+
+    void Workbench::console_action(str action)
+    {
+        auto &c = console;
+        if (action == "问题")
+        {
+            next_problem();
+            return;
+        }
+        if (action == "停止")
+        {
+            if (!c.process)
+            {
+                note("没有运行中的调试动作");
+                return;
+            }
+            c.timer.cancel();
+            c.process.reset();
+            c.paused = false;
+            note("动作调试已停止");
+            return;
+        }
+        if (action == "单步" || action == "继续")
+        {
+            if (!c.paused)
+            {
+                note("当前没有暂停的动作");
+                return;
+            }
+            str  command = action == "单步" ? "step\n" : "continue\n";
+            auto sent    = c.process->write_stdin({reinterpret_cast<const u8 *>(command.data()), command.size()},
+                                                  SteadyClock::now() + 100ms);
+            if (!sent)
+            {
+                note(sent.error().message);
+                return;
+            }
+            c.paused = false;
+            note("动作执行中");
+            return;
+        }
+        if (c.process || tool_job.task)
+        {
+            note("请先结束当前任务");
+            return;
+        }
+        for (auto &file : index.files)
+        {
+            if (file.session.document()->dirty())
+            {
+                note("请先保存    " + file.name);
+                return;
+            }
+        }
+        if (action == "检查" || action == "构建")
+        {
+            auto cmd =
+                project_command({action == "检查" ? "check" : "build", Path {root.native()}.path(), "--diagnostics"});
+            take(c.output->set_text("正在执行    " + action));
+            start_tool(
+                action,
+                [cmd = std::move(cmd), action](StopToken stop) mutable
+                {
+                    return run_tool(std::move(cmd), action, stop);
+                },
+                [this, action](Result<str> result)
+                {
+                    bool located = false;
+                    auto summary = action + (result ? "完成" : "失败");
+                    str  text    = result ? *result : result.error().message;
+                    if (!is_valid_utf8(text))
+                    {
+                        text = "输出编码无效";
+                    }
+                    if (auto begin = text.find("STUDIO_BUILD "); !result && begin != str::npos)
+                    {
+                        begin += 13;
+                        auto details = nlohmann::json::parse(text.substr(begin, text.find(" END_BUILD", begin) - begin),
+                                                             nullptr, false);
+                        if (details.is_array() && details.size() == 3 && details[0].is_string() &&
+                            details[1].is_number_unsigned() && details[2].is_string())
+                        {
+                            auto name = details[0].get<str>();
+                            auto line = details[1].get<size_t>();
+                            text      = details[2].get<str>();
+                            located   = true;
+                            summary += std::format("    {}:{}", name, line);
+                            pending.push_back(
+                                [this, name, line, summary]
+                                {
+                                    open_line(name, line, summary);
+                                });
+                        }
+                    }
+                    take(console.output->set_text(summary + "\n" + text));
+                    if (!located)
+                    {
+                        note(summary);
+                    }
+                });
+            return;
+        }
+        std::istringstream request(c.command->buffer().text());
+        str                member, line = "0", args;
+        request >> member;
+        if (request >> line)
+        {
+            std::getline(request, args);
+        }
+        auto values = nlohmann::json::parse(args.empty() ? "[]" : args, nullptr, false);
+        if (member.empty() || line.find_first_not_of("0123456789") != str::npos || !values.is_array())
+        {
+            note("请填写动作名、断点行及 JSON 参数数组");
+            return;
+        }
+        auto cfg = StudioProfile::local(root, "app.json");
+        if (!cfg)
+        {
+            note(cfg.error().message);
+            return;
+        }
+        auto app_config = nlohmann::json::parse(std::ifstream(root / "app.json"), nullptr, false);
+        if (!app_config.contains("script") || !app_config["script"].contains("entry") ||
+            !app_config["script"]["entry"].is_string())
+        {
+            note("缺少脚本入口");
+            return;
+        }
+        c.source = app_config["script"]["entry"].get<str>();
+        if (!c.source.ends_with(".py") || !StudioProfile::local(root, fs::u8path(c.source)))
+        {
+            note("动作调试需要项目内 Python 入口");
+            return;
+        }
+        auto options = project_command({});
+        if (options.arguments.empty())
+        {
+            return;
+        }
+        options.arguments.back() = (Path {options.arguments.back()}.parent() / "debug_action.py").path();
+        options.arguments.insert(options.arguments.end(), {Path {root.native()}.path(), member, line, values.dump()});
+        options.stdin_mode = options.stdout_mode = options.stderr_mode = SubProcessStreamMode::Pipe;
+        c.process                                                      = std::make_unique<SubProcess>();
+        if (auto started = c.process->start(std::move(options)); !started)
+        {
+            note(started.error().message);
+            c.process.reset();
+            return;
+        }
+        c.errors.clear();
+        c.buffer.clear();
+        c.paused = false;
+        take(c.output->set_text("正在调试    " + member));
+        c.timer = take(app.runtime().scheduler()->schedule_every(80ms, PeriodicPolicy::FixedRateSkip,
+                                                                 app.runtime().main_executor(),
+                                                                 [this]
+                                                                 {
+                                                                     poll_debug();
+                                                                 }));
+    }
+
+    void Workbench::open_line(const str &source, size_t line, const str &summary)
+    {
+        open_local(source);
+        if (!active || index.files[*active].name != source)
+        {
+            return;
+        }
+        auto &doc = *index.files[*active].session.document();
+        if (doc.dirty())
+        {
+            note("文档已修改，保留选区");
+            return;
+        }
+        auto  &text  = doc.text();
+        size_t start = 0;
+        for (size_t i = 1; i < line; ++i)
+        {
+            auto end = text.find('\n', start);
+            if (end == str::npos)
+            {
+                return;
+            }
+            start = end + 1;
+        }
+        const auto target = *active;
+        const auto end    = std::min(text.find_first_of("\r\n", start), text.size());
+        // Apply the selection after the dock has attached and focused the new editor.
+        pending.push_back(
+            [this, target, start, end, summary, revision = doc.revision()]
+            {
+                if (active == target && index.files[target].session.document()->revision() == revision)
+                {
+                    open(target, UiSourceRange {start, end}, true);
+                    note(summary);
+                }
+            });
+        window.request_redraw();
+    }
+
+    void Workbench::poll_debug()
+    {
+        auto                &c = console;
+        std::array<u8, 8192> data;
+        auto                 exit     = c.process->poll();
+        bool                 received = false;
+        for (bool err : {true, false})
+        {
+            auto count = err ? c.process->read_stderr(data, SteadyClock::now())
+                             : c.process->read_stdout(data, SteadyClock::now());
+            if (count && *count)
+            {
+                received   = true;
+                auto &dest = err ? c.errors : c.buffer;
+                dest.append(reinterpret_cast<const char *>(data.data()), *count);
+                if (dest.size() > 65536)
+                {
+                    dest.erase(0, dest.size() - 65536);
+                }
+            }
+        }
+        for (size_t n; (n = c.buffer.find('\n')) != str::npos;)
+        {
+            auto message = c.buffer.substr(0, n);
+            c.buffer.erase(0, n + 1);
+            if (!message.starts_with("STUDIO_DEBUG "))
+            {
+                continue;
+            }
+            auto event = nlohmann::json::parse(message.substr(13), nullptr, false);
+            if (!event.is_object() || !event.contains("line") || !event["line"].is_number_unsigned() ||
+                !event["reason"].is_string() || !event["function"].is_string() || !event["values"].is_object())
+            {
+                continue;
+            }
+            auto line    = event["line"].get<size_t>();
+            auto reason  = event["reason"].get<str>();
+            c.paused     = reason == "暂停";
+            auto summary = std::format("{}    {}:{}    {}", reason, c.source, line, event["function"].get<str>());
+            take(c.output->set_text(summary + "\n" + event["values"].dump(2)));
+            pending.push_back(
+                [this, summary, line, source = c.source]
+                {
+                    open_line(source, line, summary);
+                });
+        }
+        if (!received && (!exit || *exit))
+        {
+            c.timer.cancel();
+            c.paused = false;
+            c.process.reset();
+            if (!c.errors.empty() && is_valid_utf8(c.errors))
+            {
+                take(c.output->set_text(c.errors));
+            }
+            note(exit && (*exit)->succeeded() ? "动作执行完成" : "动作已退出，请查看调试输出");
+        }
+    }
+} // namespace StudioProject

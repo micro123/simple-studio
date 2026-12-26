@@ -20,7 +20,7 @@ namespace StudioProject
             note("请先完成输入法组合");
             return;
         }
-        if (design && !active)
+        if (design && (!active || !index.files[*active].page()))
         {
             note("请先打开设计文档");
             return;

@@ -571,7 +571,18 @@ def check(plan, cfg):
     return host
 
 
-def build(root, cfg):
+def build_location(text, files):
+    for line in text.splitlines():
+        match = re.search(
+            r"(native/.+?)(?:\((\d+)(?:,\d+)?\)|:(\d+)(?::\d+)?):?\s*(?:fatal )?error",
+            line,
+            re.I,
+        )
+        if match and match[1] in files:
+            return line, (match[1], int(match[2] or match[3]), 1)
+
+
+def build(root, cfg, diagnostics=False):
     out = root / ("build-" + cfg["configuration"])
     if cfg["kind"] not in ("native", "mixed"):
         return None
@@ -592,7 +603,37 @@ def build(root, cfg):
         ],
         check=True,
     )
-    sp.run(["cmake", "--build", out, "--target", "application"], check=True)
+    command = ["cmake", "--build", out, "--target", "application"]
+    if diagnostics:
+        result = sp.run(
+            command,
+            stdout=sp.PIPE,
+            stderr=sp.STDOUT,
+            env=dict(os.environ, VSLANG="1033"),
+        )
+        text = (
+            result.stdout.decode(errors="replace")
+            .replace("\\", "/")
+            .replace(root.as_posix() + "/", "")
+        )
+        if result.returncode:
+            match = build_location(
+                text,
+                {
+                    file.relative_to(root).as_posix()
+                    for file in (root / "native").rglob("*")
+                    if file.is_file()
+                },
+            )
+            if match:
+                message, (name, line, _) = match
+                raise ValueError(
+                    "STUDIO_BUILD " + json.dumps([name, line, message]) + " END_BUILD"
+                )
+            raise ValueError(text[-3500:])
+        print(text[-3500:])
+    else:
+        sp.run(command, check=True)
     executable = "application.exe" if os.name == "nt" else "application"
     return out / (executable if cfg["kind"] == "native" else MODULE)
 
@@ -652,7 +693,7 @@ def launch(plan, op, frames=0, diagnostics=False, observe=""):
     host = check(plan, cfg)
     if op == "check":
         return 0
-    binary = build(root, cfg)
+    binary = build(root, cfg, diagnostics and op == "build")
     if op == "build":
         return 0
     remember(root)

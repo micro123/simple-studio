@@ -176,6 +176,10 @@ namespace StudioProject
         }
         for (const auto &part : index.files)
         {
+            if (!part.page())
+            {
+                continue;
+            }
             if (auto source = part.session.document()->snapshot())
             {
                 for (const auto &component : source->components)
@@ -204,6 +208,10 @@ namespace StudioProject
         for (size_t id = 0; id < files.size(); ++id)
         {
             auto &file = files[id];
+            if (!file.page())
+            {
+                continue;
+            }
             file.symbols.clear();
             auto source = file.session.document()->snapshot();
             if (!source)
@@ -238,6 +246,10 @@ namespace StudioProject
         const auto types = TypeDB::instance().snapshot();
         for (size_t id = 0; id < files.size(); ++id)
         {
+            if (!files[id].page())
+            {
+                continue;
+            }
             const auto source = files[id].session.document()->snapshot();
             if (!source)
             {

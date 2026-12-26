@@ -27,7 +27,7 @@ namespace StudioProject
     {
         std::filesystem::path             file;
         str                               project, entry, host, candidate, active;
-        std::vector<str>                  documents;
+        std::vector<str>                  documents, recent;
         std::optional<DockWorkspaceState> layout;
 
         struct Preset
@@ -49,6 +49,7 @@ namespace StudioProject
 
         std::set<str>                favorites;
         std::map<str, View>          views;
+        bool                         console_open {};
         bool                         light {}, grouped {true}, filtering {};
         void                         load();
         static std::filesystem::path state_dir();
@@ -120,6 +121,8 @@ namespace StudioProject
             Point         canvas_scroll {};
             float         canvas_zoom {};
             bool          pinned {};
+            ImageView    *image {};
+            Connection    loaded, failed;
             std::set<str> folded;
         };
 
@@ -225,7 +228,12 @@ namespace StudioProject
         };
 
         std::vector<WorkbenchAction>                actions;
+        std::vector<str>                            recent_files;
         void                                        quick_open(const str &kind);
+        void                                        open_local(str name, str member = {});
+        void                                        disk_changes(bool reload);
+        void                                        close_group(bool right);
+        std::vector<str>                            project_documents() const;
         std::vector<std::pair<Control *, Button *>> menu_buttons;
         const Workspace                            &settings;
         TimerHandle                                 checkpoint;
@@ -244,6 +252,21 @@ namespace StudioProject
         void follow();
         void previous();
         void next_problem();
+
+        struct Console
+        {
+            TextBox                    *command {};
+            TextArea                   *output {};
+            std::unique_ptr<SubProcess> process;
+            TimerHandle                 timer;
+            str                         source, buffer, errors;
+            bool                        paused {};
+        } console;
+
+        void show_console();
+        void console_action(str action);
+        void open_line(const str &source, size_t line, const str &summary);
+        void poll_debug();
 
         struct ToolJob
         {
@@ -408,6 +431,7 @@ namespace StudioProject
 
         ~Workbench()
         {
+            console.timer.cancel();
             checkpoint.cancel();
         }
 

@@ -1,5 +1,7 @@
 #include "workbench.hpp"
 #include "source.hpp"
+#include "profile.hpp"
+#include "script_language.hpp"
 #include <libsimple/extras/crypto/crypto.hpp>
 #include <libsimple/native_gui/menu.hpp>
 #include <libsimple/native_gui/image.hpp>
@@ -1249,6 +1251,31 @@ namespace StudioProject
                       }
                       note("已保留当前、固定与未保存文档");
                   });
+        tool_item(file_menu, "构建、输出与动作调试", "Ctrl+Alt+O",
+                  [this]
+                  {
+                      show_console();
+                  });
+        tool_item(file_menu, "关闭右侧未修改文档", "Ctrl+Alt+X",
+                  [this]
+                  {
+                      close_group(true);
+                  });
+        tool_item(file_menu, "关闭全部未修改文档", "Ctrl+Shift+W",
+                  [this]
+                  {
+                      close_group(false);
+                  });
+        tool_item(file_menu, "查看磁盘差异", "Ctrl+Alt+V",
+                  [this]
+                  {
+                      disk_changes(false);
+                  });
+        tool_item(file_menu, "从磁盘重载当前文档", "Ctrl+Alt+U",
+                  [this]
+                  {
+                      disk_changes(true);
+                  });
         for (auto name : {"QuickFile", "QuickCommand", "QuickLayout"})
         {
             auto action = [this, name]
@@ -1408,17 +1435,25 @@ namespace StudioProject
         {
             for (const auto &name : settings.documents)
             {
+                if (std::ranges::find(index.files, name, &File::name) == index.files.end())
+                {
+                    open_local(name);
+                }
                 auto doc = std::ranges::find(index.files, name, &File::name);
                 if (doc != index.files.end())
                 {
                     const auto id = size_t(doc - index.files.begin());
                     open(id);
-                    if (settings.pinned.contains(name))
+                    if (tabs.contains(id) && settings.pinned.contains(name))
                     {
                         tabs.at(id).pinned = true;
                         take(tabs.at(id).item->set_can_close(false));
                     }
                 }
+            }
+            if (settings.console_open)
+            {
+                show_console();
             }
             auto restored = workspace->restore_available(*settings.layout);
             sync_panels();
@@ -1442,6 +1477,10 @@ namespace StudioProject
         {
             open(0);
             window.focus(files->id());
+        }
+        if (settings.layout)
+        {
+            recent_files = settings.recent;
         }
         if (!settings.file.empty())
         {
@@ -1709,8 +1748,9 @@ namespace StudioProject
                 return;
             }
         }
-        auto       options = project_command({"center", Path {root.native()}.path(), "--page",
-                                              active ? index.files[*active].name : entry.string(), "--button", button});
+        auto options = project_command(
+            {"center", Path {root.native()}.path(), "--page",
+             active && index.files[*active].page() ? index.files[*active].name : entry.string(), "--button", button});
         SubProcess child;
         if (auto result = child.start(std::move(options)); !result)
         {
@@ -1747,12 +1787,12 @@ namespace StudioProject
         std::vector<str> names;
         for (const auto &file : index.files)
         {
-            bool warning =
-                file.session.document()->error().has_value() || std::ranges::any_of(file.symbols,
-                                                                                    [](const Symbol &s)
-                                                                                    {
-                                                                                        return !s.problem.empty();
-                                                                                    });
+            bool warning = (file.page() && file.session.document()->error().has_value()) ||
+                           std::ranges::any_of(file.symbols,
+                                               [](const Symbol &s)
+                                               {
+                                                   return !s.problem.empty();
+                                               });
             names.push_back((warning ? "\ue613  " : "\ue611  ") + file.name);
         }
         populate(*files, std::move(names));
@@ -1771,7 +1811,32 @@ namespace StudioProject
         auto                             &tab  = tabs.at(id);
         std::vector<str>                  rows;
         std::vector<TextPresentationSpan> styles;
-        size_t                            line = 1, offset = 0;
+        if (!file.page())
+        {
+            file.symbols.clear();
+            if (file.name.ends_with(".py") || file.name.ends_with(".lua") || file.name.ends_with(".cpp") ||
+                file.name.ends_with(".hpp") || file.name.ends_with(".h") || file.name.ends_with(".cc") ||
+                file.name.ends_with(".c"))
+            {
+                Language language {file.name.ends_with(".lua"),
+                                   !file.name.ends_with(".lua") && !file.name.ends_with(".py")};
+                language.scan(doc.view(), dark);
+                styles = std::move(language.spans);
+                for (auto &[name, at] : language.members)
+                {
+                    file.symbols.push_back({
+                        name,
+                        {take(doc.raw_offset(at)), take(doc.raw_offset(at + name.size()))}
+                    });
+                }
+                std::ranges::sort(file.symbols, {},
+                                  [](auto &s)
+                                  {
+                                      return s.range.begin;
+                                  });
+            }
+        }
+        size_t line = 1, offset = 0;
         for (const auto &s : file.symbols)
         {
             auto begin = take(doc.view_offset(s.range.begin));
@@ -1782,63 +1847,66 @@ namespace StudioProject
         }
         auto       symbol  = file.symbols.begin();
         const auto warning = dark ? Color {1, .54f, .46f, 1} : Color {.76f, .18f, .09f, 1};
-        for (const auto &token : doc.tokens())
+        if (file.page())
         {
-            if (styles.size() == 65536)
+            for (const auto &token : doc.tokens())
             {
-                break; // TextArea 的着色区间上限
-            }
-            const auto range = token.range;
-            while (symbol != file.symbols.end() && symbol->range.end <= range.begin)
-            {
-                ++symbol;
-            }
-            Color ink;
-            if (symbol != file.symbols.end() && symbol->range.begin < range.end)
-            {
-                ink = symbol->problem.empty() ? colors.info_text : warning;
-            }
-            else
-            {
-                switch (token.kind)
+                if (styles.size() == 65536)
                 {
-                case UiSourceTokenKind::Comment:
-                    ink = dark ? Color {.54f, .68f, .57f, 1} : Color {.28f, .43f, .3f, 1};
-                    break;
-                case UiSourceTokenKind::String:
-                    ink = dark ? Color {.96f, .75f, .52f, 1} : Color {.64f, .26f, .09f, 1};
-                    break;
-                case UiSourceTokenKind::Number:
-                    ink = dark ? Color {.55f, .85f, .76f, 1} : Color {.02f, .43f, .38f, 1};
-                    break;
-                case UiSourceTokenKind::Name:
-                    {
-                        auto name = std::string_view(doc.text()).substr(range.begin, range.end - range.begin);
-                        constexpr std::string_view keywords[] {
-                            "import", "component", "style", "on",   "true",    "false", "resource", "tr",   "if",
-                            "else",   "repeat",    "as",    "slot", "present", "when",  "key",      "input"};
-                        if (std::ranges::contains(keywords, name))
-                        {
-                            ink = dark ? Color {.8f, .66f, 1, 1} : Color {.49f, .19f, .69f, 1};
-                        }
-                        else if (std::string_view(doc.text()).substr(range.end).starts_with(':'))
-                        {
-                            ink = dark ? Color {.54f, .77f, 1, 1} : Color {.09f, .32f, .63f, 1};
-                        }
-                        else
-                        {
-                            continue;
-                        }
-                        break;
-                    }
-                case UiSourceTokenKind::Incomplete:
-                    ink = warning;
-                    break;
-                case UiSourceTokenKind::Symbol:
-                    continue;
+                    break; // TextArea 的着色区间上限
                 }
+                const auto range = token.range;
+                while (symbol != file.symbols.end() && symbol->range.end <= range.begin)
+                {
+                    ++symbol;
+                }
+                Color ink;
+                if (symbol != file.symbols.end() && symbol->range.begin < range.end)
+                {
+                    ink = symbol->problem.empty() ? colors.info_text : warning;
+                }
+                else
+                {
+                    switch (token.kind)
+                    {
+                    case UiSourceTokenKind::Comment:
+                        ink = dark ? Color {.54f, .68f, .57f, 1} : Color {.28f, .43f, .3f, 1};
+                        break;
+                    case UiSourceTokenKind::String:
+                        ink = dark ? Color {.96f, .75f, .52f, 1} : Color {.64f, .26f, .09f, 1};
+                        break;
+                    case UiSourceTokenKind::Number:
+                        ink = dark ? Color {.55f, .85f, .76f, 1} : Color {.02f, .43f, .38f, 1};
+                        break;
+                    case UiSourceTokenKind::Name:
+                        {
+                            auto name = std::string_view(doc.text()).substr(range.begin, range.end - range.begin);
+                            constexpr std::string_view keywords[] {
+                                "import", "component", "style", "on",   "true",    "false", "resource", "tr",   "if",
+                                "else",   "repeat",    "as",    "slot", "present", "when",  "key",      "input"};
+                            if (std::ranges::contains(keywords, name))
+                            {
+                                ink = dark ? Color {.8f, .66f, 1, 1} : Color {.49f, .19f, .69f, 1};
+                            }
+                            else if (std::string_view(doc.text()).substr(range.end).starts_with(':'))
+                            {
+                                ink = dark ? Color {.54f, .77f, 1, 1} : Color {.09f, .32f, .63f, 1};
+                            }
+                            else
+                            {
+                                continue;
+                            }
+                            break;
+                        }
+                    case UiSourceTokenKind::Incomplete:
+                        ink = warning;
+                        break;
+                    case UiSourceTokenKind::Symbol:
+                        continue;
+                    }
+                }
+                styles.push_back({take(doc.view_offset(range.begin)), take(doc.view_offset(range.end)), ink});
             }
-            styles.push_back({take(doc.view_offset(range.begin)), take(doc.view_offset(range.end)), ink});
         }
         populate(*outline, std::move(rows));
         take(tab.editor->set_text_presentation(tab.editor->text_revision(), std::move(styles)));
@@ -1850,11 +1918,12 @@ namespace StudioProject
         auto *doc = active ? index.files[*active].session.document().get() : nullptr;
         for (auto button : {canvas_view, split_view, code_view})
         {
-            take(button->set_enabled(doc != nullptr));
+            take(button->set_enabled(doc && (button == code_view || index.files[*active].page())));
         }
         take(undo->set_enabled(doc && doc->can_undo()));
         take(redo->set_enabled(doc && doc->can_redo()));
-        take(save->set_enabled(doc && (doc->dirty() || !index.files[*active].session.path())));
+        take(save->set_enabled(doc && !index.files[*active].image &&
+                               (doc->dirty() || !index.files[*active].session.path())));
         take(close->set_enabled(active && !tabs.at(*active).pinned));
         take(caption->set_text(active ? (doc->dirty() ? "•  " : "") + index.files[*active].name : str {}));
         take(back->set_enabled(!history.empty()));
@@ -1863,18 +1932,43 @@ namespace StudioProject
     void Workbench::open(size_t id, std::optional<UiSourceRange> range, bool focus)
     {
         auto      &file = index.files[id];
-        auto      &doc  = *file.session.document();
         const auto key =
             "doc-" + Crypto::hex_encode(
                          take(Crypto::sha256({reinterpret_cast<const u8 *>(file.name.data()), file.name.size()})));
+        if (!file.page() && designing)
+        {
+            select_view(false, false);
+        }
         if (!tabs.contains(id))
         {
+            if (!file.page() && !file.image && file.reopen)
+            {
+                auto checked = StudioProfile::local(root, fs::u8path(file.name));
+                if (!checked)
+                {
+                    note(checked.error().message);
+                    return;
+                }
+                auto current = NativeDesigner::SourceFile::open(*checked);
+                if (!current)
+                {
+                    note(current.error().message);
+                    return;
+                }
+                file.session = std::move(*current);
+                file.reopen  = false;
+            }
             auto pane = std::make_unique<DockItem>();
             take(pane->set_key(key));
             take(pane->set_header("\ue614  " + file.name));
             take(pane->set_can_float(false));
             take(pane->set_can_auto_hide(false));
-            auto *editor = add<TextArea>(*pane, {
+            Container *body = pane.get();
+            if (file.image)
+            {
+                body = add<Container>(*pane, {.flex = 1}, Flow::Column);
+            }
+            auto *editor = add<TextArea>(*body, {
                                                     .padding = {10, 8},
                                                     .flex    = 1
             });
@@ -1894,6 +1988,29 @@ namespace StudioProject
                 take(editor->set_text_font(mono));
             }
             Tab tab {editor, pane.get()};
+            if (file.image)
+            {
+                take(editor->set_visibility(Visibility::Collapsed));
+                tab.image = add<ImageView>(*body, {.flex = 1});
+                take(tab.image->set_stretch(Stretch::Uniform));
+                tab.loaded = take(tab.image->loaded.connect(
+                    [this, id]
+                    {
+                        if (active == id)
+                        {
+                            note("图片预览    " + index.files[id].name);
+                        }
+                    }));
+                tab.failed = take(tab.image->errors.connect(
+                    [this, id](const Error &error)
+                    {
+                        if (active == id)
+                        {
+                            note("图片加载失败    " + error.message);
+                        }
+                    }));
+                take(tab.image->set_source((Path {root.native()} / file.name).path()));
+            }
             tab.edited  = take(editor->changed.connect(
                 [this, id](const str &)
                 {
@@ -1922,6 +2039,7 @@ namespace StudioProject
             tabs.emplace(id, std::move(tab));
             mark_baseline(id);
         }
+        auto &doc = *file.session.document();
         auto &tab = tabs.at(id);
         if (active != id || !tab.item->visible())
         {
@@ -1945,12 +2063,18 @@ namespace StudioProject
                 }
             }
             active = id;
+            std::erase(recent_files, file.name);
+            recent_files.insert(recent_files.begin(), file.name);
+            if (recent_files.size() > 20)
+            {
+                recent_files.resize(20);
+            }
             caret.reset();
             take(files->set_selected_key(std::to_string(id)));
             take(files->scroll_to(id > 2 ? id - 2 : 0));
             outline_for(id);
         }
-        if (focus)
+        if (focus && !file.image)
         {
             window.focus(tab.editor->id());
         }
@@ -2003,7 +2127,7 @@ namespace StudioProject
             const auto &file    = index.files[*active];
             const auto &doc     = *file.session.document();
             str         message = file.name + (doc.dirty() ? "    未保存" : "    与保存版本一致");
-            if (doc.error())
+            if (file.page() && doc.error())
             {
                 auto at = ui_error_location(*doc.error());
                 if (at)
@@ -2077,11 +2201,43 @@ namespace StudioProject
         auto       &file  = index.files[*active];
         const auto &doc   = *file.session.document();
         const auto  caret = take(doc.raw_offset(tabs.at(*active).editor->buffer().selection().caret));
-        auto        found = std::ranges::find_if(file.symbols,
-                                                 [caret](const Symbol &s)
-                                                 {
+        if (!file.page())
+        {
+            auto  &text  = doc.text();
+            size_t start = caret, end = caret;
+            auto   ident = [](unsigned char c)
+            {
+                return std::isalnum(c) || c == '_';
+            };
+            while (start && ident(text[start - 1]))
+            {
+                --start;
+            }
+            while (end < text.size() && ident(text[end]))
+            {
+                ++end;
+            }
+            auto target = std::ranges::find(file.symbols, text.substr(start, end - start), &Symbol::title);
+            if (target == file.symbols.end())
+            {
+                note("当前文件未找到定义");
+                return;
+            }
+            auto *editor = tabs.at(*active).editor;
+            history.push_back({
+                {*active, {}},
+                doc.revision(),
+                editor->buffer().selection(),
+                editor->text_scroll()
+            });
+            open(*active, target->range, true);
+            return;
+        }
+        auto found = std::ranges::find_if(file.symbols,
+                                          [caret](const Symbol &s)
+                                          {
                                               return s.range.begin <= caret && caret <= s.range.end;
-                                                 });
+                                          });
         if (found == file.symbols.end() || !found->target)
         {
             note(found != file.symbols.end() && !found->problem.empty() ? found->problem : "请选择导入路径或组件引用");
@@ -2132,16 +2288,20 @@ namespace StudioProject
         }
         const bool files_only = kind == "QuickFile";
         const bool layouts    = kind == "QuickLayout";
+        auto       names      = files_only ? project_documents() : std::vector<str> {};
         take(palette->set_source(
-            [this, files_only, layouts]
+            [this, files_only, layouts, names]
             {
                 std::vector<PaletteCommand> options;
                 if (files_only)
                 {
-                    for (size_t i = 0; i < index.files.size(); ++i)
+                    for (auto &name : names)
                     {
-                        options.push_back(
-                            {std::to_string(i), index.files[i].name, tabs.contains(i) ? "已打开" : "项目文件"});
+                        auto found = std::ranges::find(index.files, name, &File::name);
+                        options.push_back({std::to_string(options.size()), name,
+                                           tabs.contains(found - index.files.begin())  ? "已打开"
+                                           : std::ranges::contains(recent_files, name) ? "最近文件"
+                                                                                       : "项目文件"});
                     }
                 }
                 else
@@ -2165,14 +2325,14 @@ namespace StudioProject
                 }
                 return options;
             },
-            [this, files_only](const str &id) -> Status
+            [this, files_only, names](const str &id) -> Status
             {
                 if (files_only)
                 {
                     pending.push_back(
-                        [this, i = std::stoull(id)]
+                        [this, name = names.at(std::stoull(id))]
                         {
-                            open(i, {}, true);
+                            open_local(name);
                         });
                 }
                 else
@@ -2203,7 +2363,27 @@ namespace StudioProject
             return;
         }
         auto id      = *active;
-        auto options = complete(index, id, tabs.at(id).editor->buffer().selection());
+        auto options = index.files[id].page() ? complete(index, id, tabs.at(id).editor->buffer().selection())
+                                              : Completion {index.files[id].session.document()->revision()};
+        if (!index.files[id].page())
+        {
+            options.candidates.clear();
+            auto &view  = index.files[id].session.document()->view();
+            auto  at    = tabs.at(id).editor->buffer().selection().caret;
+            auto  begin = at;
+            while (begin && (std::isalnum(static_cast<unsigned char>(view[begin - 1])) || view[begin - 1] == '_'))
+            {
+                --begin;
+            }
+            options.range = {begin, at};
+            for (auto &symbol : index.files[id].symbols)
+            {
+                if (symbol.title.starts_with(view.substr(begin, at - begin)))
+                {
+                    options.candidates.emplace(symbol.title, "文档符号");
+                }
+            }
+        }
         if (options.candidates.empty())
         {
             note("当前位置没有补全候选");
@@ -2295,12 +2475,12 @@ namespace StudioProject
             note("请先完成输入法组合");
             return;
         }
-        if (file.session.document()->error())
+        if (file.page() && file.session.document()->error())
         {
             note(file.name + "    请先修复语法错误，再保存。草稿仍在。");
             return;
         }
-        if (!StudioSource::resolve(root, *file.session.path()))
+        if (!StudioProfile::local(root, fs::u8path(file.name)))
         {
             note(file.name + "    文件路径已变化，未保存");
             return;
@@ -2396,6 +2576,7 @@ namespace StudioProject
                           return step.source.file == id;
                       });
         file.session.document()->discard_changes();
+        file.reopen = true;
         if (discard_changes)
         {
             sync_extraction();
@@ -2430,6 +2611,10 @@ namespace StudioProject
         }
         if (!active)
         {
+            if (designing)
+            {
+                select_view(false, false);
+            }
             if (inspecting)
             {
                 toggle_panel("properties");
@@ -2546,7 +2731,8 @@ namespace StudioProject
         }
         while (!tabs.empty())
         {
-            auto id = tabs.begin()->first;
+            auto id            = tabs.begin()->first;
+            tabs.at(id).pinned = false;
             remove(id);
             if (tabs.contains(id))
             {

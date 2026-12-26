@@ -46,6 +46,7 @@ with tempfile.TemporaryDirectory(prefix="恢复 测试 ") as tmp:
         wait("2 个文件")
         view.command("undo")
         wait("1 个文件")
+        wait("Panel  Dashboard    ·")
         view.command("redo")
         wait("2 个文件")
         for _ in range(80):

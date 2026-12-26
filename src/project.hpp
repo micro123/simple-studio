@@ -31,6 +31,12 @@ namespace StudioProject
         NativeDesigner::SourceFile session;
         std::map<str, Symbol>      imports;
         std::vector<Symbol>        symbols;
+        bool                       image {}, reopen {};
+
+        bool page() const
+        {
+            return name.ends_with(".gui");
+        }
     };
 
     struct Index

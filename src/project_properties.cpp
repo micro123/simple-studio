@@ -13,7 +13,11 @@ namespace StudioProject
         result.incomplete = index.imports_changed;
         for (size_t id = 0; id < index.files.size(); ++id)
         {
-            const auto &file   = index.files[id];
+            const auto &file = index.files[id];
+            if (!file.page())
+            {
+                continue;
+            }
             const auto &doc    = *file.session.document();
             auto        source = doc.snapshot();
             if (!source)

@@ -197,7 +197,9 @@ namespace StudioProject
             value.reset();
             uses.clear();
             populate(*references, {});
-            take(detail->set_text(doc.error() ? "请先修复语法错误" : "选择控件以查看属性"));
+            take(detail->set_text(!index.files[*active].page() ? "请选择 GUI 文档查看控件属性"
+                                  : doc.error()                ? "请先修复语法错误"
+                                                               : "选择控件以查看属性"));
             take(count->set_text("项目引用"));
             take(field_help->set_text(""));
             properties->select_path({});

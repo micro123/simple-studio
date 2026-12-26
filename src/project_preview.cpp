@@ -138,6 +138,10 @@ namespace StudioProject
         // Only project-indexed documents are copied. No save, history or baseline changes.
         for (const auto &file : index.files)
         {
+            if (!file.page())
+            {
+                continue;
+            }
             const auto &doc = *file.session.document();
             if (doc.error())
             {
@@ -233,6 +237,10 @@ namespace StudioProject
             }
             for (auto &file : index.files)
             {
+                if (!file.page())
+                {
+                    continue;
+                }
                 if (auto error = file.session.document()->error())
                 {
                     auto at = ui_error_location(*error);
@@ -257,6 +265,10 @@ namespace StudioProject
             fs::remove_all(next, ec);
             for (auto &file : index.files)
             {
+                if (!file.page())
+                {
+                    continue;
+                }
                 auto path = next / fs::path(file.name);
                 fs::create_directories(path.parent_path(), ec);
                 std::ofstream stream(path, std::ios::binary);

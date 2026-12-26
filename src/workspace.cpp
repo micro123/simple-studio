@@ -67,18 +67,20 @@ namespace StudioProject
             auto utf8 = data.at(key).get<str>();
             return fs::path(std::u8string(utf8.begin(), utf8.end())).string();
         };
-        project   = path("project");
-        entry     = path("entry");
-        host      = path("host");
-        candidate = path("candidate");
-        light     = data.at("light").get<bool>();
-        active    = data.at("active").get<str>();
-        documents = data.at("documents").get<std::vector<str>>();
-        layout    = take(parse_dock_workspace(data.at("layout").dump()));
-        grouped   = data.value("group_properties", true);
-        filtering = data.value("show_property_search", false);
-        favorites = data.value("favorites", std::set<str> {});
-        pinned    = data.value("pinned", std::set<str> {});
+        project      = path("project");
+        entry        = path("entry");
+        host         = path("host");
+        candidate    = path("candidate");
+        light        = data.at("light").get<bool>();
+        active       = data.at("active").get<str>();
+        console_open = data.value("console", false);
+        recent       = data.value("recent", std::vector<str>());
+        documents    = data.at("documents").get<std::vector<str>>();
+        layout       = take(parse_dock_workspace(data.at("layout").dump()));
+        grouped      = data.value("group_properties", true);
+        filtering    = data.value("show_property_search", false);
+        favorites    = data.value("favorites", std::set<str> {});
+        pinned       = data.value("pinned", std::set<str> {});
         if (data.contains("presets"))
         {
             for (auto &[name, item] : data.at("presets").items())
@@ -104,10 +106,7 @@ namespace StudioProject
 
     void Workbench::mark_baseline(size_t id)
     {
-        if (auto source = index.files[id].session.document()->snapshot(); source)
-        {
-            tabs.at(id).baseline = source->digest;
-        }
+        tabs.at(id).baseline = digest(index.files[id].session.document()->text());
     }
 
     void Workbench::restore_workspace_views()
@@ -164,7 +163,7 @@ namespace StudioProject
                     auto        id         = size_t(file - index.files.begin());
                     auto        parsed     = UiDocument::parse(definition);
                     auto        path       = owner.substr(0, owner.rfind('/') + 1) + name + ".gui";
-                    if (!changes.contains(id) || index.files.size() >= 65 || !parsed ||
+                    if (!changes.contains(id) || std::ranges::count_if(index.files, &File::page) >= 65 || !parsed ||
                         parsed->source_snapshot()->components.size() != 1 ||
                         parsed->source_snapshot()->components.front().name != name ||
                         !parsed->source_snapshot()->imports.empty() || name.empty() || name.size() > 80 ||
@@ -324,6 +323,8 @@ namespace StudioProject
             {"presets",              layouts                                                           },
             {"pinned",               pinned                                                            },
             {"views",                views                                                             },
+            {"console",              console.output && !state->hidden.contains("console")              },
+            {"recent",               recent_files                                                      },
             {"documents",            opened                                                            },
             {"layout",               Json::parse(*layout)                                              }
         };
@@ -356,7 +357,7 @@ namespace StudioProject
                 {"entry",   data["entry"]           },
                 {"drafts",  std::move(drafts)       }
             };
-            if (extraction && !index.files.back().session.path())
+            if (extraction && index.files.back().page() && !index.files.back().session.path())
             {
                 recovery["extraction"] = {
                     {"owner",      index.files[extraction->owner].name},
