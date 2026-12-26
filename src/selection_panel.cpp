@@ -21,6 +21,7 @@ namespace StudioProject
         const str group = category->selection().empty() ? "全部" : category->selection().front().key;
         attribute_index.reset();
         std::map<str, str> groups;
+        std::set<str>      local;
         for (size_t i = 0; i < attributes.size(); ++i)
         {
             const auto &field = attributes[i];
@@ -33,6 +34,10 @@ namespace StudioProject
             if (!attribute_index || field.name == attribute_name)
             {
                 attribute_index = i;
+            }
+            if (field.local)
+            {
+                local.insert(field.name);
             }
             groups.emplace(field.name, field.local ? "本地" : field.group);
         }
@@ -82,7 +87,8 @@ namespace StudioProject
                 {
                     auto it = groups.find(path);
                     return it == groups.end() ? str {} : it->second;
-                });
+                },
+                false, std::move(local), !query.empty() || group != "全部");
             take(properties->set_source(std::move(source), {.max_children = 256}));
         }
         str title = "未选中控件";

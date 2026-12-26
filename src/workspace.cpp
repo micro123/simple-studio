@@ -67,20 +67,23 @@ namespace StudioProject
             auto utf8 = data.at(key).get<str>();
             return fs::path(std::u8string(utf8.begin(), utf8.end())).string();
         };
-        project      = path("project");
-        entry        = path("entry");
-        host         = path("host");
-        candidate    = path("candidate");
-        light        = data.at("light").get<bool>();
-        active       = data.at("active").get<str>();
-        console_open = data.value("console", false);
-        recent       = data.value("recent", std::vector<str>());
-        documents    = data.at("documents").get<std::vector<str>>();
-        layout       = take(parse_dock_workspace(data.at("layout").dump()));
-        grouped      = data.value("group_properties", true);
-        filtering    = data.value("show_property_search", false);
-        favorites    = data.value("favorites", std::set<str> {});
-        pinned       = data.value("pinned", std::set<str> {});
+        project                   = path("project");
+        entry                     = path("entry");
+        host                      = path("host");
+        candidate                 = path("candidate");
+        light                     = data.at("light").get<bool>();
+        active                    = data.at("active").get<str>();
+        console_open              = data.value("console", false);
+        recent                    = data.value("recent", std::vector<str>());
+        documents                 = data.at("documents").get<std::vector<str>>();
+        layout                    = take(parse_dock_workspace(data.at("layout").dump()));
+        grouped                   = data.value("group_properties", true);
+        filtering                 = data.value("show_property_search", false);
+        favorites                 = data.value("favorites", std::set<str> {});
+        favorite_properties       = data.value("favorite_properties", std::set<str> {});
+        property_table.collapsed  = data.value("collapsed_properties", std::set<str> {});
+        property_table.name_ratio = data.value("property_name_ratio", property_table.name_ratio);
+        pinned                    = data.value("pinned", std::set<str> {});
         if (data.contains("presets"))
         {
             for (auto &[name, item] : data.at("presets").items())
@@ -309,7 +312,8 @@ namespace StudioProject
                 };
             }
         }
-        Json data = {
+        const auto table = properties->table_state();
+        Json       data  = {
             {"format",               "simple-studio.workspace"                                         },
             {"project",              Path {root.native()}.path()                                       },
             {"entry",                Path {entry.native()}.path()                                      },
@@ -319,6 +323,9 @@ namespace StudioProject
             {"active",               active ? index.files[*active].name : str {}                       },
             {"group_properties",     grouped                                                           },
             {"show_property_search", filtering                                                         },
+            {"favorite_properties",  favorite_properties                                               },
+            {"collapsed_properties", table.collapsed                                                   },
+            {"property_name_ratio",  table.name_ratio                                                  },
             {"favorites",            favorites                                                         },
             {"presets",              layouts                                                           },
             {"pinned",               pinned                                                            },

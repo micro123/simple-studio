@@ -454,8 +454,10 @@ namespace StudioProject
             auto zh     = take(I18n::load_catalog(std::as_bytes(std::span(translations)), *source));
             return take(I18n::prepare_snapshot("zh-CN", {}, {source}, {zh}));
         }();
-        grouped   = settings.grouped;
-        filtering = settings.filtering;
+        grouped             = settings.grouped;
+        filtering           = settings.filtering;
+        favorite_properties = settings.favorite_properties;
+        take(properties->set_table_state(settings.property_table));
         properties->set_locale_snapshot(grid_locale);
         take(properties->set_compact_layout(true, false));
         take(field_selector->set_editable(false));

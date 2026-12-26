@@ -47,7 +47,8 @@ namespace StudioProject
             std::set<str> folded;
         };
 
-        std::set<str>                favorites;
+        std::set<str>                favorites, favorite_properties;
+        PropertyGridTableState       property_table;
         std::map<str, View>          views;
         bool                         console_open {};
         bool                         light {}, grouped {true}, filtering {};
