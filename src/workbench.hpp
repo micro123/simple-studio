@@ -30,6 +30,15 @@ namespace StudioProject
         std::vector<str>                  documents;
         std::optional<DockWorkspaceState> layout;
 
+        struct Preset
+        {
+            DockWorkspaceState dock;
+            bool               design {}, full {};
+        };
+
+        std::map<str, Preset> presets;
+        std::set<str>         pinned;
+
         struct View
         {
             str           digest;
@@ -168,28 +177,29 @@ namespace StudioProject
         void                     preview_note(str message);
         void                     poll_preview();
 
-        Application                   &app;
-        Window                        &window;
-        std::filesystem::path          root, entry;
-        Index                          index;
-        FluentPalette                  colors;
-        Platform::Text::FontFaceHandle mono;
-        ListBox                       *files {}, *outline {};
-        DockLayout                    *dock {};
-        TextBlock                     *summary {}, *status {}, *runtime {}, *question {};
-        Container                     *body {}, *bar {}, *confirm {};
-        Control                       *popup_anchor {};
-        TextBlock                     *position {}, *caption {};
-        Button                        *explorer {}, *inspect_button {}, *symbols_button {};
-        bool                           dark {}, browsing {}, outlining {};
-        std::optional<size_t>          caret;
-        void                           sync_panels();
-        Button                        *back {}, *save {}, *undo {}, *redo {}, *close {}, *discard {}, *cancel {};
-        std::unique_ptr<DockWorkspace> workspace;
-        std::map<size_t, Tab>          tabs;
-        std::optional<size_t>          active, closing;
-        bool                           exiting {}, allow_exit {}, report {}, edited {};
-        u64                            revision {};
+        Application                     &app;
+        Window                          &window;
+        std::filesystem::path            root, entry;
+        Index                            index;
+        FluentPalette                    colors;
+        Platform::Text::FontFaceHandle   mono;
+        ListBox                         *files {}, *outline {};
+        DockLayout                      *dock {};
+        TextBlock                       *summary {}, *status {}, *runtime {}, *question {};
+        Container                       *body {}, *bar {}, *confirm {};
+        Control                         *popup_anchor {};
+        TextBlock                       *position {}, *caption {};
+        Button                          *explorer {}, *inspect_button {}, *symbols_button {};
+        bool                             dark {}, browsing {}, outlining {};
+        std::optional<size_t>            caret;
+        void                             sync_panels();
+        Button                          *back {}, *save {}, *undo {}, *redo {}, *close {}, *discard {}, *cancel {};
+        std::unique_ptr<DockWorkspace>   workspace;
+        std::map<str, Workspace::Preset> presets;
+        std::map<size_t, Tab>            tabs;
+        std::optional<size_t>            active, closing;
+        bool                             exiting {}, allow_exit {}, report {}, edited {};
+        u64                              revision {};
 
         struct Jump
         {

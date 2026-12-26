@@ -78,6 +78,15 @@ namespace StudioProject
         grouped   = data.value("group_properties", true);
         filtering = data.value("show_property_search", false);
         favorites = data.value("favorites", std::set<str> {});
+        pinned    = data.value("pinned", std::set<str> {});
+        if (data.contains("presets"))
+        {
+            for (auto &[name, item] : data.at("presets").items())
+            {
+                presets[name] = {take(parse_dock_workspace(item.at("layout").dump())), item.at("design").get<bool>(),
+                                 item.at("full").get<bool>()};
+            }
+        }
         if (data.contains("views"))
         {
             for (auto &[name, state] : data.at("views").items())
@@ -260,13 +269,26 @@ namespace StudioProject
             std::cerr << layout.error().describe() << '\n';
             return;
         }
-        Json             views = Json::object(), drafts = Json::object();
-        std::vector<str> opened;
+        Json views = Json::object(), drafts = Json::object();
+        Json layouts = Json::object();
+        for (auto &[name, preset] : presets)
+        {
+            layouts[name] = {
+                {"layout", Json::parse(take(serialize_dock_workspace(preset.dock)))},
+                {"design", preset.design                                           },
+                {"full",   preset.full                                             }
+            };
+        }
+        std::vector<str> opened, pinned;
         for (auto &[id, tab] : tabs)
         {
             auto &file = index.files[id];
             auto &doc  = *file.session.document();
             opened.push_back(file.name);
+            if (tab.pinned)
+            {
+                pinned.push_back(file.name);
+            }
             const auto selection = tab.editor->buffer().selection();
             const auto scroll    = tab.editor->text_scroll();
             views[file.name]     = {
@@ -295,6 +317,8 @@ namespace StudioProject
             {"group_properties",     grouped                                                           },
             {"show_property_search", filtering                                                         },
             {"favorites",            favorites                                                         },
+            {"presets",              layouts                                                           },
+            {"pinned",               pinned                                                            },
             {"views",                views                                                             },
             {"documents",            opened                                                            },
             {"layout",               Json::parse(*layout)                                              }

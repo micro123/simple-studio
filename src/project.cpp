@@ -1120,6 +1120,84 @@ namespace StudioProject
                  }
             });
         }
+        for (auto side :
+             {std::optional<Side> {Side::Right}, std::optional<Side> {Side::Bottom}, std::optional<Side> {}})
+        {
+            tool_item(view_menu,
+                      side == Side::Right ? "向右拆分文档"
+                      : side              ? "向下拆分文档"
+                                          : "移回主文档组",
+                      side == Side::Right ? "Ctrl+Alt+R"
+                      : side              ? "Ctrl+Alt+B"
+                                          : "Ctrl+Alt+J",
+                      [this, side]
+                      {
+                          if (!active)
+                          {
+                              return;
+                          }
+                          if (side && tabs.size() < 2)
+                          {
+                              note("拆分前请先打开第二个文档");
+                              return;
+                          }
+                          auto id     = *active;
+                          auto result = workspace->move("main", {tabs.at(id).item->key()}, "main",
+                                                        {.group = "editors", .side = side}, workspace->revision());
+                          if (!result)
+                          {
+                              note(result.error().message);
+                              return;
+                          }
+                          open(id, {}, true);
+                          note(side ? "文档已拆分" : "已移回主文档组");
+                      });
+        }
+        for (auto slot : {str("自定义一"), str("自定义二"), str("自定义三")})
+        {
+            for (auto op : {str("应用"), str("保存"), str("删除")})
+            {
+                actions.push_back({
+                    {"layout." + op + slot, op + slot, "工作区布局"},
+                    nullptr,
+                    [this, slot, op]
+                    {
+                        if (!active)
+                        {
+                            return;
+                        }
+                        if (op == "保存")
+                        {
+                            auto snapshot = workspace->snapshot();
+                            if (!snapshot)
+                            {
+                                note(snapshot.error().message);
+                                return;
+                            }
+                            presets[slot] = {std::move(*snapshot), designing, canvas_only};
+                        }
+                        else if (op == "删除")
+                        {
+                            presets.erase(slot);
+                        }
+                        else
+                        {
+                            auto &layout = presets.at(slot);
+                            select_view(layout.design, layout.full);
+                            auto restored = workspace->restore_available(layout.dock);
+                            if (!restored)
+                            {
+                                note(restored.error().message);
+                                return;
+                            }
+                            sync_panels();
+                            open(*active, {}, !canvas_only);
+                        }
+                        note(slot + "已" + op);
+                     }
+                });
+            }
+        }
         tool_item(file_menu, "固定或取消固定文档", "Ctrl+Alt+T",
                   [this]
                   {
@@ -1304,6 +1382,7 @@ namespace StudioProject
             note("欢迎使用 Simple Studio    Ctrl+Shift+I  打开控件检查器");
             return;
         }
+        presets = settings.presets;
         if (settings.layout)
         {
             for (const auto &name : settings.documents)
@@ -1311,7 +1390,13 @@ namespace StudioProject
                 auto doc = std::ranges::find(index.files, name, &File::name);
                 if (doc != index.files.end())
                 {
-                    open(doc - index.files.begin());
+                    const auto id = size_t(doc - index.files.begin());
+                    open(id);
+                    if (settings.pinned.contains(name))
+                    {
+                        tabs.at(id).pinned = true;
+                        take(tabs.at(id).item->set_can_close(false));
+                    }
                 }
             }
             auto restored = workspace->restore_available(*settings.layout);
@@ -2049,6 +2134,11 @@ namespace StudioProject
                         }
                         option.enabled = action.button ? action.button->enabled()
                                                        : !option.id.starts_with("layout.") || active.has_value();
+                        if (option.id.starts_with("layout.应用") || option.id.starts_with("layout.删除"))
+                        {
+                            option.enabled =
+                                option.enabled && presets.contains(option.label.substr(str("应用").size()));
+                        }
                         options.push_back(std::move(option));
                     }
                 }
