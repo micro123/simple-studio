@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from PIL import ImageGrab
-from project_x11 import EXAMPLES, configure_display, wait_for, workbench
+from project_x11 import EXAMPLES, configure_display, wait_for, wait_for_plan, workbench
 from script_x11 import close_window
 
 
@@ -195,7 +195,7 @@ def replace(args, env, root):
             click(x, 335)
             paste(env, text)
         click(855, 380)
-        time.sleep(0.45)
+        wait_for_plan(v.process, env, v.log, scale)
         assert contents() == before
         click(882, 575)
         wait_for(v.process, lambda: contents() == after, v.log)

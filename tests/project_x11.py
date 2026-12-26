@@ -13,10 +13,23 @@ import tempfile
 import time
 from contextlib import contextmanager
 
+from PIL import ImageGrab
 from layout_baseline import launch, wait_for
 from x11_matrix import configure_display
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def wait_for_plan(process, env, log, scale=1):
+    # In the project center at (0, 0), Apply changes from transparent to
+    # Primary only after the asynchronous preview is available.
+    x, y = round(847 * scale), round(569 * scale)
+
+    def ready():
+        pixel = ImageGrab.grab((x, y, x + 1, y + 1), xdisplay=env["DISPLAY"])
+        return pixel.getpixel((0, 0)) == (50, 101, 215)
+
+    wait_for(process, ready, log)
 
 
 class Window:

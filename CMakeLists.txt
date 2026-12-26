@@ -264,6 +264,17 @@ if(TARGET studio-script-examples)
     STUDIO_PROJECT_TOOL="${CMAKE_CURRENT_SOURCE_DIR}/tools/studio_project.py"
     STUDIO_PYTHON="${Python3_EXECUTABLE}")
 endif()
+if(BUILD_TESTING AND TARGET studio-script-examples AND LIBSIMPLE_PLATFORM_WAYLAND
+   AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+  set(STUDIO_WAYLAND_INPUT_DRIVER "" CACHE FILEPATH
+      "Path to libsimple_native_input_driver to enable the private Sway desktop test")
+  if(STUDIO_WAYLAND_INPUT_DRIVER)
+    add_test(NAME studio_desktop_wayland
+      COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/desktop_wayland.py"
+              "${CMAKE_CURRENT_BINARY_DIR}" "${STUDIO_WAYLAND_INPUT_DRIVER}")
+    set_tests_properties(studio_desktop_wayland PROPERTIES TIMEOUT 100 LABELS "wayland")
+  endif()
+endif()
 if(TARGET studio-script-examples AND TEST studio_design_x11)
   foreach(dpi IN ITEMS 96 192)
     foreach(theme IN ITEMS dark light)

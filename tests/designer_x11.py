@@ -334,8 +334,10 @@ def resources(root):
         v.click(835, 663)
         v.click(973, 663)
         v.click(121, 203)
-        v.expect("dirty=0")
+        # A rejected edit need not publish another frame. Opening the palette
+        # gives us the next observable document state.
         v.key("ctrl+r")
+        v.expect("dirty=0")
         v.expect("资源与译文    ")
         v.key("Return")
         v.expect("panel=")

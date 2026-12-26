@@ -39,8 +39,6 @@ HOST = BUILD / "_deps/libsimple/tools/simple-app-host/simple-app-host"
 HOST_OPTIONS = ["--renderer", "software"]
 if os.name == "nt":
     HOST = BUILD / "simple-app-host.exe" if INSTALLED else HOST.with_suffix(".exe")
-else:
-    HOST_OPTIONS += ["--backend", "x11"]
 STYLES = ("blank", "settings", "dashboard", "ledger")
 KINDS = ("python", "lua", "native", "mixed")
 

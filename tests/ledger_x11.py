@@ -15,7 +15,7 @@ from PIL import ImageGrab
 
 import m4_x11 as ui
 from layout_baseline import launch, wait_for
-from project_x11 import workbench
+from project_x11 import wait_for_plan, workbench
 from studio_project import HOST, HOST_OPTIONS, MODULE, Plan, change, build, load
 
 
@@ -31,6 +31,7 @@ def create_in_center(project):
         win = ui.show(process, "Simple Studio - Projects")
         ui.click(win, 227, 316)  # Ledger, using the default Python backend.
         ui.click(win, 135, 360)
+        wait_for_plan(process, ui.env, ui.log)
         assert not list(project.iterdir())
         ui.click(win, 884, 575)
         wait_for(process, lambda: (project / "studio.json").is_file(), ui.log)

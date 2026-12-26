@@ -57,8 +57,6 @@ def main():
         command = [
             args.host.resolve(),
             project,
-            "--backend",
-            "x11",
             "--renderer",
             "software",
         ]

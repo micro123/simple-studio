@@ -75,4 +75,4 @@ ctest --test-dir build -R 'studio_(workbench_x11|language_server_x11|ledger_x11)
 ctest --test-dir build -j3 --output-on-failure
 ```
 
-本轮不覆盖原生 Wayland 桌面交互、物理显示器、Windows、独立 SDK、安装包和 ARM64。下一步见[路线图](simple-studio-roadmap.md)中的 M34。
+本轮不覆盖原生 Wayland 桌面交互、物理显示器、Windows、独立 SDK、安装包和 ARM64。原生会话的后续结果见 [M34 Wayland 验收](m34-wayland.md)。
