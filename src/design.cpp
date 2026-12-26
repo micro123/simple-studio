@@ -507,8 +507,9 @@ namespace StudioProject
             note("文档版本已变化或新组件尚未保存");
             return;
         }
-        auto &doc    = *file.session.document();
-        auto  result = replace_source(doc, design_revision, text);
+        auto &doc      = *file.session.document();
+        auto  previous = doc.snapshot();
+        auto  result   = replace_source(doc, design_revision, text);
         if (!result)
         {
             note(result.error().message);
@@ -516,7 +517,50 @@ namespace StudioProject
         }
         auto *editor = tabs.at(*active).editor;
         take(editor->synchronize_document());
-        auto range = doc.snapshot()->nodes.at(node - 1).type_range;
+        const auto next = doc.snapshot();
+        if (node == design_node && previous->nodes.size() == next->nodes.size())
+        {
+            const auto &before = previous->nodes.at(node - 1), &after = next->nodes.at(node - 1);
+            if (before.type == after.type && before.name == after.name)
+            {
+                auto remember = [this](const UiSourceSnapshot &src, const UiSourceProperty &field)
+                {
+                    if (!field.literal)
+                    {
+                        return;
+                    }
+                    auto value =
+                        std::pair {field.name, src.text.substr(field.value.begin, field.value.end - field.value.begin)};
+                    std::erase(property_history, value);
+                    property_history.push_front(std::move(value));
+                    if (property_history.size() > 32)
+                    {
+                        property_history.pop_back();
+                    }
+                };
+                for (auto &field : before.properties)
+                {
+                    auto found = std::ranges::find(after.properties, field.name, &UiSourceProperty::name);
+                    if (found == after.properties.end() ||
+                        previous->text.substr(field.value.begin, field.value.end - field.value.begin) !=
+                            next->text.substr(found->value.begin, found->value.end - found->value.begin))
+                    {
+                        remember(*previous, field);
+                    }
+                }
+                for (auto &field : after.properties)
+                {
+                    auto found = std::ranges::find(before.properties, field.name, &UiSourceProperty::name);
+                    if (found == before.properties.end() ||
+                        next->text.substr(field.value.begin, field.value.end - field.value.begin) !=
+                            previous->text.substr(found->value.begin, found->value.end - found->value.begin))
+                    {
+                        remember(*next, field);
+                    }
+                }
+            }
+        }
+        auto range = next->nodes.at(node - 1).type_range;
         take(editor->select({take(doc.view_offset(range.begin)), take(doc.view_offset(range.end))}));
         edited = true;
         window.invalidate_close_approval();

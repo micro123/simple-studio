@@ -69,3 +69,9 @@ python -B tests/project_selection_win32.py build-m6/simple-studio.exe
 在拆分设计中从视图菜单选择「选区属性操作」，也可按 Ctrl+Alt+A。属性分类新增表达式和会话收藏。可复制当前静态属性或共同的本地样式，粘贴时检查所有目标是否可写，保留表达式。对齐命令同时写入水平和垂直属性，使用框架 Start、Center、End 语义。粘贴与对齐均通过 UiSourceBuffer::set_node_literals 一次提交，可整体撤销。
 
 Windows x64、150% 下运行 `python -B tests/style_transfer_win32.py build-m6/simple-studio.exe`。实看命令输入、选中项和属性列表，复制首个按钮的本地字号到第二个按钮后保存，测试右下对齐并撤销，文件逐字节恢复。属性收藏和复制值只在当前工作台会话有效。
+
+### 选区属性的专用操作和历史
+
+Ctrl+Alt+A 提供标题、副标题、正文、注释的字号和字重组合，常用字体族、符号、图片缩放及项目主题中可用的图片资源。兼容的静态字段支持多选。图像来源使用资源表达式，修改已有绑定请进入绑定面板。会话中记录最近 32 个不同的静态属性和值，选择“历史”将对应值应用到兼容选区。自动记录以设计提交时的主选区为准，不采集脚本运行数据。
+
+Windows 11、150% 实跑 `python -B tests/typography_win32.py build-m6/simple-studio.exe`。检查标题字号和字重、候选面板、旧字号复用及两次撤销的原文一致性。

@@ -114,6 +114,7 @@ if args.desktop:
     workbench = build / "simple-studio.exe"
     host = build / "_deps/libsimple/tools/simple-app-host/simple-app-host.exe"
     test("commands", workbench)
+    test("typography", workbench)
     test("templates", workbench)
     test("snap", workbench)
     test("layouts", workbench)

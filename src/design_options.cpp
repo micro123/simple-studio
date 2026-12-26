@@ -163,6 +163,115 @@ namespace StudioProject
                 auto field = std::ranges::find(attributes, name, &SelectionProperty::name);
                 return field != attributes.end() && !field->locked && index.files[*active].session.path();
             };
+            for (auto &[key, value] : property_history)
+            {
+                if (editable(key))
+                {
+                    add("历史    " + key + "    " + value, "复用最近改动的字面量",
+                        [apply, key, value]
+                        {
+                            apply({
+                                {key, value}
+                            });
+                        });
+                }
+            }
+            if (editable("FontSize") && editable("FontWeight"))
+            {
+                for (auto [title, size, weight] : {
+                         std::tuple {"标题",   24, 600},
+                         {"副标题", 18, 600},
+                         {"正文",   15, 400},
+                         {"注释",   12, 400}
+                })
+                {
+                    add(str("字体    ") + title, std::format("{} dp   ·   字重 {}", size, weight),
+                        [apply, size, weight]
+                        {
+                            apply({
+                                {"FontSize",   std::to_string(size)  },
+                                {"FontWeight", std::to_string(weight)}
+                            });
+                        });
+                }
+            }
+            if (editable("FontFamily"))
+            {
+                for (str family : {"Microsoft YaHei UI", "Segoe UI", "Consolas", "sans-serif", "monospace"})
+                {
+                    add("字体族    " + family, "FontFamily",
+                        [apply, family]
+                        {
+                            apply({
+                                {"FontFamily", Json(family).dump()}
+                            });
+                        });
+                }
+            }
+            if (editable("Glyph"))
+            {
+                for (str glyph : {"＋", "−", "✓", "×", "←", "→", "↑", "↓", "★", "⚙", "▶", "■"})
+                {
+                    add("图标    " + glyph, "Glyph",
+                        [apply, glyph]
+                        {
+                            apply({
+                                {"Glyph", Json(glyph).dump()}
+                            });
+                        });
+                }
+            }
+            if (editable("Stretch"))
+            {
+                for (str mode : {"Uniform", "UniformToFill", "Fill", "None"})
+                {
+                    add("图片缩放    " + mode, "Stretch",
+                        [apply, mode]
+                        {
+                            apply({
+                                {"Stretch", Json(mode).dump()}
+                            });
+                        });
+                }
+            }
+            if (editable("Source") && config.contains("theme"))
+            {
+                auto catalog = StudioProfile::read_theme(root, config["theme"].get<fs::path>());
+                if (catalog)
+                {
+                    for (auto &[key, path] : catalog->at("assets").items())
+                    {
+                        auto file = path.get<fs::path>();
+                        if (!std::set<fs::path> {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"}.contains(
+                                file.extension()) ||
+                            !StudioProfile::local(root, file))
+                        {
+                            continue;
+                        }
+                        add("图片    " + key, path.dump(),
+                            [this, key]
+                            {
+                                auto doc = take(projection->candidate(index.files[*active]));
+                                for (auto id : selected)
+                                {
+                                    auto status =
+                                        doc->set_expression(TypeDB::instance().snapshot(), doc->revision(), id,
+                                                            "Source", "resource(" + Json(key).dump() + ")", true);
+                                    if (!status)
+                                    {
+                                        note(status.error().message);
+                                        return;
+                                    }
+                                }
+                                commit_design(doc->text(), design_node);
+                                if (edited)
+                                {
+                                    keep_selection = selected;
+                                }
+                            });
+                    }
+                }
+            }
             if (!copied_properties.empty())
             {
                 str  names;
