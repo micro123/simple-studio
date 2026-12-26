@@ -8,7 +8,8 @@ from pathlib import Path
 
 import win32con as key
 import win32gui
-from project_navigation_win32 import View, launch
+from project_navigation_win32 import View, capture, launch
+from project_properties_win32 import check_row_alignment
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 exe = Path(sys.argv[1]).resolve()
@@ -27,11 +28,36 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as temp:
             wait("file=Main.gui")
             v = View(process, "Simple Studio - Project")
             time.sleep(0.3)
+            theme = "light" if light else "dark"
+
+            def shot(name):
+                time.sleep(0.38)
+                frame = capture(v)
+                frame.save(exe.parent / f"views-{theme}-{name}.png")
+                return [
+                    frame.getpixel((round(11 * v.scale), round(y * v.scale)))
+                    for y in (85, 146, 207, 268, 330)
+                ]
+
+            initial = shot("source")
             v.click(274, 72)
             wait("mode=canvas")
             time.sleep(0.3)
+            canvas = shot("canvas")
+            v.click(232, 115)
+            shot("tools")
+            for index, label in enumerate(
+                ("Button", "FlyoutButton", "HyperlinkButton")
+            ):
+                center = 289 + index * 28
+                cells = [("icon", 99, 124, center), (label, 126, 235, center)]
+                if index == 0:
+                    cells.append(("check", 73, 97, center))
+                check_row_alignment(v, cells, max_spread_px=1)
+            v.press(key.VK_ESCAPE)
+            time.sleep(0.3)
             v.click(1039, 690)
-            wait("子项间距 11 dp")
+            wait("640 × 123 dp")
             time.sleep(0.3)
             v.click(385, 168)
             wait("160 × 40 dp")
@@ -54,9 +80,32 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as temp:
             wait("Button  Apply")
             wait("mode=split")
             time.sleep(0.3)
+            split = shot("split")
+            check_row_alignment(
+                v,
+                [
+                    ("HorizontalAlignment", 771, 830, 569),
+                    ("Stretch", 891, 960, 569),
+                    ("Chevron", 1020, 1038, 569),
+                ],
+            )
+            v.click(274, 72)
+            wait("mode=canvas")
+            again = shot("again")
+            v.click(27, 207)
+            wait("mode=split")
+            restored = shot("restored")
             v.click(356, 72)
             wait("panel=Button.Text")
             time.sleep(0.3)
+            source = shot("code")
+            # Project, outline, properties, problems (a command), design.
+            off, on = canvas[3:]
+            assert off != on
+            assert initial == [on, on, off, off, off]
+            assert canvas == again == [off, off, off, off, on]
+            assert split == restored == [on, on, on, off, on]
+            assert source == [on, on, on, off, off]
             v.command("save")
             wait("已保存")
             content = page.read_bytes()

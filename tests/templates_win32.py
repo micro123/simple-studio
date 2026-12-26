@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
             assert page.read_bytes() == original
             if y == 558:
                 time.sleep(0.5)
-                v.click(210, 115)
+                v.click(230, 115)
                 time.sleep(0.4)
                 capture(v).save(exe.parent / "thumbs.png")
                 v.press(key.VK_ESCAPE)

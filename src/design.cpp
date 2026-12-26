@@ -1,3 +1,4 @@
+#include "toolbox.hpp"
 #include "workbench.hpp"
 #include <libsimple/native_gui/ui_catalog.hpp>
 #include <algorithm>
@@ -31,6 +32,7 @@ namespace StudioProject
         cancel_drag();
         canvas_only = full;
         take(dock->set_visibility(full ? Visibility::Collapsed : Visibility::Visible));
+        sync_panels();
         take(document_area->set_grid_rows({GridTrack::pixels(38), GridTrack::pixels(1),
                                            full ? GridTrack::star() : GridTrack::automatic(),
                                            full ? GridTrack::pixels(0) : GridTrack::star()}));
@@ -271,8 +273,8 @@ namespace StudioProject
                     {
                         label = node.name;
                     }
-                    names.push_back(str(std::min<size_t>(depth[node.id], 6) * 2, ' ') +
-                                    (node.dynamic ? "只读 " : "\ue612 ") + label);
+                    names.push_back(str(std::min<size_t>(depth[node.id], 6) * 2, ' ') + (node.dynamic ? "只读 " : "") +
+                                    control_icon(node.type) + "  " + label);
                 }
             }
             populate(*structure, std::move(names));

@@ -46,7 +46,7 @@ namespace StudioProject
         auto       shown  = [&](const str &key, Button &button)
         {
             const bool visible = !layout.hidden.contains(key);
-            take(button.set_style(visible && dock->item(key)->visible()
+            take(button.set_style(!canvas_only && visible && dock->item(key)->visible()
                                       ? StylePatch {.foreground = colors.info_text, .background = colors.info_surface}
                                       : StylePatch {}));
             return visible;

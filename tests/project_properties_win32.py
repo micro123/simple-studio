@@ -15,14 +15,10 @@ from project_navigation_win32 import View, capture, launch
 from project_preview_win32 import preview_window
 
 
-def check_row_alignment(view):
+def check_row_alignment(view, cells, *, max_spread_px=None):
     frame = capture(view).convert("L")
-    for label, left, right, center in [
-        ("Gap", 762, 806, 309),
-        ("14", 886, 961, 309),
-        ("Left", 770, 803, 376),
-        ("Right", 923, 952, 376),
-    ]:
+    centers = []
+    for label, left, right, center in cells:
         x, y, end, bottom = [
             round(v * view.scale) for v in (left, center - 9, right, center + 9)
         ]
@@ -35,6 +31,9 @@ def check_row_alignment(view):
         assert ink, label
         offset = (ink[1] + ink[3] - (bottom - y)) / (2 * view.scale)
         assert abs(offset) <= 2, (label, offset)
+        centers.append(y + (ink[1] + ink[3]) / 2)
+    if max_spread_px is not None:
+        assert max(centers) - min(centers) <= max_spread_px, (cells, centers)
 
 
 def check_paper(log):
@@ -100,7 +99,15 @@ def exercise(exe, root, light):
         view.click(758, 335)
         wait("panel=Panel.Padding")
         time.sleep(0.25)
-        check_row_alignment(view)
+        check_row_alignment(
+            view,
+            [
+                ("Gap", 762, 806, 309),
+                ("14", 886, 961, 309),
+                ("Left", 770, 803, 376),
+                ("Right", 923, 952, 376),
+            ],
+        )
         replace(920, 309, "8")
         view.click(784, 339)
         wait("panel=Panel.Gap")

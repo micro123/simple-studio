@@ -163,3 +163,22 @@ python -B tests/language_server_win32.py build-m6 "$env:STUDIO_PYTHON_HOME/pytho
 ~~~
 
 实测 clangd、basedpyright 和 Lua Language Server。三种语言均从未保存的 s.ampl 补全为 s.amplitude，保存后按 F12 跳到各自模块，插入下划线后保存并核对字节位置。C++ 头文件包含两个同名字段和中文注释，跳到第二个结构体。实看高亮、行号、候选、定义位置状态、键盘焦点和目标插入点。修复首轮请求早于依赖解析以及盘符冒号编码导致的错误定位。复跑查找替换、脚本调试实窗及 Studio CTest 11 项。
+
+### 画布面板状态、控件图标与属性行
+
+Windows 11 x64，MSVC Release，150% 桌面。基于 Studio e05fa4d、libsimple 25bfeae3 加本次修正。用同一份 examples/selection/Main.gui 副本在深浅主题中从源码进入画布，再切到拆分、画布、属性和源码。纯画布折叠停靠区，项目、大纲、属性按钮取消高亮，布局配置保留。点击侧栏面板回到拆分视图。问题按钮执行下一处问题命令。
+
+实看工具箱下拉项、选中勾号、按钮命中、控件树和属性区。下拉列表在 18 dp 图标栏内使用 17 dp 字形，Button、FlyoutButton 和 HyperlinkButton 在默认窗口下可同时看全。属性分类留出 104 dp，容纳三字选项和展开按钮。框架 PropertyGrid 表格模式的枚举和文本编辑器使用相同内边距、字号，属性名垂直居中。project_views_win32.py 通过实窗像素检查面板高亮、属性名、Stretch 和下拉箭头的位置，project_properties_win32.py 同时检查普通值和展开的四边距。长属性名在窄栏继续使用原有滚动显示。
+
+工具箱单行文字启用 TextBlock 的 CenterInk，按实际字形边界居中，避免行框中预留的下伸空间影响对齐。ComboBox 的勾号上下端点到行中心等距。原先 29 dp 行高在 150% 下是 43.5 个像素，改为 28 dp 后，100%、125%、150%、175%、200% 下的行高都为整数像素。未改变正文的默认基线。
+
+150% 实窗按各区域与底色的灰度差大于 64 的首末像素行取中点。深浅主题下 Button 勾号、图标与文字的纵坐标均为 433，FlyoutButton 图文均为 475.5，HyperlinkButton 图文均为 517.5。检查下拉展开、选中、Esc 关闭、模板键盘筛选和回车插入，未见裁切或遮挡。实窗回归允许同一行中心相差至多一个物理像素。studio_toolbox_alignment 使用实际工具箱行及图标字体离屏渲染九个中英文标签，按透明度通道大于 80 取边界。上述五档缩放的 45 组图文最大偏差为一个物理像素。仅 150% 使用实际桌面。
+
+~~~powershell
+$exe = "build-m6/simple-studio.exe"
+ctest --test-dir build-m6 -R studio_toolbox_alignment --output-on-failure
+python -B tests/project_views_win32.py $exe
+python -B tests/project_properties_win32.py $exe build-m6/simple-i18n.exe
+python -B tests/project_design_win32.py $exe
+python -B tests/templates_win32.py $exe
+~~~

@@ -119,6 +119,7 @@ if args.desktop:
     test("snap", workbench)
     test("layouts", workbench)
     test("project_selection", workbench)
+    test("property_table", workbench)
     test("resize", workbench)
     test("project_views", workbench)
     test("gesture", workbench)

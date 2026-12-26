@@ -34,7 +34,7 @@ endfunction()
 
 find_package(nlohmann_json 3.12 CONFIG REQUIRED)
 studio_executable(simple-studio src/main.cpp src/frame_panel.cpp src/trace_panel.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
-                  src/workspace.cpp src/design.cpp src/design_input.cpp src/design_component.cpp src/design_model.cpp
+                  src/workspace.cpp src/design.cpp src/design_input.cpp src/toolbox.cpp src/design_component.cpp src/design_model.cpp
                   src/selection_properties.cpp src/selection_panel.cpp src/design_options.cpp
                   src/resources.cpp src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
 # profile.hpp returns JSON by value. Every caller in a binary must agree on its layout.
@@ -114,6 +114,9 @@ if(BUILD_TESTING)
   add_test(NAME studio_design_commands
     COMMAND studio-design-tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/designer"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/project")
+  studio_executable(studio-toolbox-tests tests/toolbox_tests.cpp src/toolbox.cpp)
+  add_test(NAME studio_toolbox_alignment
+    COMMAND studio-toolbox-tests "${CMAKE_CURRENT_SOURCE_DIR}/ui/StudioIcons.ttf")
   studio_executable(studio-layout-tests tests/layout_tests.cpp)
   add_test(NAME studio_layout_values COMMAND studio-layout-tests)
   studio_executable(studio-trace-panel-tests tests/trace_panel_tests.cpp src/trace_panel.cpp)

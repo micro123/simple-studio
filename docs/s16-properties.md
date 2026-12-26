@@ -16,15 +16,15 @@
 ## 修改实例与共享样式
 
 1. 选中 Apply，输入 `fontsize`。名称筛选忽略英文大小写，分类可选全部、本地、布局、样式、附加和常规。「本地」只显示选区中至少有一个本地声明的属性。
-2. Apply 的字号由共享样式提供 16，实例覆盖为 20。把数值改为 22，点「应用」，只有 Apply 变化。按 Ctrl+Z 可撤销。
+2. Apply 的字号由共享样式提供 16，实例覆盖为 20。把数值改为 22，按 Enter，只有 Apply 变化。按 Ctrl+Z 可撤销。
 3. 再选 Apply 的 FontSize，点「重置」。本地声明被移除，两个按钮一起使用共享字号 16。来源行显示「2 处」和当前生效的样式层。
 4. 点「定位」回到源码，选中 `ActionStyle` 内的 `FontSize` 属性名。将其值改为 18。按 Shift+F9 重回画布，检查两个按钮的字号。用 Ctrl+S 保存，重新打开后复核。
-5. 按住 Ctrl 点击另一个按钮，筛选 `Width`。原宽度为 160 和 120，面板显示「混合值」。输入 146 后点「应用」，两处声明一起修改，保持多选。一次撤销或重做覆盖整个批次。
+5. 按住 Ctrl 点击另一个按钮，筛选 `Width`。原宽度为 160 和 120，面板显示「混合值」。输入 146 后按 Enter，两处声明一起修改，保持多选。一次撤销或重做覆盖整个批次。
 
 | 值类型 | 编辑方式 |
 | --- | --- |
 | 数值 | 在值单元格中输入数字，由正式属性转换和布局约束校验 |
-| 布尔、已登记枚举 | 从下拉选项选择，枚举名来自反射常量 |
+| 布尔、已登记枚举 | 选定后直接写入文档草稿，枚举名来自反射常量 |
 | 颜色 | 输入十六进制颜色或打开 RGBA 色板。在色板中可粘贴 HEX，应用后检查文档草稿 |
 | 边距与内边距 | 展开行后分别编辑左、上、右、下，或直接输入逗号分隔的值 |
 | 其他静态值 | 使用值类型的文本格式，字符串不带源码引号 |
@@ -77,3 +77,20 @@ Ctrl+Alt+A 提供标题、副标题、正文、注释的字号和字重组合，
 Windows 11、150% 实跑 `python -B tests/typography_win32.py build-m6/simple-studio.exe`。检查标题字号和字重、候选面板、旧字号复用及两次撤销的原文一致性。
 
 复测以 Studio f1cc671 加图片缩放修正、libsimple 25bfeae3 为基线。移除框架不接受的 Fill，保留 None、Uniform 和 UniformToFill。上面的实窗测试还通过大纲选择按钮、图标和图片，输入筛选词并按回车。实看 Consolas、星形、图片选框和属性面板，确认主题资源写为 resource("tile")，左右两端均显示测试图颜色。六次撤销后文件与原文逐字节相同。
+
+### 属性表单行编辑与枚举候选
+
+普通文本在单元格内输入，按 Enter 或移走焦点提交到文档草稿，按 Esc 恢复原值。未声明的尺寸显示 Auto。输入时占位提示消失，属性名、编辑区和下一行保持原位。普通文本和枚举不展开行内应用、取消按钮。面板底部保留原有操作区，颜色、四边距等专用编辑器保留显式操作。
+
+Windows 11 x64，MSVC Release，150% 桌面。基于 Studio e05fa4d、libsimple 25bfeae3 加工作区修正。运行以下实窗测试。
+
+~~~powershell
+$exe = "build-m6/simple-studio.exe"
+python -B tests/property_table_win32.py $exe
+python -B tests/project_selection_win32.py $exe
+python -B tests/project_views_win32.py $exe
+python -B tests/project_properties_win32.py $exe build-m6/simple-i18n.exe
+python -B tests/project_design_win32.py $exe
+~~~
+
+深浅主题均通过。用 selection 示例副本移除显式高度，实看 Height、MaxHeight 和 MaxWidth 的属性名、Auto、光标和选中底色。Esc 取消 75 后输入 85，分别用回车和失焦提交。数字锁开启时主键盘回车正常提交。展开 Visibility 时选区和说明跟随当前行。纯文字候选从 40 dp 改为 28 dp，实看勾号、三项文字与弹层边界，按 Esc 关闭，再展开并点击 Hidden。提交后属性移入本地分组，选中项完整可见。保存后核对声明，单次撤销再保存，与初始文件逐字节一致。同步复测混合值批量写入与撤销、样式定位、四边距、画布操作及源码属性编辑。本次实窗只覆盖 150%。

@@ -279,8 +279,8 @@ component Main {
                         ColumnSpec: "*"; RowSpec: "31,*,28,28"; Gap: 5; Padding: "10 9"; Style: "Side";
                         Row {
                             Gap: 6;
-                            ComboBox Toolbox { Width: 162; MinWidth: 0; MinHeight: 0; SemanticName: "搜索控件或分类"; Style: "Paper"; Padding: 4; BorderWidth: 1; CornerRadius: 4; }
-                            Button InsertNode { SemanticName: "添加"; Width: 72; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "Focus"; Disabled: "DisabledTool";
+                            ComboBox Toolbox { Width: 186; MinWidth: 0; MinHeight: 0; SemanticName: "搜索控件或分类"; Style: "Paper"; Padding: 4; BorderWidth: 1; CornerRadius: 4; }
+                            Button InsertNode { SemanticName: "添加"; Width: 48; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "Focus"; Disabled: "DisabledTool";
                                 TextBlock { Text: "添加"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                             }
                         }
@@ -456,7 +456,7 @@ component PropertyPane {
                         }
                     }
                     Grid {
-                        ColumnSpec: "78,32,*"; RowSpec: "*"; Gap: 5;
+                        ColumnSpec: "104,32,*"; RowSpec: "*"; Gap: 5;
                         ComboBox AttributeCategory { MinWidth: 0; MinHeight: 0; SemanticName: "属性分类"; Padding: 4; Style: "Paper"; BorderWidth: 1; CornerRadius: 4; }
                         TextBlock { Text: "筛选"; Style: "Muted"; VerticalAlignment: "Center"; HorizontalAlignment: "Center"; Wrap: false; }
                         TextBox AttributeSearch { MinWidth: 0; MinHeight: 0; SemanticName: "筛选属性名"; Padding: 4; Style: "Paper"; BorderWidth: 1; CornerRadius: 4; }

@@ -187,6 +187,284 @@ for code, (name, polygons) in enumerate(
     )
 
 
+# Toolbox and structure tree share these glyphs. See control_icon in design.cpp.
+icons.update(
+    {
+        0xE640: ("controlBorder", frame(3, 3, 21, 21, 3)),
+        0xE641: (
+            "controlCanvas",
+            stroke((4, 9), (4, 4), (9, 4))
+            | stroke((15, 20), (20, 20), (20, 15))
+            | stroke((5, 19), (7, 13), (17, 3), (21, 7), (11, 17), (5, 19)),
+        ),
+        0xE642: (
+            "controlGrid",
+            frame(3, 3, 21, 21) | stroke((3, 11), (21, 11)) | stroke((11, 3), (11, 21)),
+        ),
+        0xE643: (
+            "controlPanel",
+            stroke((2, 8), (12, 3), (22, 8), (12, 13), (2, 8))
+            | stroke((3, 12), (12, 17), (21, 12))
+            | stroke((3, 16), (12, 21), (21, 16)),
+        ),
+        0xE644: ("controlRow", frame(2, 5, 8, 19, 1) | frame(12, 5, 22, 19, 1)),
+        0xE645: (
+            "controlButton",
+            stroke(
+                (9, 17), (4, 17), (2, 15), (2, 6), (4, 4), (20, 4), (22, 6), (22, 12)
+            )
+            | Polygon([(11, 9), (21, 15), (16, 16), (14, 21)])
+            | stroke((16, 16), (20, 21)),
+        ),
+        0xE646: (
+            "controlFlyout",
+            frame(2, 5, 22, 19, 2)
+            | stroke((6, 12), (10, 12))
+            | stroke((14, 10), (17, 14), (20, 10)),
+        ),
+        0xE647: (
+            "controlLink",
+            arc(8, 16, 5, 45, 225)
+            | stroke((4.5, 12.5), (7, 10))
+            | stroke((11.5, 19.5), (14, 17))
+            | arc(16, 8, 5, 225, 405)
+            | stroke((12.5, 4.5), (10, 7))
+            | stroke((19.5, 11.5), (17, 14))
+            | stroke((8, 16), (16, 8)),
+        ),
+        0xE648: ("controlRadio", arc(12, 12, 9, 0, 360) | Point(12, 12).buffer(4)),
+        0xE649: (
+            "controlRepeat",
+            arc(12, 12, 8, 5, 150)
+            | arc(12, 12, 8, 185, 330)
+            | stroke((14, 9), (20, 9), (20, 3))
+            | stroke((4, 21), (4, 15), (10, 15)),
+        ),
+        0xE64A: (
+            "controlSplit",
+            frame(2, 5, 22, 19)
+            | stroke((12, 5), (12, 19))
+            | stroke((15, 11), (17, 14), (19, 11)),
+        ),
+        0xE64B: (
+            "controlToggle",
+            frame(2, 6, 22, 18, 5.9) | Point(15.7, 12).buffer(3.2),
+        ),
+        0xE64C: (
+            "controlSegment",
+            frame(2, 6, 22, 18) | box(2, 6, 9, 18) | stroke((15, 6), (15, 18)),
+        ),
+        0xE64D: (
+            "controlCheck",
+            frame(3, 3, 21, 21) | stroke((7, 12), (11, 16), (17, 8)),
+        ),
+        0xE64E: (
+            "controlText",
+            stroke((4, 7), (4, 4), (20, 4), (20, 7))
+            | stroke((12, 4), (12, 20))
+            | stroke((8, 20), (16, 20)),
+        ),
+        0xE64F: (
+            "controlEntry",
+            frame(2, 6, 22, 18)
+            | stroke((6, 3), (10, 3))
+            | stroke((8, 3), (8, 21))
+            | stroke((6, 21), (10, 21)),
+        ),
+        0xE650: (
+            "controlParagraph",
+            stroke((3, 5), (21, 5))
+            | stroke((3, 10), (17, 10))
+            | stroke((3, 15), (21, 15))
+            | stroke((3, 20), (14, 20)),
+        ),
+        0xE651: (
+            "controlNumber",
+            stroke((10, 3), (6, 21))
+            | stroke((18, 3), (14, 21))
+            | stroke((4, 9), (21, 9))
+            | stroke((3, 15), (20, 15)),
+        ),
+        0xE652: (
+            "controlPassword",
+            frame(4, 10, 20, 21)
+            | arc(12, 8, 5, 180, 360)
+            | stroke((7, 8), (7, 10))
+            | stroke((17, 8), (17, 10))
+            | stroke((12, 14), (12, 17)),
+        ),
+        0xE653: (
+            "controlSlider",
+            stroke((2, 12), (7, 12))
+            | arc(11, 12, 4, 0, 360)
+            | stroke((15, 12), (22, 12)),
+        ),
+        0xE654: (
+            "controlRange",
+            stroke((2, 12), (22, 12)) | frame(5, 7, 8, 17, 1) | frame(16, 7, 19, 17, 1),
+        ),
+        0xE655: (
+            "controlImage",
+            frame(2, 4, 22, 20)
+            | Point(8, 9).buffer(2)
+            | stroke((3, 17), (8, 13), (11, 16), (16, 10), (22, 16)),
+        ),
+        0xE656: (
+            "controlStar",
+            Polygon(
+                [
+                    (12, 2),
+                    (15, 8),
+                    (22, 9),
+                    (17, 14),
+                    (18, 21),
+                    (12, 18),
+                    (6, 21),
+                    (7, 14),
+                    (2, 9),
+                    (9, 8),
+                ]
+            ).boundary.buffer(1),
+        ),
+        0xE657: (
+            "controlCalendar",
+            frame(3, 5, 21, 21)
+            | stroke((3, 10), (21, 10))
+            | stroke((8, 3), (8, 7))
+            | stroke((16, 3), (16, 7))
+            | box(7, 13, 11, 17),
+        ),
+        0xE658: (
+            "controlClock",
+            arc(12, 12, 9, 0, 360) | stroke((12, 6), (12, 12), (16, 14)),
+        ),
+        0xE659: (
+            "controlColor",
+            stroke((12, 2), (5, 12))
+            | stroke((12, 2), (19, 12))
+            | arc(12, 14, 7, 345, 555)
+            | stroke((12, 17), (14, 16)),
+        ),
+        0xE65A: (
+            "controlList",
+            union_all(
+                [Point(4, y).buffer(1.5) | stroke((9, y), (21, y)) for y in (5, 12, 19)]
+            ),
+        ),
+        0xE65B: (
+            "controlTable",
+            frame(2, 4, 22, 20)
+            | stroke((2, 9), (22, 9))
+            | stroke((2, 14), (22, 14))
+            | stroke((9, 4), (9, 20)),
+        ),
+        0xE65C: (
+            "controlTree",
+            frame(2, 2, 8, 8, 1)
+            | stroke((5, 8), (5, 19), (12, 19))
+            | stroke((5, 12), (12, 12))
+            | box(12, 10, 21, 14)
+            | box(12, 17, 21, 21),
+        ),
+        0xE65D: (
+            "controlChart",
+            stroke((3, 3), (3, 21), (22, 21))
+            | stroke((7, 15), (12, 10), (15, 13), (21, 5)),
+        ),
+        0xE65E: (
+            "controlPie",
+            arc(11, 13, 9, 0, 270)
+            | stroke((11, 4), (11, 13), (20, 13))
+            | stroke((15, 2), (15, 9), (22, 9))
+            | arc(15, 9, 7, 270, 360),
+        ),
+        0xE65F: (
+            "controlPulse",
+            stroke((2, 12), (6, 12), (9, 4), (14, 20), (17, 12), (22, 12)),
+        ),
+        0xE660: (
+            "controlGauge",
+            arc(12, 14, 9, 150, 390)
+            | stroke((12, 14), (17, 8))
+            | Point(12, 14).buffer(2),
+        ),
+        0xE661: ("controlProgress", frame(2, 8, 22, 16, 3) | box(3, 9, 13, 15)),
+        0xE662: ("controlRing", arc(12, 12, 9, -60, 210)),
+        0xE663: (
+            "controlPopup",
+            stroke(
+                (3, 4), (21, 4), (21, 16), (12, 16), (6, 21), (6, 16), (3, 16), (3, 4)
+            )
+            | stroke((8, 10), (16, 10)),
+        ),
+        0xE664: (
+            "controlTabs",
+            frame(2, 4, 22, 20) | stroke((2, 10), (22, 10)) | stroke((10, 4), (10, 10)),
+        ),
+        0xE665: (
+            "controlDock",
+            frame(2, 4, 22, 20) | stroke((9, 4), (9, 20)) | stroke((9, 14), (22, 14)),
+        ),
+        0xE666: ("controlExpand", stroke((5, 9), (12, 16), (19, 9))),
+        0xE667: (
+            "controlScroll",
+            frame(3, 3, 21, 21) | stroke((16, 4), (16, 20)) | stroke((19, 7), (19, 12)),
+        ),
+        0xE668: (
+            "controlNodes",
+            stroke((6, 6), (18, 18))
+            | stroke((6, 6), (6, 18), (18, 18))
+            | Point(6, 6).buffer(3.5)
+            | Point(18, 18).buffer(3.5)
+            | Point(6, 18).buffer(3.5),
+        ),
+        0xE669: ("controlUser", arc(12, 8, 5, 0, 360) | arc(12, 21, 8, 180, 360)),
+        0xE66A: ("controlFolder", icons[0xE60E][1]),
+        0xE66B: (
+            "controlForm",
+            stroke((2, 7), (7, 7))
+            | stroke((2, 17), (7, 17))
+            | frame(11, 3, 22, 10, 1)
+            | frame(11, 14, 22, 21, 1),
+        ),
+        0xE66C: ("controlActions", frame(2, 7, 10, 17, 1) | frame(14, 7, 22, 17, 1)),
+        0xE66D: (
+            "controlCard",
+            frame(2, 4, 22, 20) | stroke((6, 9), (12, 9)) | stroke((6, 14), (18, 14)),
+        ),
+        0xE66E: (
+            "controlWrap",
+            stroke((2, 5), (21, 5))
+            | stroke((2, 11), (17, 11))
+            | arc(17, 15, 4, 270, 450)
+            | stroke((17, 19), (9, 19))
+            | stroke((12, 16), (9, 19), (12, 22)),
+        ),
+        0xE66F: (
+            "controlSteps",
+            stroke((4, 12), (20, 12))
+            | union_all([Point(x, 12).buffer(2.8) for x in (4, 12, 20)]),
+        ),
+        0xE670: (
+            "controlKeyboard",
+            frame(2, 5, 22, 19)
+            | stroke((8, 15), (16, 15))
+            | union_all([Point(x, 10).buffer(1.4) for x in (6, 10, 14, 18)]),
+        ),
+        0xE671: (
+            "controlTag",
+            stroke((3, 3), (12, 3), (22, 13), (13, 22), (3, 12), (3, 3))
+            | Point(8, 8).buffer(1.8),
+        ),
+        0xE672: ("controlSeparator", stroke((3, 12), (21, 12))),
+        0xE673: (
+            "controlWindow",
+            frame(2, 3, 22, 21) | stroke((2, 8), (22, 8)) | Point(6, 5.5).buffer(1.2),
+        ),
+    }
+)
+
+
 def glyph(shape):
     pen = TTGlyphPen(None)
     shape = orient_polygons(shape.simplify(0.05))
