@@ -24,6 +24,7 @@ namespace StudioProject
     {
         size_t                           parent {}, slot {SIZE_MAX};
         std::vector<std::pair<str, str>> attributes;
+        bool                             duplicate {};
     };
 
     Result<size_t> place_node(UiSourceBuffer &doc, size_t moving, const Placement &, const str &type);

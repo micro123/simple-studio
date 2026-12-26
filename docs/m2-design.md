@@ -89,3 +89,9 @@ python -B tests/project_events_win32.py build-m6/simple-studio.exe build-m6/_dep
 ```
 
 两组实窗通过。临时计数器复用 Action，第一处绑定 Chosen、撤销重做并覆盖 label，保存重开后定位定义。另提取标题，确认撤销未写清单或新文件，重做保存后以 Lua 宿主实跑。Next 不改变计数，Add 使 0 变成 1。实看浅色事件菜单、输入焦点、实例覆盖、定义、深色差异和运行画面，鼠标和回车均能完成操作，菜单和差异内容可读，实际应用两个按钮均完整显示。截图在构建目录复跑生成。
+
+## M26 画布导航和拖动复制
+
+选择画布控件后，0 恢复实际尺寸、1 适应画布、2 缩放到当前控件。空格加拖动平移，Ctrl 点击保持多选，Ctrl 从控件内部拖到目标位置复制，拖动尺寸手柄仍调整尺寸。复用 UiSourceBuffer 的复制、粘贴和排序，在临时候选文档处理目标布局，最后写回一次。动态或组件子树仍按框架合同拒绝复制。
+
+Windows x64、150% 下运行 `python -B tests/gesture_win32.py build-m6/simple-studio.exe`，并复测 project_selection_win32、project_views_win32 和 studio_design_commands。初次放大时右侧手柄裁切，改为同时更新缩放和偏移，复看 445% 时左右手柄均可见。复制后的控件名独立，一次撤销并保存后源码逐字节恢复。

@@ -159,6 +159,10 @@ component Main { Panel {
         return 1;
     }
     check(place_node(**list, 4, {1, 0}, {}) == 2 && (*list)->snapshot()->nodes[1].name == "C", "sibling order");
+    check(place_node(**list, 2, {.parent = 1, .slot = 1, .duplicate = true}, {}) == 3 &&
+              (*list)->snapshot()->nodes.size() == 5 && (*list)->snapshot()->nodes[1].name == "C" &&
+              (*list)->snapshot()->nodes[2].name != "C",
+          "drag copy preserves origin and allocates unique name");
     for (auto entry : {"Main.gui", "Good.gui"})
     {
         auto broken = read(fs::canonical(argv[2]), entry);

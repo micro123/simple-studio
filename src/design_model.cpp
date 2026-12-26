@@ -140,6 +140,20 @@ namespace StudioProject
             }
             id = *inserted;
         }
+        else if (place.duplicate)
+        {
+            auto copy = doc.copy_node(types, doc.revision(), moving);
+            if (!copy)
+            {
+                return std::unexpected(copy.error());
+            }
+            auto pasted = doc.paste_child(types, doc.revision(), parent, *copy);
+            if (!pasted)
+            {
+                return std::unexpected(pasted.error());
+            }
+            id = *pasted;
+        }
         else if (src->nodes[moving - 1].parent != parent)
         {
             auto &node = src->nodes[moving - 1];

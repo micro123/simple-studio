@@ -317,7 +317,7 @@ namespace StudioProject
             Point         start, scroll;
             size_t        node {};
             PreviewHandle handle {};
-            bool          pan {}, box {}, palette {}, moved {};
+            bool          pan {}, box {}, palette {}, moved {}, duplicate {};
         };
 
         std::optional<Gesture>          gesture;
@@ -325,7 +325,7 @@ namespace StudioProject
         std::optional<Extraction>       proposed, extraction;
         std::optional<size_t>           definition;
         u64                             design_generation {};
-        bool                            metrics_pending {};
+        bool                            metrics_pending {}, space_pan {};
         void                            toggle_design();
         void                            sync_design();
         void                            pick_design(size_t node, bool extend = false);

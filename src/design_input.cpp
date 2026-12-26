@@ -154,6 +154,15 @@ namespace StudioProject
         take(links.add(structure->input.connect(
             [this](InputEvent &event)
             {
+                if (event.kind == InputEvent::Kind::Blur)
+                {
+                    space_pan = false;
+                }
+                if (event.kind == InputEvent::Kind::Key && event.key == Platform::Key::Space)
+                {
+                    space_pan     = event.pressed;
+                    event.handled = true;
+                }
                 if (event.kind == InputEvent::Kind::Key && event.pressed && !event.handled)
                 {
                     pending.push_back(
@@ -197,6 +206,11 @@ namespace StudioProject
     {
         using K = Platform::Key;
         using E = StructureEdit;
+        if (event.key == K::Space)
+        {
+            space_pan = event.pressed;
+            return;
+        }
         if (!current_design() || !event.pressed)
         {
             return;
@@ -246,6 +260,36 @@ namespace StudioProject
         else if (event.key == K::Digit0)
         {
             zoom(1);
+        }
+        else if (event.key == K::Digit1)
+        {
+            zoom(0);
+        }
+        else if (event.key == K::Digit2 && mounted.contains(design_node))
+        {
+            auto tree = window.inspect({.root = viewport->id()});
+            if (!tree || tree->nodes.empty())
+            {
+                return;
+            }
+            auto it = std::ranges::find(tree->nodes, mounted.at(design_node), &DiagnosticNode::id);
+            if (it == tree->nodes.end() || it->bounds.width <= 0 || it->bounds.height <= 0)
+            {
+                return;
+            }
+            auto view   = tree->nodes.front().bounds;
+            auto box    = it->bounds;
+            auto old    = viewport->zoom();
+            auto offset = viewport->scroll();
+            auto factor =
+                std::clamp(old * std::min((view.width - 32) / box.width, (view.height - 32) / box.height), .25f, 8.f);
+            auto ratio = factor / old;
+            take(viewport->change_view(
+                {std::max(0.f, (offset.x + box.x - view.x + box.width / 2) * ratio - view.width / 2),
+                 std::max(0.f, (offset.y + box.y - view.y + box.height / 2) * ratio - view.height / 2)},
+                factor));
+            take(zoom_label->set_text(std::format("{:.0f}%", factor * 100)));
+            metrics_pending = report = true;
         }
         else if (event.key == K::Backspace)
         {
@@ -413,11 +457,13 @@ namespace StudioProject
             {
                 window.focus(structure->id());
             }
-            if (id && !box && !e.button)
+            const bool pan  = e.button == 2 || (!palette && space_pan);
+            const bool copy = ctrl && !palette && !pan && !box && id && input.handle == PreviewHandle::None;
+            if (id && !box && !e.button && !pan && !copy)
             {
                 pick_design(id, ctrl);
             }
-            gesture = Gesture {input.stamp, p, viewport->scroll(), id, input.handle, e.button == 2, box, palette};
+            gesture = Gesture {input.stamp, p, viewport->scroll(), id, input.handle, pan, box, palette, false, copy};
             return;
         }
         if (!gesture || gesture->palette != palette)
@@ -436,6 +482,10 @@ namespace StudioProject
             if (e.kind == K::Up)
             {
                 cancel_drag();
+                if (g.duplicate)
+                {
+                    pick_design(g.node, true);
+                }
             }
             return;
         }
@@ -482,7 +532,7 @@ namespace StudioProject
             }
             return;
         }
-        if (!palette && (!g.node || selected.size() != 1 || g.node != design_node))
+        if (!palette && !g.duplicate && (!g.node || selected.size() != 1 || g.node != design_node))
         {
             return;
         }
@@ -540,8 +590,9 @@ namespace StudioProject
         auto     &layout = *geometry;
         auto      scale  = layout.local_scale;
         Placement place {parent};
-        Rect      box   = layout.content;
-        auto      value = [&](str name, float v)
+        place.duplicate = g.duplicate;
+        Rect box        = layout.content;
+        auto value      = [&](str name, float v)
         {
             place.attributes.emplace_back(name, std::format("{:.0f}", std::max(0.f, v)));
         };
@@ -620,7 +671,7 @@ namespace StudioProject
             place.slot = 0;
             for (auto &sibling : src->nodes)
             {
-                if (sibling.parent == parent && sibling.id != g.node)
+                if (sibling.parent == parent && (g.duplicate || sibling.id != g.node))
                 {
                     if (!mounted.contains(sibling.id))
                     {
@@ -697,9 +748,12 @@ namespace StudioProject
         guides->request_redraw();
         (void)window.preview_outline(box, input.stamp);
         auto &target = src->nodes[parent - 1];
-        take(design_status->set_text(
-            std::format("{}  {} {}    {:.0f} × {:.0f} dp    间距 {:.0f} dp", resize ? "调整" : "放入", target.type,
-                        target.name, box.width / scale.x, box.height / scale.y, find(mounted.at(parent))->layout.gap)));
+        take(design_status->set_text(std::format("{}  {} {}    {:.0f} × {:.0f} dp    间距 {:.0f} dp",
+                                                 resize        ? "调整"
+                                                 : g.duplicate ? "复制到"
+                                                               : "放入",
+                                                 target.type, target.name, box.width / scale.x, box.height / scale.y,
+                                                 find(mounted.at(parent))->layout.gap)));
         report = true;
     }
 } // namespace StudioProject
