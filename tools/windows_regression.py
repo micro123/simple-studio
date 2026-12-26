@@ -74,6 +74,7 @@ if args.desktop:
     for name in (
         "dock_documents",
         "structure_commands",
+        "tree_reveal",
         "grid_designer",
         "property_state",
         "named_style",

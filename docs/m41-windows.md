@@ -40,3 +40,19 @@ python -B tests/window_corners_win32.py build-m6/simple-studio.exe build-m6/corn
 ```
 
 150% 桌面实看深浅主题各三张合成画面。普通与还原尺寸均为 1620 × 1110，四角均呈圆弧，状态栏底色与外框贴合。最大化时可见工作区为 3840 × 2088，四角贴边。标题图标、关闭按钮和底部编码文字完整。脚本同时核对系统偏好、最大化状态、原位还原及四角背景色，六组均通过。未实测不支持圆角的系统。
+
+## M41.1 控件树自动展开与只读状态
+
+Studio 952582a 加本节改动，libsimple f359a83f，Windows 11 x64、MSVC Release、144 DPI。使用独立桌面上的真实应用窗口，鼠标和键盘消息由测试发送。长名称真实悬停沿用上节交互桌面实测。
+
+```powershell
+cmake --build build-m6 --target simple-studio
+foreach ($name in 'project_structure','tree_reveal','structure_commands') {
+    python -B tests/isolated_win32.py "tests/${name}_win32.py" build-m6/simple-studio.exe "build-m6/p1/final-$name"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+```
+
+- 深浅主题分别打开包含组件实例和条件分支的 16 行页面。核对箭头、图标、名称、类型、实例与动态只读标记，按 Delete 拒绝删除动态分支。折叠 Group 后剩五行。从画布点选 Target 后自动展开并滚至末行。实看蓝色焦点框、树中最后一行、画布边缘与源码高亮。上下键可在 Item9 和 Target 间移动。
+- 首次自动展开后状态栏仍显示五行。本次在自动展开时更新行数并安排工作区保存，复测显示 16 行，重跑折叠恢复和结构命令通过。初版测试将 Canvas.X 当作组件输入，挂载失败，改用普通面板承载组件。
+- 提取 Heading 后在项目树打开未保存的 NewPart.gui，控件树显示只读，结构命令禁用，Delete 收到只读提示。放弃草稿退出，原始页面字节不变，磁盘未创建新组件。属性表仍显示英文只读说明，留在 M41.2 处理。工作台 CTest 12/12。

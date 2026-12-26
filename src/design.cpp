@@ -300,6 +300,8 @@ namespace StudioProject
                 tabs.at(*active).folded.erase(tree_keys.at(id));
             }
             refresh_structure();
+            schedule_checkpoint();
+            note(std::format("控件树    {} 行", tree_rows.size()));
             it = std::ranges::find(tree_rows, design_node, &StructureRow::node);
         }
         auto             row = it - tree_rows.begin();
