@@ -359,6 +359,164 @@ namespace StudioProject
             }
             auto snapshot = index.files[*active].session.document()->snapshot();
             auto parent   = snapshot->nodes.at(design_node - 1).parent;
+            if (canvas_ready && mounted.contains(design_node) && index.files[*active].session.path())
+            {
+                auto live = mounted.at(design_node);
+                if (selected.size() > 1 && editable("Width") && editable("Height"))
+                {
+                    auto tree = window.inspect({.root = live});
+                    if (tree && !tree->nodes.empty())
+                    {
+                        auto box    = tree->nodes.front().bounds;
+                        auto width  = std::format("{:.0f}", box.width / viewport->zoom());
+                        auto height = std::format("{:.0f}", box.height / viewport->zoom());
+                        add("统一宽度", width + " dp    以主选项为准",
+                            [apply, width]
+                            {
+                                apply({
+                                    {"Width", width}
+                                });
+                            });
+                        add("统一高度", height + " dp    以主选项为准",
+                            [apply, height]
+                            {
+                                apply({
+                                    {"Height", height}
+                                });
+                            });
+                        add("统一尺寸", width + " × " + height + " dp    以主选项为准",
+                            [apply, width, height]
+                            {
+                                apply({
+                                    {"Width",  width },
+                                    {"Height", height}
+                                });
+                            });
+                    }
+                }
+                auto  grid      = window.preview_layout(live);
+                auto *container = dynamic_cast<Container *>(window.find(live));
+                if (selected.size() == 1 && grid && grid->flow == Flow::Grid && container)
+                {
+                    for (bool columns : {true, false})
+                    {
+                        const str   label  = columns ? "列" : "行";
+                        auto        spec   = columns ? container->grid_columns() : container->grid_rows();
+                        const auto &bounds = columns ? grid->columns : grid->rows;
+                        if (!editable(columns ? "ColumnSpec" : "RowSpec"))
+                        {
+                            continue;
+                        }
+                        auto change = [this, columns](size_t slot, std::optional<GridTrack> track)
+                        {
+                            auto *control = dynamic_cast<Container *>(window.find(mounted.at(design_node)));
+                            auto  current = columns ? control->grid_columns() : control->grid_rows();
+                            std::vector<GridTrack> next(current.begin(), current.end());
+                            std::optional<size_t>  removed;
+                            if (!track)
+                            {
+                                next.erase(next.begin() + slot);
+                                removed = slot;
+                            }
+                            else if (slot == next.size())
+                            {
+                                next.push_back(*track);
+                            }
+                            else
+                            {
+                                next[slot] = *track;
+                            }
+                            auto doc    = take(projection->candidate(index.files[*active]));
+                            auto status = edit_tracks(*doc, design_node, columns, std::move(next), removed);
+                            if (!status)
+                            {
+                                note(status.error().message);
+                                return;
+                            }
+                            commit_design(doc->text(), design_node);
+                        };
+                        add("追加" + label, "末尾增加一条比例轨道",
+                            [change, n = spec.size()]
+                            {
+                                change(n, GridTrack::star());
+                            });
+                        for (size_t i = 0; i < std::min(spec.size(), bounds.size()); ++i)
+                        {
+                            auto dp     = columns ? bounds[i].width / grid->local_scale.x
+                                                  : bounds[i].height / grid->local_scale.y;
+                            auto prefix = std::format("第 {} {}    ", i + 1, label);
+                            auto detail = std::format(
+                                "实际 {:.1f} dp    ·    {}", dp,
+                                spec[i].unit == GridUnit::Auto
+                                    ? str("Auto")
+                                    : std::format("{}{}", spec[i].value, spec[i].unit == GridUnit::Star ? "*" : " dp"));
+                            add(prefix + "自动", detail,
+                                [change, i]
+                                {
+                                    change(i, GridTrack::automatic());
+                                });
+                            add(prefix + "固定", detail,
+                                [change, i, dp]
+                                {
+                                    change(i, GridTrack::pixels(dp));
+                                });
+                            add(prefix + "比例", detail,
+                                [change, i]
+                                {
+                                    change(i, GridTrack::star());
+                                });
+                            if (spec.size() > 1)
+                            {
+                                add(prefix + "删除", "后续子项前移，跨轨子项缩短，独占子项需先移走",
+                                    [change, i]
+                                    {
+                                        change(i, {});
+                                    });
+                            }
+                        }
+                    }
+                }
+                if (parent && selected.size() == 1 && mounted.contains(parent))
+                {
+                    auto layout = window.preview_layout(mounted.at(parent));
+                    if (layout && layout->flow == Flow::Grid)
+                    {
+                        const auto &cell   = window.find(live)->layout();
+                        auto        column = cell.column.value_or(0), row = cell.row.value_or(0);
+                        if (cell.column && column + cell.column_span < layout->columns.size())
+                        {
+                            add("向右合并单元格", "增加一列跨度，保留相邻控件",
+                                [apply, n = cell.column_span + 1]
+                                {
+                                    apply({
+                                        {"Grid.ColumnSpan", std::to_string(n)}
+                                    });
+                                });
+                        }
+                        if (cell.row && row + cell.row_span < layout->rows.size())
+                        {
+                            add("向下合并单元格", "增加一行跨度，保留相邻控件",
+                                [apply, n = cell.row_span + 1]
+                                {
+                                    apply({
+                                        {"Grid.RowSpan", std::to_string(n)}
+                                    });
+                                });
+                        }
+                        if (cell.column_span > 1 || cell.row_span > 1)
+                        {
+                            add("拆分单元格", "恢复为一行一列",
+                                [apply]
+                                {
+                                    apply({
+                                        {"Grid.ColumnSpan", "1"},
+                                        {"Grid.RowSpan",    "1"}
+                                    });
+                                });
+                        }
+                    }
+                }
+            }
             if (parent && editable("Flex") &&
                 std::ranges::all_of(selected,
                                     [&](auto id)

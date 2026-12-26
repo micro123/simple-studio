@@ -383,6 +383,8 @@ namespace StudioProject
             size_t        node {};
             PreviewHandle handle {};
             bool          pan {}, box {}, palette {}, moved {}, duplicate {};
+            size_t        boundary {};
+            bool          columns {};
         };
 
         std::optional<Gesture>          gesture;

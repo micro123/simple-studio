@@ -150,8 +150,8 @@ namespace StudioProject
                 }
             })));
         take(tree->set_factory(
-            [this, tree, tip,
-             hint](const SequenceRow &source, Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
+            [this, tree, tip, hint](const SequenceRow           &source,
+                                    Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
             {
                 const auto &item = tree_rows.at(source.source_row);
                 auto        row  = take(tree->make_list_row(source, snapshot->info(), item.caption,
@@ -592,6 +592,10 @@ namespace StudioProject
             std::format("设计    {}  {}    ·    {:.0f} × {:.0f} dp    宽 {:.0f}–{}    高 {:.0f}–{}", node.type,
                         node.name, item->bounds.width / viewport->zoom(), item->bounds.height / viewport->zoom(),
                         layout.min_width, limit(layout.max_width), layout.min_height, limit(layout.max_height));
+        if (node.type == "Grid")
+        {
+            label += "    拖动行列边界调整尺寸";
+        }
         if (selected.size() > 1)
         {
             label = std::format("已选 {} 项    ", selected.size()) + label;
@@ -713,6 +717,32 @@ namespace StudioProject
             }
             const bool pan  = e.button == 2 || (!palette && space_pan);
             const bool copy = ctrl && !palette && !pan && !box && id && input.handle == PreviewHandle::None;
+            if (!palette && !box && !pan && !ctrl && !e.button && selected.size() == 1 &&
+                mounted.contains(design_node) && src->nodes[design_node - 1].type == "Grid")
+            {
+                auto grid = window.preview_layout(mounted.at(design_node));
+                if (grid && grid->flow == Flow::Grid && grid->clip.contains(p) && grid->content.contains(p))
+                {
+                    for (bool columns : {true, false})
+                    {
+                        auto &tracks = columns ? grid->columns : grid->rows;
+                        for (size_t i = 1; i < tracks.size(); ++i)
+                        {
+                            auto &a = tracks[i - 1], &b = tracks[i];
+                            float edge = columns ? (a.x + a.width + b.x) / 2 : (a.y + a.height + b.y) / 2;
+                            if (std::abs((columns ? p.x : p.y) - edge) <= 4)
+                            {
+                                gesture = Gesture {.stamp    = input.stamp,
+                                                   .start    = p,
+                                                   .node     = design_node,
+                                                   .boundary = i,
+                                                   .columns  = columns};
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
             if (id && !box && !e.button && !pan && !copy)
             {
                 pick_design(id, ctrl);
@@ -748,6 +778,57 @@ namespace StudioProject
         if (release)
         {
             cancel_drag();
+        }
+        if (g.boundary)
+        {
+            auto  grid      = window.preview_layout(mounted.at(g.node));
+            auto *container = dynamic_cast<Container *>(window.find(mounted.at(g.node)));
+            if (!grid || !container)
+            {
+                return;
+            }
+            const auto &bounds = g.columns ? grid->columns : grid->rows;
+            const auto &a = bounds[g.boundary - 1], &b = bounds[g.boundary];
+            auto        scale = g.columns ? grid->local_scale.x : grid->local_scale.y;
+            auto        total = (g.columns ? a.width + b.width : a.height + b.height) / scale;
+            auto        first = std::clamp(std::round((g.columns ? a.width + dx : a.height + dy) / scale), 0.f, total);
+            auto        other = total - first;
+            if (!release)
+            {
+                auto line = grid->content;
+                if (g.columns)
+                {
+                    line.x     = a.x + first * scale;
+                    line.width = 2;
+                }
+                else
+                {
+                    line.y      = a.y + first * scale;
+                    line.height = 2;
+                }
+                (void)window.preview_outline(line, input.stamp);
+                take(design_status->set_text(std::format("第 {}、{} {}    {:.0f} / {:.0f} dp", g.boundary,
+                                                         g.boundary + 1, g.columns ? "列" : "行", first, other)));
+                report = true;
+                return;
+            }
+            auto declarations = g.columns ? container->grid_columns() : container->grid_rows();
+            if (g.boundary >= declarations.size())
+            {
+                note("请先声明自动生成的轨道");
+                return;
+            }
+            std::vector<GridTrack> next(declarations.begin(), declarations.end());
+            next[g.boundary - 1] = GridTrack::pixels(first);
+            next[g.boundary]     = GridTrack::pixels(other);
+            auto doc             = take(projection->candidate(index.files[*active]));
+            if (auto status = edit_tracks(*doc, g.node, g.columns, std::move(next)); !status)
+            {
+                note(status.error().message);
+                return;
+            }
+            commit_design(doc->text(), g.node);
+            return;
         }
         if (g.box)
         {

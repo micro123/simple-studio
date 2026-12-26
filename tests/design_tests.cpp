@@ -140,6 +140,32 @@ component Main { Panel {
               plan->definition.contains("Button Choose") && doc.text() == original,
           "preview has no side effects");
 
+    {
+        auto tracks = UiSourceBuffer::create(R"(component Main { Grid Matrix {
+            ColumnSpec: "100,auto,*"; RowSpec: "*"; // keep track comment
+            Button A { Grid.Column: 0; Grid.ColumnSpan: 2; }
+            Button B { Grid.Column: 2; }
+        } })");
+        if (!tracks || !(**tracks).snapshot())
+        {
+            return 1;
+        }
+        auto                  &doc    = **tracks;
+        auto                   source = doc.text();
+        std::vector<GridTrack> next {GridTrack::pixels(100), GridTrack::star()};
+        check(!edit_tracks(doc, 1, true, next, 2) && doc.text() == source, "refuse to orphan a child");
+        auto status = edit_tracks(doc, 1, true, next, 1);
+        if (!status)
+        {
+            std::cerr << status.error().message << '\n';
+        }
+        check(status && doc.text().contains("Grid.ColumnSpan: 1;") && doc.text().contains("Grid.Column: 1;") &&
+                  doc.text().contains("// keep track comment") && doc.undo() && doc.text() == source,
+              "delete track maps children and undo");
+        check(edit_tracks(doc, 1, false, {GridTrack::automatic(), GridTrack::star(2)}) &&
+                  doc.text().contains("auto,2*"),
+              "change row units");
+    }
     auto grid = UiSourceBuffer::create("component Main { Grid Root { ColumnSpec: \"*,*\"; RowSpec: \"*,*\"; } }");
     if (!grid)
     {

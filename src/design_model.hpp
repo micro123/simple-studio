@@ -54,6 +54,9 @@ namespace StudioProject
     Result<size_t>              place_node(UiSourceBuffer &doc, size_t moving, const Placement &, const str &type);
     Status                      replace_source(UiSourceBuffer &doc, u64 revision, const str &text);
 
+    Status edit_tracks(UiSourceBuffer &doc, size_t grid, bool columns, std::vector<GridTrack> tracks,
+                       std::optional<size_t> removed = {});
+
     struct Extraction
     {
         size_t owner {};

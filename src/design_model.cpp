@@ -365,6 +365,73 @@ namespace StudioProject
         return moved;
     }
 
+    Status edit_tracks(UiSourceBuffer &doc, size_t grid, bool columns, std::vector<GridTrack> tracks,
+                       std::optional<size_t> removed)
+    {
+        if (tracks.empty())
+        {
+            return refused("至少保留一条轨道");
+        }
+        const auto                       types = TypeDB::instance().snapshot();
+        std::vector<UiSourceLiteralEdit> changes;
+        if (removed)
+        {
+            const str pos  = columns ? "Grid.Column" : "Grid.Row";
+            const str span = pos + "Span";
+            for (const auto &child : doc.snapshot()->nodes)
+            {
+                if (child.parent != grid)
+                {
+                    continue;
+                }
+                auto index = doc.read_literal(types, doc.revision(), child.id, pos);
+                if (!index)
+                {
+                    return refused("删除前请为所有子项指定静态行列位置");
+                }
+                auto start = index->value<std::optional<unsigned>>();
+                if (!start)
+                {
+                    return refused("自动放置的子项需先指定位置");
+                }
+                auto range = doc.property_declarations(types, doc.revision(), child.id, span);
+                if (!range)
+                {
+                    return std::unexpected(range.error());
+                }
+                unsigned length = 1;
+                if (!range->empty())
+                {
+                    auto value = doc.read_literal(types, doc.revision(), child.id, span);
+                    if (!value)
+                    {
+                        return refused("跨度不是静态值");
+                    }
+                    length = value->value<unsigned>();
+                }
+                if (*start > *removed)
+                {
+                    changes.push_back({child.id, {{pos, std::to_string(*start - 1)}}});
+                }
+                else if (*start + length > *removed)
+                {
+                    if (length == 1)
+                    {
+                        return refused("该轨道仍有独占子项，请先移走控件");
+                    }
+                    changes.push_back({child.id, {{span, std::to_string(length - 1)}}});
+                }
+            }
+        }
+        Any value;
+        if (!any_cast<str>(Any {std::move(tracks)}, value))
+        {
+            return refused("无法生成网格轨道声明");
+        }
+        changes.push_back({grid, {{columns ? "ColumnSpec" : "RowSpec", "\"" + value.value<str>() + "\""}}});
+        return doc.set_node_literals(types, doc.revision(), changes);
+    }
+
     Result<Extraction> extract(const Index &index, size_t owner, size_t node, str name,
                                const DesignSnapshot &projection)
     {
