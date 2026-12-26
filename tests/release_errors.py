@@ -91,5 +91,22 @@ with tempfile.TemporaryDirectory(dir=args.archive.resolve().parent) as tmp:
     profile.write_text(json.dumps(options))
     failed = expect("missing-import", "build", "pack", project, profile)
     assert "No module named 'studio_missing_package'" in failed["message"], failed
+    del options["imports"]
+    profile.write_text(json.dumps(options))
+    rules = project / "rules.py"
+    with rules.open("a", encoding="utf8") as stream:
+        stream.write("\nimport studio_missing_rule_dependency\n")
+    failed = expect("rule-import", "build", "pack", project, profile)
+    assert "No module named 'studio_missing_rule_dependency'" in failed["message"], (
+        failed
+    )
+    manifest = project / "assets.json"
+    assets = json.loads(manifest.read_bytes())
+    assets["files"] = [f for f in assets["files"] if f["path"] != "rules.py"]
+    manifest.write_text(json.dumps(assets))
+    failed = expect("missing-rule", "build", "pack", project, profile)
+    assert "资源清单缺少模块 rules" in failed["message"], failed
+    shutil.copyfile(root / "examples/books/assets.json", manifest)
+    shutil.copyfile(root / "examples/books/rules.py", rules)
     (project / "Edit.gui").unlink()
     expect("missing-page", "build", "pack", project, profile)

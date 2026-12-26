@@ -279,6 +279,18 @@ def books(root):
 
 
 def publishing(root):
+    from studio_release import python_imports
+
+    stage = root.parent / "发布资源"
+    stage.mkdir()
+    (stage / "main.py").write_text("from simple import Model\nfrom .rules import run\n")
+    (stage / "rules.py").write_text("from . import rates\nimport decimal\n")
+    rejected(lambda: python_imports(stage, "main.py"))
+    (stage / "rates.py").write_text(
+        "from . import rules\nfrom external import rate\nraise RuntimeError()\n"
+    )
+    assert python_imports(stage, "main.py") == {"decimal", "external"}
+
     projects.STATE = root.parent / "state"
     os.environ.update(
         STUDIO_TOOLS=str(ROOT / "tools"),

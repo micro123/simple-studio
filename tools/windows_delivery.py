@@ -61,6 +61,7 @@ def main():
             "studio-layout-tests",
             "studio-project-tests",
             "studio-design-tests",
+            "studio-toolbox-tests",
             "studio-trace-panel-tests",
             "studio-script-examples",
             "studio-script-models",

@@ -84,20 +84,25 @@ elif meta["application"] == "studio.books":
             from picker_win32 import choose_file
 
             before = db.execute("select * from records order by id").fetchall()
-            for x in (140, 420):
+            for x in (95, 275):
                 choose_file(main, process, wait, x)
                 assert (
                     db.execute("select * from records order by id").fetchall() == before
                 )
             csv = out / "账本 导出.csv"
-            choose_file(main, process, wait, 420, csv.resolve())
+            choose_file(main, process, wait, 275, csv.resolve())
             wait(
                 lambda _: (
                     csv.exists() and "新分类,-1" in csv.read_text(encoding="utf-8-sig")
                 )
             )
-            choose_file(main, process, wait, 140, csv.resolve())
+            choose_file(main, process, wait, 95, csv.resolve())
             wait(lambda _: saved() == 2)
+            rows = db.execute(
+                "select category,amount from records order by id"
+            ).fetchall()
+            assert rows == [row[1:] for row in before] * 2
+            wait(lambda v: v.get("summary", "").endswith("6,242"))
 elif kind == "mixed":
     main = View(process, "Studio Scope")
     wait(
@@ -122,8 +127,8 @@ time.sleep(0.2)
 frame = capture(main)
 frame.save(out / "main.png")
 if meta["application"] == "studio.books":
-    # Both footer buttons must end above the bottom padding, even after import.
-    for x in (140, 420):
+    # Import, export and reconcile must remain visible after the list grows.
+    for x in (95, 275, 445):
         assert frame.getpixel(
             (round(x * main.scale), frame.height - 2)
         ) == frame.getpixel((3, 3))

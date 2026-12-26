@@ -96,6 +96,8 @@ if args.desktop:
         )
     test("release_panel", exe.parent, out / "samples")
     run(*delivery, out / "delivery", "--samples", out / "samples")
+    (lua,) = (out / "delivery").glob("lua-*.zip")
+    run(exe.parent / "python.exe", "-B", "tests/release_errors.py", lua)
     # Windows PowerShell 5.1 needs its own module paths when launched from pwsh.
     os.environ.pop("PSModulePath", None)
     run(

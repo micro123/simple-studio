@@ -72,6 +72,47 @@ def collect(folder, roots, search):
                 pending.append(target)
 
 
+def python_imports(stage, entry):
+    """Follow packaged relative imports without executing application code."""
+    pending = {local(stage, entry)}
+    seen = set()
+    imports = set()
+    while pending:
+        source = pending.pop()
+        seen.add(source)
+        for node in ast.walk(
+            ast.parse(source.read_bytes(), str(source.relative_to(stage)))
+        ):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                if not node.level:
+                    imports.add(node.module)
+                    continue
+                base = source.parent
+                for _ in range(node.level - 1):
+                    if base == stage:
+                        raise ValueError(f"{source.name} 的相对导入超出项目")
+                    base = base.parent
+                names = [node.module] if node.module else [a.name for a in node.names]
+                for name in names:
+                    module = base.joinpath(*name.split("."))
+                    candidates = (
+                        module.with_suffix(".py"),
+                        module / "__init__.py",
+                        module.with_suffix(".pyd"),
+                    )
+                    target = next((p for p in candidates if p.is_file()), None)
+                    if target is None:
+                        raise ValueError(
+                            f"{source.name} 的资源清单缺少模块 {module.relative_to(stage)}"
+                        )
+                    if target.suffix == ".py" and target not in seen:
+                        pending.add(target)
+    # The embedded script host supplies this module.
+    return imports - {"simple"}
+
+
 def package(root, profile, folder):
     plan = Plan(root)
     cfg = load(plan)
@@ -198,14 +239,9 @@ def package(root, profile, folder):
                 search.extend([home, folder / "DLLs"])
                 roots.extend(folder.rglob("*.pyd"))
                 roots.extend((folder / "Lib").rglob("*.dll"))
-                imports = set(profile.get("imports", []))
-                for node in ast.walk(ast.parse(local(stage, script).read_bytes())):
-                    if isinstance(node, ast.Import):
-                        imports.update(alias.name for alias in node.names)
-                    elif isinstance(node, ast.ImportFrom) and node.module:
-                        imports.add(node.module)
-                # The embedded script host supplies this module.
-                imports.discard("simple")
+                imports = python_imports(stage, script) | set(
+                    profile.get("imports", [])
+                )
                 env = [
                     'set "PYTHONHOME=%~dp0"',
                     'set "PYTHONPATH="',
