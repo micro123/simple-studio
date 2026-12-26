@@ -151,8 +151,8 @@ namespace StudioProject
                 }
             })));
         take(tree->set_factory(
-            [this, tree, tip,
-             hint](const SequenceRow &source, Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
+            [this, tree, tip, hint](const SequenceRow           &source,
+                                    Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
             {
                 const auto &item = tree_rows.at(source.source_row);
                 auto        row  = take(tree->make_list_row(source, snapshot->info(), item.caption,
@@ -522,18 +522,40 @@ namespace StudioProject
         }
         else if (event.key == K::Digit2 && mounted.contains(design_node))
         {
-            auto tree = window.inspect({.root = viewport->id()});
-            if (!tree || tree->nodes.empty())
+            auto tree =
+                window.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4194304, .root = viewport->id()});
+            if (!tree || tree->truncated || tree->nodes.empty())
             {
                 return;
             }
-            auto it = std::ranges::find(tree->nodes, mounted.at(design_node), &DiagnosticNode::id);
-            if (it == tree->nodes.end() || it->bounds.width <= 0 || it->bounds.height <= 0)
+            auto view = tree->nodes.front().bounds;
+            Rect box {};
+            for (const auto &item : tree->nodes)
+            {
+                auto found = hit_nodes.find(item.id);
+                if (found == hit_nodes.end() || !item.has_layout ||
+                    std::ranges::find(selected, found->second) == selected.end())
+                {
+                    continue;
+                }
+                const auto r = item.bounds;
+                if (r.width <= 0 || r.height <= 0)
+                {
+                    continue;
+                }
+                if (!box.width)
+                {
+                    box = r;
+                    continue;
+                }
+                const auto x = std::min(box.x, r.x), y = std::min(box.y, r.y);
+                box = {x, y, std::max(box.x + box.width, r.x + r.width) - x,
+                       std::max(box.y + box.height, r.y + r.height) - y};
+            }
+            if (!box.width)
             {
                 return;
             }
-            auto view   = tree->nodes.front().bounds;
-            auto box    = it->bounds;
             auto old    = viewport->zoom();
             auto offset = viewport->scroll();
             auto factor =

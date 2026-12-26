@@ -54,6 +54,23 @@ namespace StudioProject
     Result<size_t>              place_node(UiSourceBuffer &doc, size_t moving, const Placement &, const str &type);
     Status                      replace_source(UiSourceBuffer &doc, u64 revision, const str &text);
 
+    enum class CanvasArrange
+    {
+        Start,
+        Center,
+        End,
+        Distribute
+    };
+
+    struct CanvasItem
+    {
+        size_t node;
+        Rect   bounds; // Measured border box in the parent canvas, in dp.
+        Point  offset; // Canvas.X/Y, before margin.
+    };
+
+    Status arrange_canvas(UiSourceBuffer &doc, std::vector<CanvasItem> items, bool horizontal, CanvasArrange mode);
+
     Status edit_tracks(UiSourceBuffer &doc, size_t grid, bool columns, std::vector<GridTrack> tracks,
                        std::optional<size_t> removed = {});
 

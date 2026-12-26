@@ -486,6 +486,91 @@ namespace StudioProject
                             });
                     }
                 }
+                if (selected.size() > 1 && parent && mounted.contains(parent) &&
+                    std::ranges::all_of(selected,
+                                        [&](size_t id)
+                                        {
+                                            return snapshot->nodes[id - 1].parent == parent && mounted.contains(id);
+                                        }))
+                {
+                    auto layout = window.preview_layout(mounted.at(parent));
+                    if (layout && layout->flow == Flow::Canvas)
+                    {
+                        std::vector<CanvasItem> items;
+                        auto                    tree = window.inspect(
+                            {.max_nodes = 4096, .max_depth = 128, .max_bytes = 4194304, .root = mounted.at(parent)});
+                        if (tree && !tree->truncated)
+                        {
+
+                            for (auto id : selected)
+                            {
+                                auto it = std::ranges::find(tree->nodes, mounted.at(id), &DiagnosticNode::id);
+                                if (it == tree->nodes.end() || !it->has_layout ||
+                                    it->visibility != Visibility::Visible ||
+                                    std::ranges::count(hit_nodes, id,
+                                                       [](auto &pair)
+                                                       {
+                                                           return pair.second;
+                                                       }) != 1)
+                                {
+                                    break;
+                                }
+                                auto r     = it->bounds;
+                                auto scale = layout->local_scale;
+                                items.push_back({
+                                    id,
+                                    {(r.x - layout->content.x) / scale.x, (r.y - layout->content.y) / scale.y,
+                                      r.width / scale.x, r.height / scale.y},
+                                    {it->layout.x, it->layout.y}
+                                });
+                            }
+                        }
+                        if (items.size() != selected.size())
+                        {
+                            add("画布对齐和分布不可用", "请选择同一画布中可见且唯一挂载的控件");
+                        }
+                        else
+                        {
+                            using A = CanvasArrange;
+                            for (auto [label, horizontal, mode] : {
+                                     std::tuple {"左对齐",       true,  A::Start     },
+                                     {"水平居中对齐", true,  A::Center    },
+                                     {"右对齐",       true,  A::End       },
+                                     {"顶端对齐",     false, A::Start     },
+                                     {"垂直居中对齐", false, A::Center    },
+                                     {"底端对齐",     false, A::End       },
+                                     {"水平等距分布", true,  A::Distribute},
+                                     {"垂直等距分布", false, A::Distribute}
+                            })
+                            {
+                                if (mode == A::Distribute && selected.size() < 3)
+                                {
+                                    continue;
+                                }
+                                add(label,
+                                    mode == A::Distribute ? "保持两端不动，均分控件间距" : "对齐到主选控件的实际边框",
+                                    [this, items, horizontal, mode]
+                                    {
+                                        auto doc = take(projection->candidate(index.files[*active]));
+                                        if (auto result = arrange_canvas(*doc, items, horizontal, mode); !result)
+                                        {
+                                            note(result.error().message);
+                                            return;
+                                        }
+                                        commit_design(doc->text(), design_node);
+                                        if (edited)
+                                        {
+                                            keep_selection = selected;
+                                        }
+                                        else
+                                        {
+                                            note("控件已在目标位置");
+                                        }
+                                    });
+                            }
+                        }
+                    }
+                }
                 auto  grid      = window.preview_layout(live);
                 auto *container = dynamic_cast<Container *>(window.find(live));
                 if (selected.size() == 1 && grid && grid->flow == Flow::Grid && container)

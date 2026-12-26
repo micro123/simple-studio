@@ -8,6 +8,16 @@ namespace StudioProject
 {
     using namespace StudioUi;
 
+    void Workbench::remember_canvas()
+    {
+        if (designing && active && !restore_canvas && canvas_ready && design_file == active)
+        {
+            auto &tab         = tabs.at(*active);
+            tab.canvas_scroll = viewport->scroll();
+            tab.canvas_zoom   = viewport->zoom();
+        }
+    }
+
     void Workbench::toggle_design()
     {
         select_view(!designing, false);
@@ -28,6 +38,11 @@ namespace StudioProject
         if (designing == design && canvas_only == full)
         {
             return;
+        }
+        if (designing != design)
+        {
+            remember_canvas();
+            restore_canvas = design;
         }
         cancel_drag();
         canvas_only = full;
@@ -492,6 +507,19 @@ namespace StudioProject
         if (metrics_pending && canvas_ready && !gesture && stamp.frame && stamp.revision == design_revision &&
             stamp.dependencies == design_generation)
         {
+            // The previous page's extent cannot be used to clamp a restored offset.
+            if (restore_canvas)
+            {
+                restore_canvas = false;
+                auto &tab      = tabs.at(*active);
+                if (tab.canvas_zoom != viewport->zoom() || tab.canvas_scroll != viewport->scroll())
+                {
+                    take(viewport->change_view(tab.canvas_scroll, tab.canvas_zoom));
+                    take(zoom_label->set_text(std::format("{:.0f}%", tab.canvas_zoom * 100)));
+                    report = true;
+                    return;
+                }
+            }
             measure_selection();
         }
     }

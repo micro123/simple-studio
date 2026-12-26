@@ -2062,17 +2062,8 @@ namespace StudioProject
             }
             if (designing && active != id)
             {
-                if (active && tabs.contains(*active))
-                {
-                    auto &previous         = tabs.at(*active);
-                    previous.canvas_scroll = viewport->scroll();
-                    previous.canvas_zoom   = viewport->zoom();
-                }
-                if (tab.canvas_zoom)
-                {
-                    take(viewport->change_view(tab.canvas_scroll, tab.canvas_zoom));
-                    take(zoom_label->set_text(std::format("{:.0f}%", tab.canvas_zoom * 100)));
-                }
+                remember_canvas();
+                restore_canvas = true;
             }
             active = id;
             std::erase(recent_files, file.name);

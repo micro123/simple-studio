@@ -88,6 +88,42 @@ int main(int argc, char **argv)
                   canvas.text().contains("Keep"),
               "same-parent reorder merges descendants");
     }
+    {
+        auto page = UiSourceBuffer::create(R"(component Main { Canvas Root {
+            Panel A { Canvas.X: 10; Canvas.Y: 30; }
+            Panel B { Canvas.X: 62; Canvas.Y: 45; Margin: 4; }
+            Panel C { Canvas.X: 160; Canvas.Y: 92; }
+        } })");
+        if (!page || !(**page).snapshot())
+        {
+            return 1;
+        }
+        auto                   &doc      = **page;
+        auto                    original = doc.text();
+        std::vector<CanvasItem> items {
+            {4, {160, 92, 70, 45}, {160, 92}},
+            {2, {10, 30, 50, 32},  {10, 30} },
+            {3, {66, 49, 40, 30},  {62, 45} }
+        };
+        using A = CanvasArrange;
+        check(arrange_canvas(doc, items, true, A::Distribute) && doc.text().contains("Canvas.X: 86;") && doc.undo() &&
+                  doc.text() == original,
+              "distribute measured widths, subtract margin and undo");
+        check(arrange_canvas(doc, items, false, A::Center) && doc.text().contains("Canvas.Y: 98.5;") &&
+                  doc.text().contains("Canvas.Y: 95.5;") && doc.undo() && doc.text() == original,
+              "vertical center fractional");
+        check(arrange_canvas(doc, items, true, A::End) && doc.text().contains("Canvas.X: 180;") &&
+                  doc.text().contains("Canvas.X: 186;") && doc.undo() && doc.text() == original,
+              "right aligned");
+        std::swap(items[0], items[1]);
+        check(!arrange_canvas(doc, items, true, A::End) && doc.text() == original, "reject negative coordinates");
+        items[0].bounds.width = 140;
+        check(!arrange_canvas(doc, items, true, A::Distribute) && doc.text() == original, "reject negative gap");
+        auto bound = UiSourceBuffer::create(
+            "component Main { Canvas Root { Panel A {} Panel B { Canvas.X: model.x; } Panel C {} } }");
+        check(bound && !arrange_canvas(**bound, items, true, A::Start) && !(**bound).can_undo(),
+              "protect bound position and roll back siblings");
+    }
     auto multi = UiSourceBuffer::create(R"(style Shared { FontSize: 18; }
 component Main { Panel {
     Button A { Width: 90; Style: "Shared"; Text: "A"; }

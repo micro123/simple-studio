@@ -101,7 +101,9 @@ namespace StudioProject
                     {state.at("anchor").get<size_t>(), state.at("caret").get<size_t>()},
                     {state.at("x").get<float>(), state.at("y").get<float>()},
                     state.value("folded", std::set<str> {}
-                    )
+                    ),
+                    {state.value("canvas_x", 0.f), state.value("canvas_y", 0.f)},
+                    std::clamp(state.value("canvas_zoom", 1.f), .25f, 8.f)
                 };
             }
         }
@@ -207,7 +209,9 @@ namespace StudioProject
             auto  view = settings.views.find(file.name);
             if (view != settings.views.end() && view->second.digest == digest(file.session.document()->text()))
             {
-                tab.folded = view->second.folded;
+                tab.folded        = view->second.folded;
+                tab.canvas_scroll = view->second.canvas_scroll;
+                tab.canvas_zoom   = view->second.canvas_zoom;
                 if (tab.editor->select(view->second.selection))
                 {
                     tab.editor->set_text_scroll(view->second.scroll);
@@ -284,6 +288,7 @@ namespace StudioProject
                 {"full",   preset.full                                             }
             };
         }
+        remember_canvas();
         std::vector<str> opened, pinned;
         for (auto &[id, tab] : tabs)
         {
@@ -304,6 +309,13 @@ namespace StudioProject
                 {"y",      scroll.y                                       },
                 {"folded", tab.folded                                     }
             };
+            if (file.page())
+            {
+                auto &view          = views[file.name];
+                view["canvas_x"]    = tab.canvas_scroll.x;
+                view["canvas_y"]    = tab.canvas_scroll.y;
+                view["canvas_zoom"] = tab.canvas_zoom;
+            }
             if (checkpoint_drafts && doc.dirty())
             {
                 drafts[file.name] = {

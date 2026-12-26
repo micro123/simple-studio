@@ -45,6 +45,8 @@ namespace StudioProject
             TextSelection selection;
             Point         scroll;
             std::set<str> folded;
+            Point         canvas_scroll {};
+            float         canvas_zoom {1};
         };
 
         std::set<str>                favorites, favorite_properties;
@@ -120,7 +122,7 @@ namespace StudioProject
             Connection    edited, closing;
             str           baseline;
             Point         canvas_scroll {};
-            float         canvas_zoom {};
+            float         canvas_zoom {1};
             bool          pinned {};
             ImageView    *image {};
             Connection    loaded, failed;
@@ -395,7 +397,8 @@ namespace StudioProject
         std::optional<Extraction>       proposed, extraction;
         std::optional<size_t>           definition;
         u64                             design_generation {};
-        bool                            metrics_pending {}, space_pan {};
+        bool                            metrics_pending {}, space_pan {}, restore_canvas {};
+        void                            remember_canvas();
         void                            toggle_design();
         void                            sync_design();
         void                            pick_design(size_t node, bool extend = false, bool preserve = false);

@@ -3,6 +3,8 @@
 #include <libsimple/core/utils/uuid.hpp>
 #include <fstream>
 #include <algorithm>
+#include <cmath>
+#include <format>
 
 namespace StudioProject
 {
@@ -363,6 +365,72 @@ namespace StudioProject
             return std::unexpected(result.error());
         }
         return moved;
+    }
+
+    Status arrange_canvas(UiSourceBuffer &doc, std::vector<CanvasItem> items, bool horizontal, CanvasArrange mode)
+    {
+        const bool distribute = mode == CanvasArrange::Distribute;
+        if (items.size() < (distribute ? 3 : 2))
+        {
+            return refused("对齐至少需要两个控件，等距分布至少需要三个控件");
+        }
+        auto start = [horizontal](const CanvasItem &item)
+        {
+            return horizontal ? item.bounds.x : item.bounds.y;
+        };
+        auto size = [horizontal](const CanvasItem &item)
+        {
+            return horizontal ? item.bounds.width : item.bounds.height;
+        };
+        float gap = 0;
+        if (distribute)
+        {
+            std::ranges::stable_sort(items, {}, start);
+            float space = start(items.back()) - start(items.front());
+            for (size_t i = 0; i + 1 < items.size(); ++i)
+            {
+                space -= size(items[i]);
+            }
+            if (space < 0)
+            {
+                return refused("首尾之间空间不足，请先移开两端控件");
+            }
+            gap = space / float(items.size() - 1);
+        }
+        const float fraction = mode == CanvasArrange::Center ? .5f : mode == CanvasArrange::End ? 1.f : 0.f;
+        const auto &anchor   = items.front();
+        float       target   = start(anchor);
+        std::vector<UiSourceLiteralEdit> changes;
+        for (size_t i = 1; i < items.size() - size_t(distribute); ++i)
+        {
+            const auto &item = items[i];
+            if (distribute)
+            {
+                target += size(items[i - 1]) + gap;
+            }
+            else
+            {
+                target = start(anchor) + (size(anchor) - size(item)) * fraction;
+            }
+            float shift = target - start(item);
+            if (std::abs(shift) < .001f)
+            {
+                continue;
+            }
+            float value = (horizontal ? item.offset.x : item.offset.y) + shift;
+            if (value < -.001f)
+            {
+                return refused("对齐后坐标为负，请调整主选项位置或外边距");
+            }
+            changes.push_back({item.node,
+                               {{horizontal ? "Canvas.X" : "Canvas.Y",
+                                 std::format("{}", std::round(std::max(0.f, value) * 1000.f) / 1000.f)}}});
+        }
+        if (changes.empty())
+        {
+            return {};
+        }
+        return doc.set_node_literals(TypeDB::instance().snapshot(), doc.revision(), changes);
     }
 
     Status edit_tracks(UiSourceBuffer &doc, size_t grid, bool columns, std::vector<GridTrack> tracks,
