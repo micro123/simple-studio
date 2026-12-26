@@ -131,5 +131,6 @@ if args.desktop:
     test("project_theme", workbench)
     test("project_components", workbench, host)
     test("replace", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")
+    test("hot", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")
     test("schema", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")
     test("debug", build, Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe")

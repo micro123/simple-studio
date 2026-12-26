@@ -64,7 +64,7 @@ with launch(log, [host, root / "ui/project", "--renderer", "software"]) as (p, w
     shot("errorbreak")
     v.click(822, 294)
     shot("exception")
-    v.click(543, 41)
+    v.click(435, 41)
     time.sleep(0.9)
     hwnd = win32gui.FindWindow(None, "Studio Script - ledger.py")
     assert hwnd

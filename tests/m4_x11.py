@@ -138,7 +138,7 @@ def resources(tmp):
         v.expect("预览配置需要有效的 JSON 对象")
         assert color() == old
         apply("#2266bb")
-        v.expect("已重新挂载")
+        v.expect("资源已更新 · 已保留控件")
         wait_for(p, lambda: color() == bytes.fromhex("2266bb"), log)
         assert visible("Simple Studio - Preview / Main") == win
         v.key("shift+F7")
@@ -270,10 +270,10 @@ def books(tmp):
         click(main, 372, 45)
         wait_for(
             p,
-            lambda: sqlite3.connect(db)
-            .execute("select value from preferences")
-            .fetchone()
-            == ("dark",),
+            lambda: (
+                sqlite3.connect(db).execute("select value from preferences").fetchone()
+                == ("dark",)
+            ),
             log,
         )
         wait_for(p, lambda: (tmp / "theme.conf").read_text() == "dark", log)

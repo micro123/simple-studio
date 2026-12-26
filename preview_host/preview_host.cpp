@@ -186,7 +186,17 @@ try
         };
         auto page_error = take(current->errors().connect(fail));
         auto draw_error = take(window.rendering_failed.connect(fail));
-        bool announced  = false;
+        auto sources    = [](const UiDocument &document)
+        {
+            std::vector<str> digests;
+            for (auto &source : document.source_snapshots())
+            {
+                digests.push_back(source->digest);
+            }
+            return digests;
+        };
+        auto displayed = sources(frozen);
+        bool announced = false;
         str  refreshed;
         bool check    = false;
         auto timer    = take(app->runtime().scheduler()->schedule_every(std::chrono::milliseconds(100),
@@ -230,13 +240,25 @@ try
                     {
                         auto changed = take(StudioProfile::read(root, entry));
                         StudioProfile::apply_sample(changed, sample_mode);
-                        auto copy        = input;
-                        copy.resources   = take(StudioProfile::resources(root, changed, input.language, dark)).dump();
-                        auto replacement = take(make_preview_context(take(parse_preview_settings(copy)), dark));
-                        auto ui          = context.ui;
-                        ui.resources     = replacement.ui.resources;
-                        take(live->show(candidate, component, ui));
-                        context.ui = std::move(ui);
+                        auto copy          = input;
+                        copy.resources     = take(StudioProfile::resources(root, changed, input.language, dark)).dump();
+                        auto next_settings = take(parse_preview_settings(copy));
+                        auto replacement   = take(make_preview_context(next_settings, dark));
+                        auto ui            = context.ui;
+                        ui.resources       = replacement.ui.resources;
+                        if (displayed == sources(candidate))
+                        {
+                            // Validate new bindings against an unmounted candidate before notifying the active page.
+                            auto validated = take(candidate.instantiate(window, component, ui));
+                            next_settings.resources.try_emplace("background", str {dark ? "#18212c" : "#ffffff"});
+                            take(context.ui.resources->set_snapshot(std::move(next_settings.resources)));
+                            retained = true;
+                        }
+                        else
+                        {
+                            take(live->show(candidate, component, ui));
+                            context.ui = std::move(ui);
+                        }
                     }
                     else
                     {
@@ -257,7 +279,8 @@ try
                     {
                         page_error = take(live->component()->errors().connect(fail));
                     }
-                    refreshed = retained ? "已保留控件" : "已重新挂载";
+                    displayed = sources(candidate);
+                    refreshed = retained ? (resources ? "资源已更新 · 已保留控件" : "已保留控件") : "已重新挂载";
                     window.request_redraw();
                 }
                 catch (const std::exception &error)

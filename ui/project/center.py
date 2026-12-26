@@ -15,7 +15,17 @@ sys.path.insert(0, os.environ["STUDIO_TOOLS"])
 import studio_project as projects
 import release_panel as release
 from diagnostics import Diagnostics
-from authoring import BUILD, Plan, STATE, dump, local, pages_of, parse, references
+from authoring import (
+    BUILD,
+    Plan,
+    STATE,
+    atomic,
+    dump,
+    local,
+    pages_of,
+    parse,
+    references,
+)
 
 from simple import Model, action
 
@@ -71,6 +81,7 @@ class Center(Model):
     def __init__(self, host, args):
         super().__init__(host, args)
         self.task = self.last = None
+        self.live_dir = None
         self.light = not self.dark
         self.engine = "python"
         self.layout = "blank"
@@ -340,6 +351,61 @@ class Center(Model):
         self.jump("exception")
 
     @guarded
+    def dispatch_live(self):
+        plan = Plan(self.project)
+        cfg = projects.load(plan)
+        app = json.loads(plan.read("app.json"))
+        if (
+            cfg["kind"] not in ("python", "lua")
+            or len(app["windows"]) != 1
+            or app["script"].get("desktop")
+            or app["script"].get("services")
+        ):
+            raise ValueError("脚本联调仅支持单窗口、无原生服务的 Python 或 Lua 项目")
+        host = projects.check(plan, cfg)
+        manifest = projects.assets(plan)
+        app["windows"][0]["page"] = cfg["page"]
+        session = tempfile.TemporaryDirectory(prefix="studio-live-")
+        dest = Path(session.name).resolve()
+        watched = {}
+        for row in manifest["files"]:
+            name = row["path"]
+            target = local(dest, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if name == "app.json":
+                target.write_text(dump(app), encoding="utf8")
+            else:
+                source = local(self.project, row["source"])
+                if name.endswith(".gui") or name == app["script"]["entry"]:
+                    watched[source] = (target, source.stat().st_mtime_ns)
+                target.write_bytes(source.read_bytes())
+        (dest / "assets.json").write_text(
+            dump(
+                dict(
+                    files=[
+                        dict(path=r["path"], source=r["path"])
+                        for r in manifest["files"]
+                    ]
+                )
+            ),
+            encoding="utf8",
+        )
+        (dest / ".studio-live").touch()
+        self.start_process(
+            [
+                host,
+                dest,
+                *projects.HOST_OPTIONS,
+                "--watch-pages",
+                "--watch-script",
+                "--diagnostics",
+            ]
+        )
+        self.live_dir = session
+        self.watched = watched
+        self.status = "可信项目联调中    保存页面或入口脚本后自动更新"
+
+    @guarded
     def dispatch_run(self):
         self.start_process(
             [
@@ -397,6 +463,9 @@ class Center(Model):
         if polling and self.process.poll() is None:
             self.process.terminate()
             self.process.wait(timeout=6)
+        if self.live_dir:
+            self.live_dir.cleanup()
+            self.live_dir = None
         if self.log:
             self.reader.close()
             self.log.close()
@@ -424,6 +493,20 @@ class Center(Model):
         if not self.process:
             return
         code = self.process.poll()
+        if self.live_dir and code is None and self.project == self.trace.root:
+            for source, (target, previous) in self.watched.items():
+                try:
+                    current = source.stat().st_mtime_ns
+                    if current != previous:
+                        atomic(
+                            target,
+                            local(self.project, source.relative_to(self.project))
+                            .read_bytes()
+                            .decode("utf8"),
+                        )
+                        self.watched[source] = (target, current)
+                except (OSError, ValueError) as error:
+                    self.status = f"联调同步失败    {error}"
         # Read the trailing diagnostics even when compilation wrote a large log.
         size = os.fstat(self.log.fileno()).st_size
         if size - self.offset > 262144:
@@ -451,6 +534,9 @@ class Center(Model):
         self.log.close()
         Path(self.log.name).unlink()
         self.log = None
+        if self.live_dir:
+            self.live_dir.cleanup()
+            self.live_dir = None
         self.status = f"运行目标退出    {code}"
         self.process = None
 
@@ -538,3 +624,5 @@ class Center(Model):
             self.reader.close()
             self.log.close()
             Path(self.log.name).unlink()
+        if self.live_dir:
+            self.live_dir.cleanup()

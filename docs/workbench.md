@@ -135,3 +135,17 @@ Windows 11、150% 实跑 `python -B tests/layouts_win32.py build-m6/simple-studi
 Ctrl+Shift+H 打开项目与源码窗口的查找模式。上方两栏填写模式及替换文字。可在 GUI、Python、Lua 和 C++ 源文件中搜索磁盘原文，输出文件和行号，并报告 Python 语法错误。定位按钮打开首个匹配的非 GUI 源文件，编辑器提供词法高亮、Ctrl+J 成员候选和 F12 文件内定义跳转。C++ 使用词法索引，不解析编译器重载和宏。GUI 原文或正则替换会重新解析并预览差异，通过应用按钮提交，整体撤销可还原。工作台按 F5 重读。
 
 Windows 11、150% 运行 `python -B tests/replace_win32.py build-m6 $env:STUDIO_PYTHON_HOME/python.exe`。实看捕获组模式、替换文本、差异和应用按钮，核对账本字号更换与整体撤销。项目工具测试验证跨语言检索没有运行项目入口。
+
+## M25–M31 增强回归记录
+
+Windows 11 x64、150% 桌面，MSVC Release，Studio e6cb5a8 加本轮联调改动，libsimple 25bfeae3。Studio CTest 11 项通过，框架源码测试 33 例、18739 项断言通过。实窗用例分组串行执行，18 组通过。命令面板两种主题、布局拆分与合并、拖放参考线、模板与插槽、属性选区、字体和最近值、模型描述、捕获组替换、脚本调试与联调均在范围内。截图和日志留在本地构建目录。完整发布、远端 CI、其他缩放与平台不在本次复测范围。独立图片、图标、字体族选择和 C++ 跨文件语义分析没有独立实窗验收。
+
+~~~powershell
+ctest --test-dir build-m6 --output-on-failure
+foreach ($case in 'live','templates','layouts','snap','typography','style_transfer','search','commands','gesture','library','data','project_views','project_selection','recovery') {
+    python -B "tests/${case}_win32.py" build-m6/simple-studio.exe
+}
+foreach ($case in 'hot','debug','schema','replace') {
+    python -B "tests/${case}_win32.py" build-m6 "$env:STUDIO_PYTHON_HOME/python.exe"
+}
+~~~

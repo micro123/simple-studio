@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
     root = Path(tmp)
     page = root / "Main.gui"
     page.write_text(
-        'component Main { Panel Root { Flex: 1; Foreground: "#ffffff"; Background: resource("paper"); Padding: 16; TextBlock Label { Text: "Live preview"; } } }'
+        'component Main { Panel Root { Flex: 1; Foreground: "#ffffff"; Background: resource("paper"); Padding: 16; TextBox Label { Text: "Live preview"; Width: 160; Height: 32; } } }'
     )
     cfg = dict(width=440, height=260, resources={"paper": "#174347"})
     profile = root / "Main.preview.json"
@@ -49,13 +49,31 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
             assert im.getpixel((im.width // 2, im.height // 10)) == color
 
         check("before", (23, 67, 71))
+        preview = View(SimpleNamespace(pid=pid), "Simple Studio - Preview / Main")
+        win32gui.SetForegroundWindow(hwnd)
+        preview.click(60, 30)
+        time.sleep(0.2)
+        preview.press(key.VK_END)
+        for c in " 123":
+            win32gui.PostMessage(hwnd, key.WM_CHAR, ord(c), 1)
+        time.sleep(0.4)
+        typed = capture(preview)
+        typed.save(exe.parent / "live-typed.png")
         profile.write_text("{")
         wait("保留画面 v1")
         check("invalid", (23, 67, 71))
         cfg["resources"]["paper"] = "#343068"
         write()
-        wait("已重新挂载")
+        wait("资源已更新 · 已保留控件")
         check("after", (52, 48, 104))
+        from PIL import Image, ImageChops
+
+        after = capture(preview)
+        box = tuple(round(n * preview.scale) for n in (22, 22, 150, 42))
+        before = Image.open(exe.parent / "live-before.png")
+        assert ImageChops.difference(before.crop(box), typed.crop(box)).getbbox()
+        diff = ImageChops.difference(after.crop(box), typed.crop(box)).getbbox()
+        assert not diff or diff[2] - diff[0] <= 4
         win32gui.SetForegroundWindow(v.window)
         time.sleep(0.4)
         capture(v).save(exe.parent / "live-work.png")
