@@ -132,12 +132,13 @@ namespace StudioProject
             {
                 continue;
             }
-            str category = favorites.contains(type)                          ? "收藏"
-                           : type.contains("Button")                         ? "按钮"
-                           : info->content_shape == UiContentShape::Sequence ? "布局"
-                           : info->content_shape == UiContentShape::Single   ? "容器"
-                           : type.contains("Box") || type.contains("Slider") ? "输入"
-                                                                             : "控件";
+            str category = favorites.contains(type)                                    ? "收藏"
+                           : type.contains("Button")                                   ? "按钮"
+                           : info->item_type || type == "TabItem" || type == "MenuBar" ? "集合"
+                           : info->content_shape == UiContentShape::Sequence           ? "布局"
+                           : info->content_shape == UiContentShape::Single             ? "容器"
+                           : type.contains("Box") || type.contains("Slider")           ? "输入"
+                                                                                       : "控件";
             options.entries.push_back({type, type, category + "  " + type});
         }
         for (auto &[name, preset] : templates)

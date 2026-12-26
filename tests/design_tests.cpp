@@ -262,14 +262,36 @@ component Main { Panel {
     {
         return 1;
     }
-    auto &g    = **grid;
-    auto  cell = place_node(g, 0,
-                            {
-                                1,
-                                SIZE_MAX,
-                                {{"Grid.Column", "1"}, {"Grid.Row", "0"}}
+    auto &g = **grid;
+    for (auto [name, item] : {
+             std::pair {"数据表格", "GridColumn"},
+             {"分页视图", "TabItem"   },
+             {"文件菜单", "MenuItem"  }
+    })
+    {
+        auto  fixture    = UiSourceBuffer::create("component Main { Panel Root { } }");
+        auto &doc        = **fixture;
+        auto  collection = place_node(doc, 0, {1}, name);
+        if (!collection)
+        {
+            std::cerr << name << " " << collection.error().message << '\n';
+            return 1;
+        }
+        auto added = place_node(doc, 0, {*collection}, item);
+        if (!added)
+        {
+            std::cerr << item << " " << added.error().message << '\n';
+            return 1;
+        }
+        check(doc.undo() && doc.undo() && doc.text() == "component Main { Panel Root { } }", "collection undo");
+    }
+    auto cell = place_node(g, 0,
+                           {
+                               1,
+                               SIZE_MAX,
+                               {{"Grid.Column", "1"}, {"Grid.Row", "0"}}
     },
-                            "Button");
+                           "Button");
     check(cell && *cell == 2 && g.text().contains("Grid.Column: 1;"), "grid placement");
     check(place_node(g, 2, {1, SIZE_MAX, {{"Grid.RowSpan", "2"}}}, {}) && g.text().contains("Grid.RowSpan: 2;") &&
               !g.text().contains("Canvas."),

@@ -106,3 +106,18 @@ foreach ($suite in 'library','templates') {
 
 - 独立桌面上深浅主题都从 First 进入 Action，按下键进入子按钮，F2 改名 Confirm 并保存。实看树节点焦点、两个引用的画布高亮、源码选区与菜单末行。返回 First，再打开定义，在两处实例中搜索 Second，回车跳到第 5 行第二个实例，返回仍在定义。逐字节核对定义只改声明名、调用页未改。
 - 结构命令补测拖动 Counter 进入新包裹的 Panel1，检查子树缩进、焦点与保存顺序。撤销后解包，右键从工具箱插入按钮，Delete 删除；单独复制 Total 后粘贴生成新名字，撤销。复跑剪切粘贴、多选重排、非法后代放置、冲突提示和重开。新增末行滚入树可见范围，拆分视图画布仍需向下滚动才能看到末尾控件。另复跑模板和控件库插入。未验证拖出可视区域自动滚动。
+
+## M43.4 从空白页面搭建工作区
+
+Studio e5bd114 加本节改动，libsimple f123ce2e，Windows 11 x64、144 DPI、MSVC Release。基于公开控件目录和 UiSourceTemplate 增加可分开使用的布局和控件模板。每次插入仍走已有 place_node 和 insert_template，成功后才提交给文档。
+
+```powershell
+cmake --build build-m6 --target all -j 1
+ctest --test-dir build-m6 --output-on-failure
+python -B tests/isolated_win32.py tests/blank_page_win32.py build-m6/simple-studio.exe build-m6/p1/blank_page
+python -B tests/isolated_win32.py tests/project_views_win32.py build-m6/simple-studio.exe
+```
+
+- 深浅主题分别从只含一个空 Panel 和两处注释的页面开始。在控件库插入“侧栏布局”，点树中 Panel2 添加“数据工具栏”。每次用“父级”回到内容列，依次插入“数据表格”“双栏表单”“页尾状态”。共 19 个声明节点。在画布点侧栏标题，转拆分视图，筛选 FontSize，用 F6 修改字号 18 到 20。没有粘贴整页代码。保存、撤销和重做末次插入，逐字节核对注释、属性修改和重开后的页面。
+- 实看两种主题的工具箱与树选择、画布、表头分隔、输入框、状态栏、标题与操作按钮、拆分源码和属性焦点。三列表格尚无业务数据，表身留空。工作区模板按 640 × 360 dp 初始画布设计，宽度分配给固定侧栏及弹性内容，未实测更窄布局或真实业务动作。
+- 首次更新控件目录后，集合控件排进通用布局分类，Button 选中标记退出下拉首屏。将集合单列，复验三行图标、勾号及文字对齐、切换视图、缩放、拖动尺寸和间距。首次自动输入有时保留 Ctrl 修饰键，脚本退出修饰键作用域时显式恢复原键值，复验通过。

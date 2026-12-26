@@ -306,6 +306,50 @@ namespace StudioProject
                 const auto  source  = index.files[*active].session.document()->snapshot();
                 const auto &control = source->nodes.at(design_node - 1);
                 const auto &props   = control.properties;
+                const auto  types   = TypeDB::instance().snapshot();
+                if (auto info = describe_ui_control(types, control.type); info && info->item_type)
+                {
+                    auto item       = info->item_type->name();
+                    item            = item.substr(item.find_last_of(".:") + 1);
+                    size_t sequence = 0;
+                    for (const auto &child : source->nodes)
+                    {
+                        if (child.parent != design_node)
+                        {
+                            continue;
+                        }
+                        ++sequence;
+                        str fields;
+                        for (const auto &prop : child.properties)
+                        {
+                            if (prop.name == "Title" || prop.name == "Header" || prop.name == "Text" ||
+                                prop.name == "Id" || prop.name == "Key" || prop.name == "Field")
+                            {
+                                fields += prop.name + " " +
+                                          source->text.substr(prop.value.begin, prop.value.end - prop.value.begin) +
+                                          "    ";
+                            }
+                        }
+                        add(std::format("编辑第 {} 项    {}  {}", sequence, child.type, child.name), fields,
+                            [this, id = child.id]
+                            {
+                                pick_design(id);
+                                window.focus(structure->id());
+                                note("在属性表编辑，控件树中可排序或删除");
+                            });
+                    }
+                    if (sequence < info->item_limit)
+                    {
+                        add("追加集合项    " + item, std::format("已有 {} 项，最多 {} 项", sequence, info->item_limit),
+                            [this, item]
+                            {
+                                take(toolbox->set_selection({
+                                    {item, item}
+                                }));
+                                change_structure(StructureEdit::Insert);
+                            });
+                    }
+                }
                 if (canvas_ready && mounted.contains(design_node) &&
                     std::ranges::count_if(hit_nodes,
                                           [this](auto &entry)

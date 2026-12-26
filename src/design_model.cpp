@@ -139,6 +139,50 @@ namespace StudioProject
             {
                 value = preset->second;
             }
+            else if (type == "GridColumn" || type == "TabItem")
+            {
+                const bool    column = type == "GridColumn";
+                std::set<str> used;
+                for (const auto &node : src->nodes)
+                {
+                    if (node.parent != parent)
+                    {
+                        continue;
+                    }
+                    auto key = doc.read_literal(types, doc.revision(), node.id, column ? "Id" : "Key");
+                    if (!key)
+                    {
+                        return refused("请先在源码确认动态集合键");
+                    }
+                    used.insert(column ? std::to_string(key->value<unsigned>()) : key->value<str>());
+                }
+                unsigned next = 1;
+                while (used.contains((column ? "" : "page") + std::to_string(next)))
+                {
+                    ++next;
+                }
+                const auto n = std::to_string(next);
+                if (column)
+                {
+                    value.properties = {
+                        {"Id",    n                 },
+                        {"Field", n                 },
+                        {"Title", "\"列 " + n + "\""},
+                        {"Width", "96"              }
+                    };
+                }
+                else
+                {
+                    value.properties = {
+                        {"Key",    "\"page" + n + "\"" },
+                        {"Header", "\"页签 " + n + "\""}
+                    };
+                }
+            }
+            else if (type == "MenuItem" || type == "MenuButton")
+            {
+                value.properties.emplace_back("Text", type == "MenuItem" ? "\"新命令\"" : "\"菜单\"");
+            }
             else if (type == "Button" || type == "TextBlock")
             {
                 value.properties.emplace_back("Text", "\"" + type + "\"");

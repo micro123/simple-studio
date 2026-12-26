@@ -138,9 +138,14 @@ def keyboard_modifier(view, vk):
     try:
         state = (ctypes.c_ubyte * 256)()
         assert user.GetKeyboardState(state)
+        previous = state[vk]
         state[vk] = 128
         assert user.SetKeyboardState(state)
-        yield
+        try:
+            yield
+        finally:
+            state[vk] = previous
+            assert user.SetKeyboardState(state)
     finally:
         assert user.AttachThreadInput(tid, target, False)
 
