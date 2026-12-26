@@ -35,7 +35,55 @@ namespace StudioProject
             actions.push_back(std::move(action));
         };
         auto title = theme ? str("主题与资源") : events ? str("事件") : str("数据绑定");
-        if (kind == Options::Data)
+
+        if (kind == Options::StateStyle)
+        {
+            const str property  = std::exchange(query, {});
+            title               = "交互样式    ·    " + property;
+            const auto  source  = index.files[*active].session.document()->snapshot();
+            const auto &control = source->nodes.at(design_node - 1);
+            const auto  current = std::ranges::find(control.properties, property, &UiSourceProperty::name);
+            const auto  change  = [this, property](const str &name)
+            {
+                auto doc = take(projection->candidate(index.files[*active]));
+                if (auto result = edit_style(*doc, design_node, name.empty() ? StyleEdit::Detach : StyleEdit::Apply,
+                                             name, property);
+                    !result)
+                {
+                    note(result.error().message);
+                    return;
+                }
+                commit_design(doc->text(), design_node);
+                note(property + (name.empty() ? "    已解除关联" : "    已关联    " + name));
+            };
+            if (current != control.properties.end())
+            {
+                add("解除交互样式",
+                    property + "    " +
+                        source->text.substr(current->value.begin, current->value.end - current->value.begin),
+                    [change]
+                    {
+                        change({});
+                    });
+            }
+            for (const auto &rule : source->styles)
+            {
+                if (!rule.ambiguous && resolve_style(*source, control, rule.name) == &rule)
+                {
+                    add("关联    " + rule.name, rule.component.empty() ? "文件" : rule.component,
+                        [change, name = rule.name]
+                        {
+                            change(name);
+                        });
+                }
+            }
+            if (options.empty())
+            {
+                note("请先在本文件定义颜色样式");
+                return;
+            }
+        }
+        else if (kind == Options::Data)
         {
             title         = "设计数据    ·    仅用于预览";
             auto scenario = [&](str key, str label)
@@ -205,8 +253,64 @@ namespace StudioProject
                 const auto  source  = index.files[*active].session.document()->snapshot();
                 const auto &control = source->nodes.at(design_node - 1);
                 const auto &props   = control.properties;
-                const auto  binding = std::ranges::find(props, "Style", &UiSourceProperty::name);
-                const auto  change  = [this](StyleEdit action, const str &name)
+                if (canvas_ready && mounted.contains(design_node) &&
+                    std::ranges::count_if(hit_nodes,
+                                          [this](auto &entry)
+                                          {
+                                              return entry.second == design_node;
+                                          }) == 1)
+                {
+                    auto preview =
+                        [this, target = mounted.at(design_node),
+                         caption = control.type + "  " + control.name](str label, std::optional<VisualState> state)
+                    {
+                        if (auto result = window.preview_visual_state(label.empty() ? 0 : target, state); !result)
+                        {
+                            note(result.error().message);
+                            return;
+                        }
+                        const auto message = label.empty() ? "设计" : "预演" + label;
+                        take(design_status->set_text(message + "    " + caption));
+                        note(label.empty() ? "已结束预演" : message + "    仅显示样式");
+                    };
+                    add("预演普通", "忽略交互状态，仅预演样式",
+                        [preview]
+                        {
+                            preview("普通", {});
+                        });
+                    add("结束预演", "恢复控件实际状态",
+                        [preview]
+                        {
+                            preview({}, {});
+                        });
+                    for (auto state : style_states)
+                    {
+                        if (state.state == VisualState::Selected && control.type != "ToggleButton" &&
+                            control.type != "RadioButton" && control.type != "CheckBox" &&
+                            control.type != "ToggleSwitch" && control.type != "ToggleSplitButton")
+                        {
+                            continue;
+                        }
+                        const auto found = std::ranges::find(props, state.property, &UiSourceProperty::name);
+                        const str  detail =
+                            str(state.property) + "    " +
+                            (found == props.end()
+                                 ? "默认样式"
+                                 : source->text.substr(found->value.begin, found->value.end - found->value.begin));
+                        add(str("预演") + state.label, detail,
+                            [preview, state]
+                            {
+                                preview(state.label, state.state);
+                            });
+                        add(str("编辑") + state.label + "样式", detail,
+                            [this, state]
+                            {
+                                design_options(Options::StateStyle, state.property);
+                            });
+                    }
+                }
+                const auto binding = std::ranges::find(props, "Style", &UiSourceProperty::name);
+                const auto change  = [this](StyleEdit action, const str &name)
                 {
                     auto doc = take(projection->candidate(index.files[*active]));
                     if (auto result = edit_style(*doc, design_node, action, name); !result)
@@ -242,19 +346,23 @@ namespace StudioProject
                     {
                         continue;
                     }
+                    const auto matches = [&](const UiSourceProperty &prop)
+                    {
+                        return prop.literal &&
+                               source->text.substr(prop.value.begin, prop.value.end - prop.value.begin) ==
+                                   "\"" + name + "\"";
+                    };
                     const auto refers = [&](const UiSourceNode &item)
                     {
                         return std::ranges::any_of(item.properties,
                                                    [&](const UiSourceProperty &prop)
                                                    {
-                                                       return prop.name == "Style" && prop.literal &&
-                                                              source->text.substr(prop.value.begin,
-                                                                                  prop.value.end - prop.value.begin) ==
-                                                                  "\"" + name + "\"";
+                                                       return matches(prop) &&
+                                                              (prop.name == "Style" || is_state_style(prop.name));
                                                    }) &&
                                resolve_style(*source, item, name) == &rule;
                     };
-                    const bool used  = refers(control);
+                    const bool used  = binding != props.end() && matches(*binding);
                     const str  scope = rule.component.empty() ? "文件" : rule.component;
                     if (!used)
                     {

@@ -556,6 +556,7 @@ namespace StudioProject
         take(extract_button->set_enabled(movable));
         if (canvas_ready)
         {
+            take(window.preview_visual_state(0));
             std::vector<NodeId> highlight;
             for (auto id : selected)
             {

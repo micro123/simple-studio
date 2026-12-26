@@ -289,6 +289,7 @@ namespace StudioProject
             Controls,
             Components,
             Properties,
+            StateStyle,
             Data
         };
         void                 design_options(Options kind, str query = {});

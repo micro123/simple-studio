@@ -126,7 +126,12 @@ namespace StudioProject
         return file;
     }
 
-    Status edit_style(UiSourceBuffer &doc, size_t id, StyleEdit action, const str &name)
+    bool is_state_style(const str &name)
+    {
+        return std::ranges::find(style_states, name, &StateOption::property) != std::end(style_states);
+    }
+
+    Status edit_style(UiSourceBuffer &doc, size_t id, StyleEdit action, const str &name, const str &property)
     {
         using StudioSource::refused;
         const auto  src  = doc.snapshot();
@@ -136,9 +141,9 @@ namespace StudioProject
             return refused("动态节点请在源码中编辑");
         }
         const auto &fields  = node.properties;
-        const auto  current = std::ranges::find(fields, "Style", &UiSourceProperty::name);
+        const auto  current = std::ranges::find(fields, property, &UiSourceProperty::name);
         const bool  bound   = current != fields.end();
-        if (bound && (!current->literal || std::ranges::count(fields, "Style", &UiSourceProperty::name) != 1))
+        if (bound && (!current->literal || std::ranges::count(fields, property, &UiSourceProperty::name) != 1))
         {
             return refused("存在多个样式或表达式，请在源码中处理");
         }
@@ -151,6 +156,10 @@ namespace StudioProject
         auto                             replace = [&](UiSourceRange range, str value)
         {
             edits.push_back({range, text(range), std::move(value)});
+        };
+        const auto color = [](const auto &p)
+        {
+            return p.name == "Foreground" || p.name == "Background" || p.name == "BorderColor" || p.name == "Accent";
         };
         const auto reference = "\"" + name + "\"";
         if (action == StyleEdit::Detach)
@@ -167,13 +176,17 @@ namespace StudioProject
             {
                 return refused("未找到唯一的样式");
             }
+            if (property != "Style" && !std::ranges::all_of(rule->properties, color))
+            {
+                return refused("交互样式只能包含前景、背景、边框色和强调色");
+            }
             if (bound)
             {
                 replace(current->value, reference);
             }
             else
             {
-                replace({node.body.begin, node.body.begin}, " Style: " + reference + ";");
+                replace({node.body.begin, node.body.begin}, " " + property + ": " + reference + ";");
             }
         }
         else
@@ -190,19 +203,35 @@ namespace StudioProject
             {
                 return refused("需要唯一的当前样式");
             }
+            const bool interactive =
+                !extract && std::ranges::any_of(src->nodes,
+                                                [&](const UiSourceNode &item)
+                                                {
+                                                    return std::ranges::any_of(item.properties,
+                                                                               [&](const auto &p)
+                                                                               {
+                                                                                   return is_state_style(p.name) &&
+                                                                                          p.literal &&
+                                                                                          text(p.value) == reference;
+                                                                               }) &&
+                                                           resolve_style(*src, item, name) == rule;
+                                                });
             const auto nl = src->text.contains("\r\n") ? "\r\n" : "\n";
             str        body;
             for (const auto &p : fields)
             {
-                if (p.name != "Foreground" && p.name != "Background" && p.name != "BorderColor" && p.name != "Accent" &&
-                    p.name != "FontFamily" && p.name != "FontWeight" && p.name != "FontStyle" && p.name != "FontSize" &&
-                    p.name != "BorderWidth")
+                if (!color(p) && p.name != "FontFamily" && p.name != "FontWeight" && p.name != "FontStyle" &&
+                    p.name != "FontSize" && p.name != "BorderWidth")
                 {
                     continue;
                 }
                 if (!p.literal || std::ranges::count(fields, p.name, &UiSourceProperty::name) != 1)
                 {
                     return refused("样式含表达式或重复声明");
+                }
+                if (interactive && !color(p))
+                {
+                    return refused("该样式还用于交互状态，不能写入字体或边框宽度");
                 }
                 replace(p.declaration, extract && edits.empty() ? "Style: " + reference + ";" : str {});
                 if (!extract)

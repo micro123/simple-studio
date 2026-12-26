@@ -48,6 +48,23 @@ int main(int argc, char **argv)
               "detach style");
         check(doc.undo() && doc.undo() && doc.undo() && doc.text() == extracted && doc.undo() && doc.text() == original,
               "undo style edits");
+        const str colors = R"(style Warm { Background: "#bb3300"; }
+style Cool { Foreground: "#00aaff"; }
+style Large { FontSize: 20; }
+component Main { ToggleButton A { Style: "Large"; /* keep */ Hover: "Cool"; } })";
+        auto      states = UiSourceBuffer::create(colors);
+        check(states && !edit_style(**states, 1, StyleEdit::Apply, "Large", "Selected") && !(**states).can_undo(),
+              "reject geometry in state styles");
+        check(states && edit_style(**states, 1, StyleEdit::Apply, "Warm", "Selected") &&
+                  edit_style(**states, 1, StyleEdit::Apply, "Warm", "Hover") &&
+                  (**states).text().contains(R"(Selected: "Warm"; Style: "Large"; /* keep */ Hover: "Warm";)") &&
+                  edit_style(**states, 1, StyleEdit::Detach, "", "Hover") && !(**states).text().contains("Hover:") &&
+                  (**states).undo() && (**states).undo() && (**states).undo() && (**states).text() == colors,
+              "apply replace detach and undo color states");
+        auto shared = UiSourceBuffer::create(R"(style Tint { Background: "#113355"; } component Main {
+          Panel { Button A { Hover: "Tint"; } Button B { Style: "Tint"; FontSize: 22; } } })");
+        check(shared && !edit_style(**shared, 3, StyleEdit::Promote, "Tint") && !(**shared).can_undo(),
+              "keep shared interaction references valid");
         auto scoped = UiSourceBuffer::create("style Card { FontSize: 9; } component Main { style Card { FontSize: 10; "
                                              "} Button Btn { Style: \"Card\"; FontSize: 17; } }");
         check(scoped && edit_style(**scoped, 1, StyleEdit::Promote, "Card") &&

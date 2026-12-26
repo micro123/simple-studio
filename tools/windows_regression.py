@@ -77,6 +77,8 @@ if args.desktop:
         "grid_designer",
         "property_state",
         "named_style",
+        "state_style",
+        "canvas_arrange",
     ):
         test("isolated", f"tests/{name}_win32.py", exe, out / name)
 
