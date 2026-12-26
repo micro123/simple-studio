@@ -965,7 +965,8 @@ namespace StudioProject
         }
         for (auto [name, kind, key] : {
                  std::tuple {"Library",    Options::Controls,   "Ctrl+Alt+L"},
-                 {"Components", Options::Components, "Ctrl+Alt+K"}
+                 {"Components", Options::Components, "Ctrl+Alt+K"},
+                 {"Data",       Options::Data,       "Ctrl+Alt+D"}
         })
         {
             auto *button = dynamic_cast<Button *>(shell->named(name));
@@ -992,7 +993,11 @@ namespace StudioProject
             take(links.add(button->clicked.connect(action)));
             shortcut(key, action);
             actions.push_back({
-                {name, kind == Options::Controls ? "控件库" : "项目组件", key},
+                {name,
+                 kind == Options::Controls ? "控件库"
+                 : kind == Options::Data   ? "设计数据"
+                                           : "项目组件",
+                 key},
                 button,
                 action
             });

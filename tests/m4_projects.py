@@ -60,6 +60,21 @@ def author(root):
     assert "FontSize" not in main.read_text() and "\n    TextBlock" in main.read_text()
     projects.change(Plan(page), "replace", ["ok", "done"]).apply()
     assert '"done"' in main.read_text()
+    sample = root / "rows.csv"
+    sample.write_text('key,title\n1,"中文,测试"\n', encoding="utf-8-sig")
+    profile = page / "Main.preview.json"
+    before = profile.read_bytes() if profile.exists() else None
+    undo = projects.change(Plan(page), "sample", [sample]).apply()
+    assert json.loads(profile.read_bytes())["sample"]["items"] == [
+        dict(key="1", title="中文,测试")
+    ]
+    undo.apply()
+    assert (profile.read_bytes() if profile.exists() else None) == before
+    sample = root / "rows.json"
+    sample.write_text('[{"key":"1","title":"A"},{"key":"1","title":"B"}]')
+    rejected(lambda: projects.change(Plan(page), "sample", [sample]))
+    sample.write_text("[]")
+    assert projects.change(Plan(page), "sample", [sample]).after
 
 
 def templates(root):

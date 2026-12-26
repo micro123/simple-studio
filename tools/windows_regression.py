@@ -120,6 +120,7 @@ if args.desktop:
     test("gesture", workbench)
     test("library", workbench)
     test("style_transfer", workbench)
+    test("data", workbench)
     test("project_events", workbench, host)
     test("project_theme", workbench)
     test("project_components", workbench, host)

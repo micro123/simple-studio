@@ -75,6 +75,15 @@ namespace StudioProfile
                 return invalid(str(key) + " 需要 JSON 对象");
             }
         }
+        if (config.contains("sample") && config["sample"].contains("items") &&
+            (!config["sample"]["items"].is_array() || !std::ranges::all_of(config["sample"]["items"],
+                                                                           [](const Json &item)
+                                                                           {
+                                                                               return item.is_object();
+                                                                           })))
+        {
+            return invalid("sample.items 需要对象数组");
+        }
         if (config.contains("dark") && !config["dark"].is_boolean())
         {
             return invalid("dark 需要布尔值");
@@ -274,6 +283,58 @@ namespace StudioProfile
         }
         result.update(config.value("resources", Json::object()));
         return result;
+    }
+
+    inline void apply_sample(Json &config, const str &mode)
+    {
+        if (mode.empty())
+        {
+            return;
+        }
+        if (mode == "loading" || mode == "error")
+        {
+            auto &values = config["resources"];
+            if (values.contains("script.loading"))
+            {
+                values["script.loading"] = mode == "loading";
+            }
+            if (values.contains("script.message"))
+            {
+                values["script.message"] = mode == "loading" ? "正在加载…" : "读取失败，请重试";
+            }
+            return;
+        }
+        if (!config.contains("sample") || !config["sample"].contains("items"))
+        {
+            return;
+        }
+        auto &items = config["sample"]["items"];
+        if (mode == "empty")
+        {
+            items = Json::array();
+        }
+        else if (mode == "long")
+        {
+            for (auto &item : items)
+            {
+                if (item.contains("title") && item["title"].is_string())
+                {
+                    item["title"] = item["title"].get<str>() +
+                                    "   ·   长文本与多语言排版检查   ·   Preview with a long description";
+                }
+            }
+        }
+        else if (mode == "many" && !items.empty())
+        {
+            auto original = items;
+            items         = Json::array();
+            for (int i = 0; i < 50; ++i)
+            {
+                auto item   = original[i % original.size()];
+                item["key"] = std::to_string(i + 1);
+                items.push_back(item);
+            }
+        }
     }
 
     inline void model_resources(NativeDesigner::PreviewSettingsInput &input, const Json &config)

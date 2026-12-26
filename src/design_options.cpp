@@ -9,7 +9,7 @@ namespace StudioProject
     using StudioProfile::Json;
     namespace fs = std::filesystem;
 
-    void Workbench::design_options(Options kind)
+    void Workbench::design_options(Options kind, str query)
     {
         const bool theme = kind == Options::Theme, events = kind == Options::Event;
         if (!current_design() || !design_node)
@@ -35,7 +35,59 @@ namespace StudioProject
             actions.push_back(std::move(action));
         };
         auto title = theme ? str("主题与资源") : events ? str("事件") : str("数据绑定");
-        if (kind == Options::Properties)
+        if (kind == Options::Data)
+        {
+            title         = "设计数据    ·    仅用于预览";
+            auto scenario = [&](str key, str label)
+            {
+                add(label, key == sample_mode ? "当前场景" : "应用到画布及下次按画布预览",
+                    [this, key, label]
+                    {
+                        sample_mode = key;
+                        design_file.reset();
+                        note(label);
+                    });
+            };
+            scenario("", "恢复项目样本");
+            if (config.contains("sample") && config["sample"].contains("items"))
+            {
+                scenario("empty", "空列表");
+                if (!config["sample"]["items"].empty())
+                {
+                    scenario("long", "超长文本");
+                    scenario("many", "滚动列表 50 行");
+                }
+            }
+            auto values = config.value("resources", Json::object());
+            if (values.contains("script.loading"))
+            {
+                scenario("loading", "加载中");
+            }
+            if (values.contains("script.message"))
+            {
+                scenario("error", "读取失败");
+            }
+            auto schema = config.value("bindings", Json::object());
+            for (auto &[name, field] : schema["fields"].items())
+            {
+                str detail = field.value("type", "") + "    " + field.value("constraint", "") +
+                             (values.contains(name) ? "    " + values[name].dump() : "");
+                add("字段    " + name, detail,
+                    [this, name]
+                    {
+                        design_options(Options::Bind, name);
+                    });
+            }
+            for (auto &[name, args] : schema["commands"].items())
+            {
+                add("动作    " + name, args.dump(),
+                    [this, name]
+                    {
+                        design_options(Options::Event, name);
+                    });
+            }
+        }
+        else if (kind == Options::Properties)
         {
             title = "选区属性    ·    " + attribute_name;
             if (attribute_index)
@@ -437,10 +489,10 @@ namespace StudioProject
         {
             if (!events && config.contains("sample") && config.at("sample").contains("items"))
             {
-                add(empty_items ? "恢复模拟列表" : "预览空列表", "不启动业务脚本",
+                add(sample_mode == "empty" ? "恢复模拟列表" : "预览空列表", "不启动业务脚本",
                     [this]
                     {
-                        empty_items = !empty_items;
+                        sample_mode = sample_mode == "empty" ? "" : "empty";
                         design_file.reset();
                     });
             }
@@ -797,7 +849,7 @@ namespace StudioProject
                 return {};
             }));
         take(palette_title->set_text(title));
-        take(palette->set_query(""));
+        take(palette->set_query(query));
         take(suggestions->open_from(*popup_anchor));
         window.focus(palette->query_box().id());
         note(title);

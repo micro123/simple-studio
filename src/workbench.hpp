@@ -249,8 +249,8 @@ namespace StudioProject
             Properties,
             Data
         };
-        void                 design_options(Options kind);
-        bool                 empty_items {};
+        void                 design_options(Options kind, str query = {});
+        str                  sample_mode;
         std::optional<bool>  preview_dark;
         std::optional<str>   preview_language;
         std::optional<Value> theme_edit;

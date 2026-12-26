@@ -28,11 +28,12 @@ try
     take(parser.add_option("project", project, 'p', "DIR", "项目资源目录"));
     take(parser.add_option("entry", page, 'i', "PAGE.gui", "相对入口"));
     take(parser.add_flag("alternate", alternate, 0, "使用第二组预览参数"));
-    bool force_dark {}, force_light {}, empty_items {};
+    bool force_dark {}, force_light {};
+    str  sample_mode;
     str  language;
     take(parser.add_flag("dark", force_dark, 0, "使用深色主题"));
     take(parser.add_flag("light", force_light, 0, "使用浅色主题"));
-    take(parser.add_flag("empty-items", empty_items, 0, "模拟空列表"));
+    take(parser.add_option("sample-mode", sample_mode, 0, "MODE", "设计数据场景"));
     take(parser.add_option("language", language, 0, "LANG", "画布语言"));
     take(parser.parse(CommandLineArguments::from_argv(argc, argv)));
     if (directory.empty() || project.empty() || page.empty() || !parser.positionals().empty())
@@ -65,10 +66,7 @@ try
     {
         config["language"] = language;
     }
-    if (empty_items && config.contains("sample"))
-    {
-        config["sample"]["items"] = StudioProfile::Json::array();
-    }
+    StudioProfile::apply_sample(config, sample_mode);
     if (alternate)
     {
         if (!config.contains("alternate") || config.at("alternate").empty())
@@ -229,7 +227,8 @@ try
                     bool retained  = false;
                     if (resources)
                     {
-                        auto changed     = take(StudioProfile::read(root, entry));
+                        auto changed = take(StudioProfile::read(root, entry));
+                        StudioProfile::apply_sample(changed, sample_mode);
                         auto copy        = input;
                         copy.resources   = take(StudioProfile::resources(root, changed, input.language, dark)).dump();
                         auto replacement = take(make_preview_context(take(parse_preview_settings(copy)), dark));

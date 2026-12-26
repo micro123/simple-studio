@@ -1,6 +1,7 @@
 """Simple Studio project creation, source operations and explicit launch."""
 
 import argparse
+import csv
 import hashlib
 import filecmp
 import json
@@ -253,6 +254,28 @@ def native(plan, app, files):
 def change(plan, op, args, page=None):
     if op == "new":
         new(plan, *args)
+    elif op == "sample":
+        (source,) = args
+        profile = Path(page or "Main.gui").with_suffix(".preview.json").as_posix()
+        cfg = json.loads(plan.read(profile) or "{}")
+        with Path(source).open(encoding="utf-8-sig", newline="") as stream:
+            if Path(source).suffix.lower() == ".csv":
+                items = list(csv.DictReader(stream, strict=True))
+            else:
+                items = json.load(stream)
+        if not isinstance(items, list) or any(
+            not isinstance(row, dict)
+            or set(row) != {"key", "title"}
+            or not isinstance(row["key"], str)
+            or not row["key"]
+            or not isinstance(row["title"], str)
+            for row in items
+        ):
+            raise ValueError("需要 key、title 字符串列")
+        if len({row["key"] for row in items}) != len(items):
+            raise ValueError("样本 key 重复")
+        cfg.setdefault("sample", {})["items"] = items
+        plan.put(profile, dump(cfg))
     elif op == "add-native":
         app = json.loads(plan.read("app.json"))
         data = assets(plan)
@@ -511,6 +534,7 @@ def main():
             "references",
             "search",
             "replace",
+            "sample",
             "format",
             "fix",
             "undo",
@@ -617,6 +641,7 @@ if __name__ == "__main__":
         sys.exit(main())
     except (
         ValueError,
+        csv.Error,
         KeyError,
         TypeError,
         OSError,

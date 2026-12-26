@@ -153,17 +153,13 @@ namespace StudioProject
         input.width    = config.contains("width") ? config["width"].dump() : "640";
         input.height   = config.contains("height") ? config["height"].dump() : "360";
         input.language = config.value("language", input.language);
+        StudioProfile::apply_sample(config, sample_mode);
         StudioProfile::model_resources(input, config);
         const auto night = preview_dark.value_or(config.value("dark", dark));
         input.language   = preview_language.value_or(input.language);
         input.resources  = take(StudioProfile::resources(root, config, input.language, night)).dump();
-        if (empty_items && config.contains("sample"))
-        {
-            config["sample"]["items"] = StudioProfile::Json::array();
-            input.sample              = config["sample"].dump();
-        }
-        auto spec    = take(parse_preview_settings(input));
-        auto context = take(make_preview_context(spec, night));
+        auto spec        = take(parse_preview_settings(input));
+        auto context     = take(make_preview_context(spec, night));
         take(canvas->set_layout({.width = float(spec.width), .height = float(spec.height)}));
         take(canvas->show(frozen, component, std::move(context.ui)));
         take(canvas->set_visibility(Visibility::Visible));

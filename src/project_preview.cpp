@@ -93,9 +93,10 @@ namespace StudioProject
                     options.arguments.push_back("--language");
                     options.arguments.push_back(*preview_language);
                 }
-                if (empty_items)
+                if (!sample_mode.empty())
                 {
-                    options.arguments.push_back("--empty-items");
+                    options.arguments.push_back("--sample-mode");
+                    options.arguments.push_back(sample_mode);
                 }
             }
             for (auto key : {"theme", "definitions", "catalog", "font_file"})
