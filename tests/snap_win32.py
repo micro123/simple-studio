@@ -19,6 +19,13 @@ for kind, layout, start, end, token in [
         "Canvas.X: 200",
     ),
     (
+        "insets",
+        'Canvas Sheet { Width: 600; Height: 260; Padding: 6; Gap: 12; Button A { Margin: 4; Canvas.X: 40; Canvas.Y: 20; Width: 100; Height: 40; Text: "A"; } Button B { Canvas.X: 200; Canvas.Y: 100; Width: 100; Height: 40; Text: "B"; } }',
+        (432, 185),
+        (588, 205),
+        "Canvas.X: 196",
+    ),
+    (
         "grid",
         'Grid { Width: 600; Height: 240; RowSpec: "*,*"; ColumnSpec: "*,*,*"; Button A { Grid.ColumnSpan: 2; Text: "A"; } }',
         (480, 185),
@@ -39,7 +46,8 @@ for kind, layout, start, end, token in [
         before = page.read_bytes()
         with launch(
             exe.parent / "snap.log",
-            [exe, "--project", tmp, "--entry", "Main.gui", "--verbose"],
+            [exe, "--project", tmp, "--entry", "Main.gui", "--verbose"]
+            + (["--light"] if kind == "insets" else []),
         ) as (p, wait):
             wait("file=Main.gui")
             v = View(p, "Simple Studio - Project")
@@ -63,6 +71,8 @@ for kind, layout, start, end, token in [
                     time.sleep(0.38)
                     if m == key.WM_MOUSEMOVE:
                         capture(v).save(exe.parent / f"{kind}-guide.png")
+                        if kind == "insets":
+                            wait("放入 Sheet  相邻 16  内距 6  外距 4  间距 12")
             else:
                 v.click(*start)
                 time.sleep(0.4)

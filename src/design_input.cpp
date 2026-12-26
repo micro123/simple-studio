@@ -820,7 +820,17 @@ namespace StudioProject
             const auto &a = bounds[g.boundary - 1], &b = bounds[g.boundary];
             auto        scale = g.columns ? grid->local_scale.x : grid->local_scale.y;
             auto        total = (g.columns ? a.width + b.width : a.height + b.height) / scale;
-            auto        first = std::clamp(std::round((g.columns ? a.width + dx : a.height + dy) / scale), 0.f, total);
+            auto        declarations = g.columns ? container->grid_columns() : container->grid_rows();
+            if (g.boundary >= declarations.size())
+            {
+                note("请先声明自动生成的轨道");
+                return;
+            }
+            const auto &left = declarations[g.boundary - 1], &right = declarations[g.boundary];
+            const float lower = std::max(left.minimum, total - right.maximum.value_or(total));
+            const float upper = std::min(left.maximum.value_or(total), total - right.minimum);
+            auto        first = std::clamp(std::round((g.columns ? a.width + dx : a.height + dy) / scale), lower,
+                                           std::max(lower, upper));
             auto        other = total - first;
             if (!release)
             {
@@ -841,15 +851,11 @@ namespace StudioProject
                 report = true;
                 return;
             }
-            auto declarations = g.columns ? container->grid_columns() : container->grid_rows();
-            if (g.boundary >= declarations.size())
-            {
-                note("请先声明自动生成的轨道");
-                return;
-            }
             std::vector<GridTrack> next(declarations.begin(), declarations.end());
-            next[g.boundary - 1] = GridTrack::pixels(first);
-            next[g.boundary]     = GridTrack::pixels(other);
+            auto                  &before = next[g.boundary - 1], &after = next[g.boundary];
+            before.unit = after.unit = GridUnit::Pixel;
+            before.value             = first;
+            after.value              = other;
             auto doc             = take(projection->candidate(index.files[*active]));
             if (auto status = edit_tracks(*doc, g.node, g.columns, std::move(next)); !status)
             {
@@ -1032,8 +1038,10 @@ namespace StudioProject
         }
         else if (layout.flow == Flow::Canvas)
         {
-            auto x = std::max(0.f, (p.x - layout.content.x - (item ? g.start.x - item->bounds.x : 0)) / scale.x);
-            auto y = std::max(0.f, (p.y - layout.content.y - (item ? g.start.y - item->bounds.y : 0)) / scale.y);
+            auto margin = item ? item->layout.margin : Thickness {};
+            auto x =
+                std::max(margin.left, (p.x - layout.content.x - (item ? g.start.x - item->bounds.x : 0)) / scale.x);
+            auto y = std::max(margin.top, (p.y - layout.content.y - (item ? g.start.y - item->bounds.y : 0)) / scale.y);
             box    = {layout.content.x + x * scale.x, layout.content.y + y * scale.y,
                       item ? item->bounds.width : 80 * scale.x, item ? item->bounds.height : 32 * scale.y};
             if (!Platform::has_flag(e.modifiers, Platform::ModifierFlags::Shift))
@@ -1072,10 +1080,12 @@ namespace StudioProject
                     y = std::max(0.f, y + sy / scale.y);
                 }
             }
+            x = std::round(std::max(0.f, x - margin.left));
+            y = std::round(std::max(0.f, y - margin.top));
             value("Canvas.X", x);
             value("Canvas.Y", y);
-            box.x = layout.content.x + std::round(x) * scale.x;
-            box.y = layout.content.y + std::round(y) * scale.y;
+            box.x = layout.content.x + (x + margin.left) * scale.x;
+            box.y = layout.content.y + (y + margin.top) * scale.y;
         }
         else if (layout.flow == Flow::Row || layout.flow == Flow::Column || layout.flow == Flow::Scroll)
         {
@@ -1147,25 +1157,48 @@ namespace StudioProject
         guides->parent  = layout.content;
         guides->outline = box;
         guides->siblings.clear();
+        float nearest = std::numeric_limits<float>::infinity();
         for (auto &sibling : src->nodes)
         {
             if (sibling.parent == parent && sibling.id != g.node && mounted.contains(sibling.id))
             {
                 if (auto other = find(mounted.at(sibling.id)))
                 {
-                    guides->siblings.push_back(other->bounds);
+                    const auto r = other->bounds;
+                    guides->siblings.push_back(r);
+                    float dx = std::max(r.x - box.x - box.width, box.x - r.x - r.width);
+                    float dy = std::max(r.y - box.y - box.height, box.y - r.y - r.height);
+                    if (dx >= 0 && dy <= 0)
+                    {
+                        nearest = std::min(nearest, dx / scale.x);
+                    }
+                    if (dy >= 0 && dx <= 0)
+                    {
+                        nearest = std::min(nearest, dy / scale.y);
+                    }
                 }
             }
         }
         guides->request_redraw();
         (void)window.preview_outline(box, input.stamp);
         auto &target = src->nodes[parent - 1];
-        take(design_status->set_text(std::format("{}  {} {}    {:.0f} × {:.0f} dp    间距 {:.0f} dp",
-                                                 resize        ? "调整"
-                                                 : g.duplicate ? "复制到"
-                                                               : "放入",
-                                                 target.type, target.name, box.width / scale.x, box.height / scale.y,
-                                                 find(mounted.at(parent))->layout.gap)));
+        const auto &container = find(mounted.at(parent))->layout;
+        auto        sides     = [](Thickness t)
+        {
+            if (t.left == t.right && t.top == t.bottom && t.left == t.top)
+            {
+                return std::format("{}", t.left);
+            }
+            return std::format("{},{},{},{}", t.left, t.top, t.right, t.bottom);
+        };
+        take(design_status->set_text(std::format(
+            "{} {}  {}内距 {}  外距 {}  间距 {}  ·  {:.0f} × {:.0f} dp",
+            resize        ? "调整"
+            : g.duplicate ? "复制到"
+                          : "放入",
+            target.name.empty() ? target.type : target.name,
+            std::isfinite(nearest) ? std::format("相邻 {:.0f}  ", nearest) : str {}, sides(container.padding),
+            item ? sides(item->layout.margin) : "—", container.gap, box.width / scale.x, box.height / scale.y)));
         report = true;
     }
 } // namespace StudioProject

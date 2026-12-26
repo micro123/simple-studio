@@ -1,4 +1,4 @@
-# M43 控件树命令与离屏复验
+# M43 设计器实窗与离屏复验
 
 基线为 Studio 42c3e5b 加本次改动及 libsimple 750773c6，Windows 11 x64、144 DPI、MSVC Release。框架工作区另有并行图表与文件选择器修改。控件树复用 ListBox 多选和 ContextMenu。复制、插入、移动、重排、包裹、解包和删除复用 UiSourceBuffer 命令。原有 rename_component 只修改组件定义，新增 rename_node 按声明名和引用范围更新同一组件内的静态控件。
 
@@ -121,3 +121,20 @@ python -B tests/isolated_win32.py tests/project_views_win32.py build-m6/simple-s
 - 深浅主题分别从只含一个空 Panel 和两处注释的页面开始。在控件库插入“侧栏布局”，点树中 Panel2 添加“数据工具栏”。每次用“父级”回到内容列，依次插入“数据表格”“双栏表单”“页尾状态”。共 19 个声明节点。在画布点侧栏标题，转拆分视图，筛选 FontSize，用 F6 修改字号 18 到 20。没有粘贴整页代码。保存、撤销和重做末次插入，逐字节核对注释、属性修改和重开后的页面。
 - 实看两种主题的工具箱与树选择、画布、表头分隔、输入框、状态栏、标题与操作按钮、拆分源码和属性焦点。三列表格尚无业务数据，表身留空。工作区模板按 640 × 360 dp 初始画布设计，宽度分配给固定侧栏及弹性内容，未实测更窄布局或真实业务动作。
 - 首次更新控件目录后，集合控件排进通用布局分类，Button 选中标记退出下拉首屏。将集合单列，复验三行图标、勾号及文字对齐、切换视图、缩放、拖动尺寸和间距。首次自动输入有时保留 Ctrl 修饰键，脚本退出修饰键作用域时显式恢复原键值，复验通过。
+
+## M43.2、M43.3 画布间距与轨道约束
+
+Studio 1bd1144 加本节改动，libsimple 5cc2fd90。Windows 11 x64，144 DPI，MSVC Release。沿用上文独立桌面，实看 PrintWindow 窗口图。框架按 GridTrack 处理上下限，Studio 沿用正式属性转换、PreviewLayout 和源码事务。
+
+```powershell
+cmake --build build-m6 --target all
+ctest --test-dir build-m6 --output-on-failure
+foreach ($suite in 'snap','gesture') {
+    python -B tests/isolated_win32.py "tests/${suite}_win32.py" build-m6/simple-studio.exe
+}
+python -B tests/isolated_win32.py tests/grid_designer_win32.py build-m6/simple-studio.exe build-m6/m43check/grid
+```
+
+- 深色画布检查吸附、占位线、容器轮廓、树焦点和底栏。浅色 Sheet 的 Padding 为 6、子项 Margin 为 4、Gap 为 12。拖动 A 到 B 上方，显示相邻 16，松开后 A 保持占位框位置，Canvas.X 写入 196，撤销原文恢复。修正了误把包含外距的边框位置写回槽位的问题。相邻值取正交方向有投影的最近同级边框到占位框的间隙，单位 dp。四边不同时依次显示左、上、右、下。工具箱尚未创建的控件外距显示横线。未测极长名称和四边长小数同时出现。
+- 深浅主题均从筛选进入 ColumnSpec，输入 `140[100:155],1*[180:]`，按 Enter。实看插入光标、选区、行列分界和尺寸提示。拖向 170 时限制为 155 / 197 dp，保存两侧约束不丢失，切到 Auto 后仍保留，连续撤销三次逐字节恢复。RowSpec 使用相同语法。重跑行列拖动、单位、增删、独占子项拒绝、双向跨度、拆分和子项尺寸。未测隐式行转显式行，需先声明才可拖动。
+- 框架 native_gui_controls、native_gui_runtime_ui 通过，Clang 公开头语法检查和 MSVC 编译通过。编译仍有既有 DLL 链接声明警告。上述实窗结果不覆盖物理鼠标捕获或其他 DPI。

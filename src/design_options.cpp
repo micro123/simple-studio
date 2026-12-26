@@ -806,7 +806,8 @@ namespace StudioProject
                             }
                             else
                             {
-                                next[slot] = *track;
+                                next[slot].unit  = track->unit;
+                                next[slot].value = track->value;
                             }
                             auto doc    = take(projection->candidate(index.files[*active]));
                             auto status = edit_tracks(*doc, design_node, columns, std::move(next), removed);
@@ -832,6 +833,11 @@ namespace StudioProject
                                 spec[i].unit == GridUnit::Auto
                                     ? str("Auto")
                                     : std::format("{}{}", spec[i].value, spec[i].unit == GridUnit::Star ? "*" : " dp"));
+                            if (spec[i].minimum || spec[i].maximum)
+                            {
+                                detail += std::format("    {}–{} dp", spec[i].minimum,
+                                                      spec[i].maximum ? std::format("{}", *spec[i].maximum) : "∞");
+                            }
                             add(prefix + "自动", detail,
                                 [change, i]
                                 {
