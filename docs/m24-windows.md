@@ -50,3 +50,22 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\clean_windows.ps
 脚本先逐包核对摘要、通过 start.cmd 启动并正常关闭，之后才解压独立测试环境。加上 -Interaction 后每包另行部署、连续运行两轮，共用该包自己的数据目录。应用 PATH 仅含系统目录。检查每包的 `<kind>-interaction/status.json` 和 run-1、run-2 下的 results/results.json。启动日志为 startup.log，交互日志及截图位于 results/deployed/main/interaction。任一用例失败时命令以非零状态退出。
 
 本机 Windows PowerShell 5.1 限制 PATH 后复测，五包启动与退出通过，十轮结果逐项核对通过。实际查看原生仪表盘、Lua 和 Python 计数 2、混合波形恢复后的 32 根柱、账本编辑窗和导入后的列表与页脚，两枚 CSV 按钮均可见。桌面 3840 × 2160，144 DPI。此结果只覆盖开发机，独立全新系统仍待复测。
+
+## S29 主窗口识别与五包复验
+
+Studio `2cbd9f2` 加本次验收修复，联编 libsimple `9535ab85` 工作区，Windows 11 x64、MSVC Release、144 DPI。框架工作区另有图表和文件选择器改动。本次从同一构建树生成 SDK、Studio 和五份 1.0.0 应用，未复用旧样例 ZIP。使用 [S30](s30-windows.md) 的执行器环境，在仓库根目录按以下命令重建，输出目录须为空。发布时保留 `STUDIO_PYTHON_HOME` 指向开发用 CPython，目标机无需设置。
+
+```powershell
+$out = 'build-m6/check29'
+python -B tools/windows_regression.py build-m6 $out
+$env:STUDIO_BUILD = (Resolve-Path build-m6).Path
+$env:STUDIO_SDK = (Resolve-Path "$out/sdk/lib/cmake/libsimple").Path
+python -B tests/isolated_win32.py tests/release_panel_win32.py "$out/Studio/bin" "$out/samples"
+python -B tools/windows_delivery.py build-m6 "$out/Studio.zip" "$out/sdk" "$out/delivery" --samples "$out/samples"
+& "$out/Studio/bin/python.exe" -B tests/isolated_win32.py tests/release_errors.py "$out/delivery/lua-1.0.0.zip"
+```
+
+- 按上节复制交互验收所需文件并运行 Windows PowerShell 5.1 命令。原脚本在独立桌面发现窗口后关闭失败。同一个原生进程有两个无标题输入提示窗和一个 Studio Native 窗口，系统推断的主窗口标题为空。向实际应用窗口发送关闭请求后进程正常退出。脚本改用系统 UI Automation，先按解压后的程序路径找进程，再按进程号与样例标题定位顶层窗口，关闭后仍检查启动命令退出状态。标题来自五个固定样例，变更时与交互用例一并维护。
+- 项目中心发布五包并各跑两轮，检查八份归档、运行镜像与共享 DLL。Lua 取消重打包后旧包保留。十个负例覆盖缺包、版本错误、资源损坏、启动错误、断言失败、错误架构、缺少 Python 导入、规则模块依赖、资源登记和页面。首次单独运行负例漏设开发用 Python 路径，补齐后复跑全部通过。
+- 在本机独立桌面运行脚本，应用仅使用系统 PATH。五包均正常启动与退出，再次各跑两轮交互。实看仪表盘、两个计数器的 2、暂停恢复后的 32 根柱、账本编辑窗、三条记录和导入后的滚动列表。重启读回新分类，取消两个文件选择器未改动记录。中文空格路径导出再导入后余额为 6,242，导入、导出与核对余额仍可见。独立桌面与开发机共用操作系统，S29 全新 Windows 保持未验收。
+- 格式化后在只有五个应用包、interaction.zip、清单和脚本的目录，通过中文空格路径再次运行。逐项核对十轮交互报告与镜像摘要。重打 Studio 包并逐文件比较八个归档，仅 Studio 内的 clean_windows.ps1 改变，交付目录中的脚本与复验版本一致。
