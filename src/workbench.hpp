@@ -52,7 +52,7 @@ namespace StudioProject
         std::set<str>                favorites, favorite_properties;
         PropertyGridTableState       property_table;
         std::map<str, View>          views;
-        bool                         console_open {};
+        bool                         console_open {}, tools_open {}, results_open {};
         bool                         light {}, grouped {true}, filtering {};
         void                         load();
         static std::filesystem::path state_dir();
@@ -203,6 +203,16 @@ namespace StudioProject
         Button                          *explorer {}, *inspect_button {}, *symbols_button {};
         bool                             dark {}, browsing {}, outlining {};
         std::optional<size_t>            caret;
+
+        struct ToolPanel
+        {
+            Container   *slot {}, *destination {};
+            UiComponent *content {};
+            bool         docked {}, attached {};
+        };
+
+        ToolPanel                        design_tools, test_results;
+        void                             toggle_tool_panel(bool tools);
         void                             sync_panels();
         Button                          *back {}, *save {}, *undo {}, *redo {}, *close {}, *discard {}, *cancel {};
         std::unique_ptr<DockWorkspace>   workspace;
@@ -408,7 +418,7 @@ namespace StudioProject
         void                            sync_design();
         void                            pick_design(size_t node, bool extend = false, bool preserve = false);
         void                            change_structure(StructureEdit action);
-        void                            setup_design(Container &grid, Button &drag, UiComponent *shell);
+        void setup_design(Container &grid, Button &drag, UiComponent *shell, Container &tree_host);
         void                            catalog();
         void                            zoom(float factor);
         void                            pointer(PreviewInput event, bool palette = false);
@@ -447,6 +457,7 @@ namespace StudioProject
         void                  show_inspector();
         DockItem             *inspector_pane {};
         std::function<void()> build_inspector;
+        Control              *inspector_focus {};
         SubProcessOptions     project_command(std::vector<str> args);
         void                  open_project_at(str directory);
 

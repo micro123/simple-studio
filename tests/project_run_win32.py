@@ -6,6 +6,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import win32con as key
@@ -68,19 +69,21 @@ def exercise(studio, profile, root, light):
             assert other.poll() is None
             assert "已连接构建候选" not in log.read_text(encoding="utf8")
         view.command("run_tests")
-        wait("回归通过    5 步")
-        wait("应用 ")
-        wait("SDK ")
-        wait("资源 ")
+        wait("回归通过    5 步", "应用 ", "SDK ", "资源 ", "已读取 1 个窗口")
         initial = re.search(
             rb"SDK ([a-f0-9]{12}).+?([a-f0-9]{12}) ", log.read_bytes()
         ).groups()
         target = target_window()
-        inspector = View(process, "Simple Studio - Inspector")
+        assert "已连接构建候选" in log.read_text(encoding="utf8")
+        separate = win32gui.FindWindow(None, "Simple Studio - Inspector")
+        assert (
+            not separate
+            or win32process.GetWindowThreadProcessId(separate)[1] != process.pid
+        )
+        time.sleep(0.3)
         view.command("stop_run")
         wait("候选已停止")
         assert not win32gui.IsWindow(target)
-        assert not win32gui.IsWindow(inspector.window)
 
         # A failed build must not fall back to the executable from the previous run.
         configure(target="studio-nonexistent-target")
@@ -115,7 +118,8 @@ def exercise(studio, profile, root, light):
         source.write_bytes(saved.replace(b"Monitor input", b"Monitor output"))
         view.press(key.VK_F11)
         wait("dirty=1")
-        wait("调试已连接")
+        wait("调试已连接", "已读取 1 个窗口")
+        time.sleep(0.3)
         latest = re.findall(rb"SDK ([a-f0-9]{12}).+?([a-f0-9]{12}) ", log.read_bytes())[
             -1
         ]

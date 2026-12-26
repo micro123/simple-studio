@@ -432,7 +432,7 @@ namespace
             take(pick->set_enabled(!task && !recording && current.tree.has_value()));
             take(refresh->set_enabled(!task && !recording && current.client));
             take(disconnect->set_enabled(!cancelling && (task || current.client || pinned)));
-            take(disconnect->set_text(task ? "取消" : pinned ? "关闭" : "断开"));
+            take(disconnect->set_text(task ? "取消" : "断开"));
             take(windows->set_enabled(!task && !recording && !current.windows.empty()));
             if (verbose)
             {
@@ -1169,9 +1169,38 @@ namespace
         }
 
     public:
+        void bind_candidate(str id, str name, std::shared_ptr<InspectionClient> client,
+                            std::optional<AutomationNode> failure)
+        {
+            completion.disconnect();
+            if (interaction)
+            {
+                interaction->request_stop();
+            }
+            if (task)
+            {
+                task->request_cancel();
+            }
+            task.reset();
+            interaction.reset();
+            source_request.reset();
+            cancelling = tracing = input_pending = frame_pending = false;
+            clear();
+            pinned                     = bool(client);
+            workbench->inspector_focus = pinned ? static_cast<Control *>(tree) : application;
+            take(application->set_text(std::move(id)));
+            take(endpoint->set_text(std::move(name)));
+            current.client = std::move(client);
+            failure_target = failure;
+            feedback(pinned ? "已连接构建候选" : "候选检查已结束");
+            if (pinned)
+            {
+                load(failure ? failure->window : WindowId {});
+            }
+        }
+
         Studio(Application &host, Window &view, StudioProject::Workbench *documents, str id, str name, bool log,
                bool light, Subtree root_sample, std::filesystem::path directory,
-               std::shared_ptr<InspectionClient> bound = {}, std::optional<AutomationNode> failure = {},
                DockItem *pane = nullptr)
             : app(host), host_window(view), workbench(documents), colors(fluent_palette(!light)), subtree(root_sample),
               scope(take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}))),
@@ -1274,7 +1303,7 @@ namespace
                                     }
                                     else if (pinned)
                                     {
-                                        host_window.request_close();
+                                        bind_candidate("", "native-gui", {}, {});
                                     }
                                     else
                                     {
@@ -1338,8 +1367,11 @@ namespace
             if (pane)
             {
                 docked         = true;
+                workbench->inspector_focus = application;
                 auto layout    = root->layout();
                 layout.flex    = 1;
+                layout.min_width           = 700;
+                layout.min_height          = 380;
                 layout.padding = 8;
                 layout.gap     = 8;
                 take(root->set_layout(layout));
@@ -1349,7 +1381,29 @@ namespace
                     size.width = 88;
                     take(button->set_layout(size));
                 }
-                pane->append(std::move(root));
+                auto *scroll = add<ScrollView>(*pane, {});
+                for (auto *button : {pick, connect, disconnect})
+                {
+                    auto size    = button->layout();
+                    size.width   = 70;
+                    size.padding = {16, 7};
+                    take(button->set_layout(size));
+                }
+                auto *surface = root.get();
+                scroll->append(std::move(root));
+                take(links.add(app.updating.connect(
+                    [scroll, surface]
+                    {
+                        auto       size   = scroll->scroll_viewport();
+                        auto       layout = surface->layout();
+                        const auto w = std::max(size.x, layout.min_width), h = std::max(size.y, layout.min_height);
+                        if (layout.width != w || layout.height != h)
+                        {
+                            layout.width  = w;
+                            layout.height = h;
+                            take(surface->set_layout(layout));
+                        }
+                    })));
                 describe(nullptr);
                 feedback("输入目标应用 ID 后连接，选择控件可查看布局和追踪数据。");
                 return;
@@ -1463,14 +1517,11 @@ namespace
                      {
                          navigate(false);
                      });
-            pinned         = bool(bound);
-            current.client = std::move(bound);
-            failure_target = failure;
             describe(nullptr);
-            feedback(pinned ? "已连接构建候选" : "输入已启用调试端点的应用 ID，然后连接。");
+            feedback("输入已启用调试端点的应用 ID，然后连接。");
             if (!application->buffer().text().empty())
             {
-                load(failure ? failure->window : subtree.window);
+                load(subtree.window);
             }
         }
 
@@ -1633,9 +1684,8 @@ try
             std::unique_ptr<Studio>  embedded;
             workbench.build_inspector = [&]
             {
-                embedded =
-                    std::make_unique<Studio>(*app, app->window(), &workbench, "", "native-gui", verbose, light, subtree,
-                                             directory, nullptr, std::nullopt, workbench.inspector_pane);
+                embedded = std::make_unique<Studio>(*app, app->window(), &workbench, "", "native-gui", verbose, light,
+                                                    subtree, directory, workbench.inspector_pane);
             };
             if (auto_preview && !entry.empty())
             {
@@ -1643,16 +1693,20 @@ try
             }
             std::unique_ptr<Studio> inspector;
             Connection              retired;
-            WindowId                inspector_id {};
             workbench.close_inspector = [&]
             {
-                if (auto *window = app->find_window(inspector_id))
+                if (embedded)
                 {
-                    window->request_close();
+                    embedded->bind_candidate("", "native-gui", {}, {});
                 }
             };
             workbench.inspect_run = [&](str app_id, str endpoint_name, std::shared_ptr<InspectionClient> client,
                                         std::optional<AutomationNode> failure)
+            {
+                workbench.show_inspector();
+                embedded->bind_candidate(std::move(app_id), std::move(endpoint_name), std::move(client), failure);
+            };
+            if (!application.empty())
             {
                 WindowOptions view;
                 view.window.title                    = "Simple Studio - Inspector";
@@ -1660,22 +1714,16 @@ try
                 view.window.height                   = 810;
                 view.window.size_constraints.minimum = {850, 550};
                 auto *window                         = take(app->create_window(std::move(view)));
-                inspector_id                         = window->id();
-                inspector = std::make_unique<Studio>(*app, *window, &workbench, app_id, endpoint_name, verbose, light,
-                                                     subtree, directory, std::move(client), failure);
+                inspector = std::make_unique<Studio>(*app, *window, &workbench, application, endpoint, verbose, light,
+                                                     subtree, directory);
                 retired   = take(app->close_finished.connect(
                     [&, id = window->id()](const WindowCloseResult &result)
                     {
                         if (result.result && std::ranges::find(result.windows, id) != result.windows.end())
                         {
                             inspector.reset();
-                            inspector_id = {};
                         }
                     }));
-            };
-            if (!application.empty())
-            {
-                workbench.inspect_run(application, endpoint, {}, {});
             }
             take(app->run());
         }

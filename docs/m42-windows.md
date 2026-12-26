@@ -80,3 +80,34 @@ python -B tests/isolated_win32.py tests/commands_win32.py $exe
 - 通过项目运行命令启动同一工程的独立应用。用真实鼠标点击标题栏并核对前台窗口，账本核对两笔记录、结余 3,122。工作台、应用、工作台往返后，C++ 标签和输出未丢失。工作台内 add 停在 books.py 第 140 行，单步到 142 行并继续完成。向 reload_rules 传入无效规则，定位第 98 行的 SyntaxError。动作调试用独立进程，未在运行中的应用进程附加调试器。
 - 重开对比三个文档的视图数据及停靠布局，Python 异常行选区与非零滚动位置一致。核对最近工程、最近文件顺序、固定项保留、三种批量关闭、草稿确认、外部变化保留与重载、差异定位、跨组拖入和合并。折叠恢复按当前 GUI 控件树逐文档验证。源码折叠属于第二批语言编辑范围，此次没有实现或验证。
 - 实看交互桌面浅色账本、设计页、编译高亮、动作输入、输出和重开位置。错误行、当前标签和状态栏可辨，应用切换后命令可输入。深浅主题独立桌面复查差异层、拖放指示、控件树折叠焦点和恢复。窄编辑区长行需要横滚。一次树用例在首帧前点击未进入设计，增加与其他实窗用例一致的首帧等待后通过。Studio CTest 12/12。没有把独立桌面结果计作前台切换。
+
+## 工具停靠、检查器和测试入口（42.1）
+
+Studio d66323d 加本次变更，libsimple 0f5554e3 工作区。Windows 11 x64、144 DPI、MSVC Release。复用 DockWorkspace 与 Container::move_child，整体移动独立的 UI 组件，保留控件对象、选区和接线。既有声明树中的局部节点不能单独移出。
+
+| 操作 | 入口与边界 |
+| --- | --- |
+| 项目、资源、文档 | Ctrl+Alt+P 项目中心，Ctrl+R 资源与译文，Ctrl+P 快速打开。项目中心、文件和大纲可拖动。资源查询与命令选择是临时弹层。 |
+| 设计 | 在 GUI 文档按 Ctrl+Alt+G，把工具箱和控件树作为一组停靠。再次执行或关闭面板归还画布。全画布时工具随画布显示，切到代码时结束设计。F9 显示可停靠的属性与绑定。 |
+| 构建与问题 | Ctrl+Alt+O 打开检查、构建、输出、动作调试和问题按钮，F8 导航问题。构建诊断与运行时定位复用项目文档。 |
+| 检查与回归 | Ctrl+Shift+I 打开控件检查与追踪。配置构建候选后 F11 调试、F2 回归、Ctrl+F2 测试结果、Ctrl+Alt+Y 停靠或归还结果。停靠页的检查器可以拾取，F4 定位源码。 |
+| 独立窗口 | 实际应用单独运行。显式指定外部应用或独立检查器仍单独开窗。创建、打开另一工程会启动该工程的工作台。系统文件选择器未改动。 |
+
+在上节环境中使用构建树生成的候选配置，独立桌面消息驱动实窗，PrintWindow 检视。示例用例串行占用同一候选端点。播放器仅使用已有的静默测试配置和临时数据目录。
+
+```powershell
+$exe = "build-m6/simple-studio.exe"
+$profile = "build-m6/studio-source-target-Release.studio.json"
+$out = "build-m6/m42check"
+python -B tests/isolated_win32.py tests/dock_tools_win32.py $exe "$out/tools" $profile
+python -B tests/isolated_win32.py tests/project_run_win32.py $exe $profile
+python -B tests/isolated_win32.py tests/project_results_win32.py $exe $profile "$out/results"
+python -B tests/isolated_win32.py tests/project_navigation_win32.py $exe
+python -B tests/isolated_win32.py tests/project_workspace_win32.py $exe $profile
+python -B tests/isolated_win32.py tests/project_resources_win32.py $exe build-m6/simple-i18n.exe
+python -B tests/isolated_win32.py tests/project_music_win32.py $exe $env:STUDIO_MUSIC_TEST_PROFILE
+```
+
+- 最初放在文件组内时树被压缩，移到编辑器左侧后曾因外层滚动裁掉按钮。去掉多余滚动层，实看深浅主题的按钮行、选区边缘、树滚动、空白和画布。按下键从 Increment 进入文字，拖工具标签并入文档组，核对停靠指示、实际分组、重开和归还。项目中心和检查器起初右侧操作不可见，调整面板最小尺寸、滚动和按钮间距后复查。窄分组标题和长源码仍可能横向截断，需要拉宽或滚动。
+- 实测测试结果在底栏和停靠页切换，核对实际失败节点、八幅差异、修正后一致和条件变化。检查器完成通知和工作台呈现顺序不固定，测试从本次操作开始等待两个结果。修正原导航测试误点标签关闭符号的问题。两个候选同时测试曾遇到端点占用，串行复验。源文件构建、调试、回归、失败跳转、草稿保护、检查停止与显式独立检查器均复跑。测试结果入口需要候选配置。没有验证每一种停靠排列或其他 DPI。
+- Studio CTest 12/12。深浅主题重新核对检查器的输入焦点、右侧断开按钮和完整底栏。播放器用例在首次读取之后点击拾取，F4 定位、失败后保留草稿与音量四次运行均通过。自编辑、安装资源对应的翻译定位、控件树、属性键盘、文档与控制台在构建树回归。上述停靠变更尚未在其他平台或原生浮窗验收。

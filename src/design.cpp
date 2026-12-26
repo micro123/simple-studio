@@ -45,6 +45,10 @@ namespace StudioProject
             restore_canvas = design;
         }
         cancel_drag();
+        if (!design && design_tools.docked)
+        {
+            toggle_tool_panel(true);
+        }
         canvas_only = full;
         take(dock->set_visibility(full ? Visibility::Collapsed : Visibility::Visible));
         sync_panels();

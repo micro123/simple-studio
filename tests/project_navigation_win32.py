@@ -30,18 +30,24 @@ def launch(log, args, *, env=None):
     # Match each assertion only against new output from the process.
     offset = 0
 
-    def wait_for(text):
+    def wait_for(text, *also):
         nonlocal offset
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and process.poll() is None:
             data = log.read_bytes()
-            match = data.find(text.encode(), offset)
-            if match >= 0:
-                offset = match + len(text.encode())
+            # Inspector completion and the workbench frame can arrive in either order.
+            ends = []
+            for item in (text, *also):
+                match = data.find(item.encode(), offset)
+                if match < 0:
+                    break
+                ends.append(match + len(item.encode()))
+            else:
+                offset = max(ends)
                 return
             time.sleep(0.04)
         raise AssertionError(
-            f"Missing {text!r}\n{log.read_text(encoding='utf-8', errors='replace')}"
+            f"Missing {(text, *also)!r}\n{log.read_text(encoding='utf-8', errors='replace')}"
         )
 
     try:
@@ -207,6 +213,7 @@ def exercise(exe, root, light):
                 view.window, key.WM_NCHITTEST, 0, (x & 65535) | ((y & 65535) << 16)
             )
 
+        time.sleep(0.35)
         assert hit(265, 26) == key.HTCAPTION
         assert hit(724, 26) == key.HTCLIENT
         assert hit(1014, 26) == key.HTMAXBUTTON
@@ -277,8 +284,8 @@ def exercise(exe, root, light):
         view.command("cancel")
         wait("已取消关闭")
         assert entry.read_bytes() == source and part.read_bytes() == definition
-        for x, name in [(400, "Main.gui"), (550, "Parts.gui")]:
-            if x == 550:
+        for x, name in [(400, "Main.gui"), (625, "Parts.gui")]:
+            if x == 625:
                 view.click(x, 106)
                 wait("Parts.gui range=18-18 history=1 dirty=1 tabs=2")
             view.command("undo")
@@ -295,7 +302,7 @@ def exercise(exe, root, light):
         part.write_bytes(external)
         view.command("save")
         wait("Parts.gui    检测到外部修改")
-        view.click(690, 106)
+        view.command("close")
         wait("Parts.gui 有未保存的修改")
         view.command("discard")
         wait("dirty=1 tabs=1")

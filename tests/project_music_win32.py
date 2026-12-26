@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import win32con as key
 import win32gui
-from project_navigation_win32 import View, launch
+from project_navigation_win32 import View, capture, launch
 
 
 def exercise(studio, profile, output):
@@ -56,27 +56,25 @@ def exercise(studio, profile, output):
         cleanup.callback(close)
         start = (root / "Settings.gui").read_bytes().index(b"ComboBox Output")
         view.press(key.VK_F11)
-        wait("调试已连接")
-        wait("已读取 1 个窗口")
+        wait("调试已连接", "已读取 1 个窗口")
         pid = int(re.search(rb"PID (\d+)", log.read_bytes()).group(1))
         app = View(SimpleNamespace(pid=pid), "simple-music · NativeGui")
-        inspector = View(process, "Simple Studio - Inspector")
         _, _, width, height = win32gui.GetClientRect(app.window)
         app.click(width / app.scale - 158, 22)
         time.sleep(0.45)
-        inspector.click(803, 111)
+        capture(view).save(studio.parent / "pick-panel.png")
+        view.click(850, 218)
         wait("请在目标窗口点击控件")
         time.sleep(0.22)
         app.click(width / app.scale / 2, height / app.scale / 2 + 63)
         wait("当前子树")
-        inspector.press(key.VK_F4)
+        view.press(key.VK_F4)
         wait(f"file=Settings.gui range={start}-{start + 8}")
         wait("已定位  Settings.gui")
         view.command("stop_run")
         wait("候选已停止")
         view.press(key.VK_F2)
-        wait("回归通过    3 步")
-        wait("已读取 1 个窗口")
+        wait("回归通过    3 步", "已读取 1 个窗口")
         view.command("stop_run")
         wait("候选已停止")
         copy.write_bytes(
@@ -87,12 +85,11 @@ def exercise(studio, profile, output):
         wait("已选择失败节点    Output")
         wait(f"file=Settings.gui range={start}-{start + 8}")
         wait("已定位  Settings.gui")
-        inspector = View(process, "Simple Studio - Inspector")
         original = (root / "Settings.gui").read_bytes()
         view.press(key.VK_RIGHT)
         view.press(key.VK_BACK)
         wait("dirty=1")
-        inspector.press(key.VK_F4)
+        view.press(key.VK_F4)
         wait("工作台与运行时版本不同，保留当前草稿")
         view.command("undo")
         wait("dirty=0")
@@ -164,11 +161,11 @@ def volume_regression(studio, profile, output):
                 wait(f"file=Footer.gui range={start}-{start + 11}")
                 wait("已定位  Footer.gui")
             else:
-                wait("回归通过    3 步")
-                wait("已读取 1 个窗口")
+                wait("回归通过    3 步", "已读取 1 个窗口")
             pid = int(re.findall(rb"PID (\d+)", log.read_bytes())[-1])
             assert pid not in pids
             pids.add(pid)
+            time.sleep(0.3)
             view.command("stop_run")
             wait("候选已停止")
             with sqlite3.connect(

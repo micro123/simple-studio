@@ -86,9 +86,19 @@ namespace StudioProject
         auto project_pane  = take(document.instantiate(window, "ProjectPane", context));
         auto outline_pane  = take(document.instantiate(window, "OutlinePane", context));
         auto property_pane = take(document.instantiate(window, "PropertyPane", context));
-        auto named         = [&]<typename T>(T *&target, const char *name)
+        auto attach_panel  = [&](ToolPanel &panel, const str &name)
         {
-            for (auto *component : {page.get(), project_pane.get(), outline_pane.get(), property_pane.get()})
+            panel.slot    = dynamic_cast<Container *>(page->named(name + "Slot"));
+            auto content  = take(document.instantiate(window, name, context));
+            panel.content = content.get();
+            panel.slot->append(std::move(content));
+        };
+        attach_panel(design_tools, "DesignTools");
+        attach_panel(test_results, "TestResults");
+        auto named = [&]<typename T>(T *&target, const char *name)
+        {
+            for (auto *component : {page.get(), project_pane.get(), outline_pane.get(), property_pane.get(),
+                                    design_tools.content, test_results.content})
             {
                 if ((target = dynamic_cast<T *>(component->named(name))))
                 {
@@ -159,19 +169,6 @@ namespace StudioProject
         named(suggestions, "Suggestions");
         named(palette, "Palette");
         named(palette_title, "PaletteTitle");
-        auto browse_items = std::make_unique<MenuItem>();
-        take(browse_items->set_text("资源与译文"));
-        take(browse_items->set_shortcut("Ctrl+R"));
-        take(links.add(browse_items->clicked.connect(
-            [this]
-            {
-                pending.push_back(
-                    [this]
-                    {
-                        browse_resources();
-                    });
-            })));
-
         auto compile = std::make_unique<MenuItem>();
         take(compile->set_text("编译翻译"));
         take(compile->set_shortcut("Ctrl+F10"));
@@ -405,7 +402,9 @@ namespace StudioProject
                           zoom(viewport->zoom() * .8f);
                       });
 
-        setup_design(*grid, *drag, page.get());
+        Container *tree_host;
+        named(tree_host, "StructureHost");
+        setup_design(*grid, *drag, page.get(), *tree_host);
         list(files, "Files");
         list(outline, "Outline");
         named(properties, "Properties");
@@ -781,6 +780,16 @@ namespace StudioProject
                 "HideResults",
                 [this]
                 {
+                    if (test_results.docked)
+                    {
+                        pending.push_back(
+                            [this]
+                            {
+                                toggle_tool_panel(false);
+                                take(run_session->results->set_visibility(Visibility::Collapsed));
+                            });
+                        return;
+                    }
                     auto *panel = run_session->results;
                     take(panel->set_visibility(panel->visible() ? Visibility::Collapsed : Visibility::Visible));
                     report = true;
@@ -1030,7 +1039,24 @@ namespace StudioProject
                   {
                       show_inspector();
                   });
-        take(view_menu->append_item(std::move(browse_items)));
+        tool_item(view_menu, "资源与译文", "Ctrl+R",
+                  [this]
+                  {
+                      browse_resources();
+                  });
+        tool_item(view_menu, "停靠或归还工具箱与控件树", "Ctrl+Alt+G",
+                  [this]
+                  {
+                      toggle_tool_panel(true);
+                  });
+        if (run_session)
+        {
+            tool_item(view_menu, "停靠或归还测试结果", "Ctrl+Alt+Y",
+                      [this]
+                      {
+                          toggle_tool_panel(false);
+                      });
+        }
         auto reset = std::make_unique<MenuItem>();
         take(reset->set_text("还原默认布局"));
         take(links.add(reset->clicked.connect(
@@ -1484,9 +1510,19 @@ namespace StudioProject
             {
                 show_console();
             }
+            auto current = std::ranges::find(index.files, settings.active, &File::name);
+            if (settings.tools_open && current != index.files.end() && current->page())
+            {
+                open(current - index.files.begin());
+                toggle_tool_panel(true);
+            }
+            if (settings.results_open && run_session)
+            {
+                toggle_tool_panel(false);
+            }
             auto restored = workspace->restore_available(*settings.layout);
             sync_panels();
-            auto current = std::ranges::find(index.files, settings.active, &File::name);
+            const bool tools_active = design_tools.docked && dock->item("design-tools")->visible();
             if (current != index.files.end())
             {
                 open(current - index.files.begin(), {}, true);
@@ -1500,6 +1536,10 @@ namespace StudioProject
                 sync_properties(true);
             }
             update_buttons();
+            if (tools_active)
+            {
+                take(dock->select("design-tools"));
+            }
             note(restored ? "已恢复工作区" : "布局恢复失败    " + restored.error().message);
         }
         else
@@ -1549,6 +1589,72 @@ namespace StudioProject
 #endif
     }
 
+    void Workbench::toggle_tool_panel(bool tools)
+    {
+        auto     &panel = tools ? design_tools : test_results;
+        const str key   = tools ? "design-tools" : "test-results";
+        if (window.has_text_composition())
+        {
+            note("请先完成输入法组合");
+            return;
+        }
+        if (panel.docked)
+        {
+            take(workspace->hide("main", {key}));
+            note(tools ? "工具箱与控件树已归还画布" : "测试结果已归还底栏");
+            return;
+        }
+        if (tools)
+        {
+            select_view(true, false);
+            if (!designing || canvas_only)
+            {
+                return;
+            }
+        }
+        else
+        {
+            if (canvas_only)
+            {
+                select_view(true, false);
+            }
+            take(run_session->results->set_visibility(Visibility::Visible));
+        }
+        if (!panel.destination)
+        {
+            auto pane = std::make_unique<DockItem>();
+            take(pane->set_key(key));
+            take(pane->set_header(tools ? "工具箱与控件树" : "测试结果"));
+            take(pane->set_can_float(false));
+            take(pane->set_can_auto_hide(false));
+            take(pane->set_minimum(tools ? Point {260, 200} : Point {600, 140}));
+            if (tools)
+            {
+                panel.destination = add<Border>(*pane, {});
+            }
+            else
+            {
+                auto *scroll      = add<ScrollView>(*pane, {});
+                panel.destination = add<Border>(*scroll, {.min_width = 840, .min_height = 138, .flex = 1});
+            }
+            take(workspace->register_item(std::move(pane)));
+            auto result = workspace->move(
+                "main", {key}, "main",
+                {.group = tools ? "editors" : "", .side = tools ? Docking::Side::Left : Docking::Side::Bottom},
+                workspace->revision());
+            if (!result)
+            {
+                note(result.error().message);
+            }
+        }
+        else
+        {
+            take(workspace->show(key));
+        }
+        take(dock->select(key));
+        note(tools ? "工具箱与控件树已停靠" : "测试结果已停靠");
+    }
+
     void Workbench::show_inspector()
     {
         if (canvas_only)
@@ -1559,6 +1665,7 @@ namespace StudioProject
         {
             auto pane = std::make_unique<DockItem>();
             take(pane->set_key("inspector"));
+            take(pane->set_minimum({720, 420}));
             take(pane->set_header("控件检查与追踪"));
             inspector_pane = pane.get();
             build_inspector();
@@ -1569,6 +1676,14 @@ namespace StudioProject
             take(workspace->show("inspector"));
         }
         take(dock->select("inspector"));
+        pending.push_back(
+            [this]
+            {
+                if (inspector_pane->visible())
+                {
+                    window.focus(inspector_focus->id());
+                }
+            });
         note("控件检查器    帧分析、输入与布局追踪");
     }
 
@@ -1595,16 +1710,17 @@ namespace StudioProject
         {
             auto pane = std::make_unique<DockItem>();
             take(pane->set_key("home"));
+            take(pane->set_minimum({620, 390}));
             take(pane->set_header("项目中心"));
             take(pane->set_can_close(!entry.empty()));
-            auto *scroll  = add<Container>(*pane,
-                                           {
-                                               .padding = {32, 36},
-                                               .flex    = 1
-            },
-                                           Flow::Scroll);
+            auto *scroll  = add<ScrollView>(*pane,
+                                            {
+                                                .padding = {32, 36},
+                                                .flex    = 1
+            });
             auto *content = add<Container>(
-                *scroll, {.gap = 12, .max_width = 760, .horizontal_alignment = Alignment::Center}, Flow::Column);
+                *scroll, {.min_width = 540, .gap = 12, .max_width = 760, .horizontal_alignment = Alignment::Center},
+                Flow::Column);
             auto button = [&](Container &parent, str caption, bool primary, auto action)
             {
                 auto *b    = add<Button>(parent, {.height = 36, .min_width = 0, .padding = 6, .flex = 1});
@@ -1764,6 +1880,7 @@ namespace StudioProject
             take(workspace->show("home"));
         }
         take(dock->select("home"));
+        note("项目中心    打开、创建与最近项目");
     }
 
     void Workbench::project_center(str button)
@@ -2180,6 +2297,36 @@ namespace StudioProject
         for (auto &action : std::exchange(pending, {}))
         {
             action();
+        }
+        // Transfer the whole component outside docking callbacks, retaining its input state.
+        for (auto *panel : {&design_tools, &test_results})
+        {
+            bool attach = panel->docked && !canvas_only;
+            if (attach == panel->attached)
+            {
+                continue;
+            }
+            auto *from = attach ? panel->slot : panel->destination;
+            auto *to   = attach ? panel->destination : panel->slot;
+            if (auto result = from->move_child(panel->content->id(), *to); !result)
+            {
+                note(result.error().message);
+                continue;
+            }
+            panel->attached = attach;
+            if (panel == &design_tools)
+            {
+                take(design_surface->set_grid_columns(
+                    {GridTrack::pixels(attach ? 0 : 260), GridTrack::pixels(attach ? 0 : 1), GridTrack::star()}));
+                if (designing)
+                {
+                    pending.push_back(
+                        [this]
+                        {
+                            window.focus(structure->id());
+                        });
+                }
+            }
         }
         if (!closing && !exiting)
         {

@@ -51,6 +51,8 @@ namespace StudioProject
                                       : StylePatch {}));
             return visible;
         };
+        design_tools.docked = design_tools.destination && !layout.hidden.contains("design-tools");
+        test_results.docked = test_results.destination && !layout.hidden.contains("test-results");
         browsing            = shown("project", *explorer);
         outlining           = shown("outline", *symbols_button);
         const bool previous = inspecting;

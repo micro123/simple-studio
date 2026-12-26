@@ -510,7 +510,19 @@ namespace StudioProject
         }
         else if (run.process)
         {
-            close_inspector();
+            pending.push_back(
+                [this]
+                {
+                    close_inspector();
+                    if (!workspace->snapshot()->hidden.contains("inspector"))
+                    {
+                        take(workspace->hide("main", {"inspector"}));
+                    }
+                    if (active)
+                    {
+                        open(*active, {}, true);
+                    }
+                });
             run.process.reset();
             take(runtime->set_visibility(Visibility::Collapsed));
             take(runtime->set_text(""));

@@ -76,7 +76,7 @@ namespace StudioProject
         }
     };
 
-    void Workbench::setup_design(Container &grid, Button &drag, UiComponent *shell)
+    void Workbench::setup_design(Container &grid, Button &drag, UiComponent *shell, Container &tree_host)
     {
         take(NativeDesigner::register_preview_models());
         canvas = add<UiHost>(*viewport, {.width = 640, .height = 360}, window);
@@ -92,8 +92,7 @@ namespace StudioProject
             using ListBox::arranged_size;
         };
 
-        auto *parent = dynamic_cast<Container *>(shell->named("StructureHost"));
-        auto *tree   = add<StructureList>(*parent, {.flex = 1});
+        auto *tree   = add<StructureList>(tree_host, {.flex = 1});
         structure    = tree;
         tree->set_semantics("控件树", Role::List);
         constexpr float row_height = 27;
