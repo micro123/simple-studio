@@ -47,6 +47,7 @@ with tempfile.TemporaryDirectory(dir=output) as temp:
         with launch(output / f"{theme}.log", args) as (p, wait):
             wait("file=Main.gui")
             v = View(p, "Simple Studio - Project")
+            time.sleep(0.35)
             v.click(27, 330)
             wait("design=1 ")
             time.sleep(0.4)
@@ -100,6 +101,7 @@ with tempfile.TemporaryDirectory(dir=output) as temp:
         ) as (p, wait):
             wait("file=Main.gui")
             v = View(p, "Simple Studio - Project")
+            time.sleep(0.35)
             v.click(27, 330)
             wait("design=")
             time.sleep(0.35)

@@ -60,3 +60,23 @@ python -B tests/isolated_win32.py tests/dock_documents_win32.py build-m6/simple-
 - 首次看图发现左下角始终写着 GUI，图片也显示行列与编码。状态栏改为跟随活动标签，图片隐藏光标信息并显示只读。切回 Python 后恢复行列和编码。实看深浅主题下的选中标签、文件列表、行号、脚本大纲、状态栏图标与文字、差异弹层、拆分视图和设计画布。ICO 居中呈方形，PNG 等比留白，采样颜色与输入相符。
 - 每种主题打开 GUI、Python、Lua、C++、项目配置 app.json、启动装配 XML、PO、SVG、ICO、PNG 十个标签。七种非 GUI 文本逐一输入、撤销、重做和保存，恢复原文并逐字节核对。GUI 编辑和保存见[空白页搭建](m43-windows.md)。复核重复打开、批量关闭、磁盘冲突保留草稿、拆分合并及工作区重开。已验证的图标范围限上述 ICO 与 SVG，未验收系统图标资源容器。
 - 本轮 Studio CTest 12/12。消息驱动独立桌面的窗口，未覆盖切换其他应用的物理前台焦点。
+
+## 混合工程实窗与前台切换复验（42.3、42.4）
+
+Studio 8b8033d 加本次变更，libsimple 0f5554e3 工作区。Windows 11 x64、144 DPI、MSVC Release。使用已解锁的交互桌面，在 x64 开发环境设置 `STUDIO_PYTHON_HOME` 指向与应用宿主匹配的 Python，测试驱动需要 pywin32 和 Pillow。项目、账本数据和最近项目记录从创建前就放在临时目录。复跑生成的日志和截图仅留在构建树。
+
+```powershell
+cmake --build build-m6 --target simple-studio simple-app-host
+ctest --test-dir build-m6 --output-on-failure
+$exe = "build-m6/simple-studio.exe"
+python -B tests/console_win32.py $exe build-m6/m42check
+foreach ($case in "documents", "dock_documents", "project_structure") {
+    python -B tests/isolated_win32.py "tests/${case}_win32.py" $exe "build-m6/m42check/$case"
+}
+python -B tests/isolated_win32.py tests/commands_win32.py $exe
+```
+
+- 用生成的混合账本原始入口，在拆分视图把 Grid 间距从 14 增至 15 dp，保存后逐字节核对。预先从快速打开进入 C++ 文件，再切回 GUI 构建。首次实测发现 Windows 文件枚举与构建工具提供的分隔符不同，同一文件出现两个标签。诊断入口改用库的 Path 统一路径，复验只保留原来两个标签，选中第一行错误，删除保存后与原文件逐字节相同，重新编译链接成功。
+- 通过项目运行命令启动同一工程的独立应用。用真实鼠标点击标题栏并核对前台窗口，账本核对两笔记录、结余 3,122。工作台、应用、工作台往返后，C++ 标签和输出未丢失。工作台内 add 停在 books.py 第 140 行，单步到 142 行并继续完成。向 reload_rules 传入无效规则，定位第 98 行的 SyntaxError。动作调试用独立进程，未在运行中的应用进程附加调试器。
+- 重开对比三个文档的视图数据及停靠布局，Python 异常行选区与非零滚动位置一致。核对最近工程、最近文件顺序、固定项保留、三种批量关闭、草稿确认、外部变化保留与重载、差异定位、跨组拖入和合并。折叠恢复按当前 GUI 控件树逐文档验证。源码折叠属于第二批语言编辑范围，此次没有实现或验证。
+- 实看交互桌面浅色账本、设计页、编译高亮、动作输入、输出和重开位置。错误行、当前标签和状态栏可辨，应用切换后命令可输入。深浅主题独立桌面复查差异层、拖放指示、控件树折叠焦点和恢复。窄编辑区长行需要横滚。一次树用例在首帧前点击未进入设计，增加与其他实窗用例一致的首帧等待后通过。Studio CTest 12/12。没有把独立桌面结果计作前台切换。

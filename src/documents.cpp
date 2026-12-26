@@ -565,8 +565,10 @@ namespace StudioProject
 
     void Workbench::open_line(const str &source, size_t line, const str &summary)
     {
-        open_local(source);
-        if (!active || index.files[*active].name != source)
+        // Project discovery uses native separators, tool diagnostics may use '/'.
+        const auto name = Path {source}.path();
+        open_local(name);
+        if (!active || index.files[*active].name != name)
         {
             return;
         }

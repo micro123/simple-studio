@@ -18,13 +18,13 @@ import win32process
 
 
 @contextmanager
-def launch(log, args):
+def launch(log, args, *, env=None):
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = key.SW_SHOWNOACTIVATE
     with log.open("wb") as output:
         process = subprocess.Popen(
-            args, stdout=output, stderr=subprocess.STDOUT, startupinfo=startup
+            args, stdout=output, stderr=subprocess.STDOUT, startupinfo=startup, env=env
         )
 
     # Match each assertion only against new output from the process.
@@ -150,12 +150,8 @@ def keyboard_modifier(view, vk):
         assert user.AttachThreadInput(tid, target, False)
 
 
-def ctrl(view, letter):
-    if os.getenv("STUDIO_ISOLATED_DESKTOP"):
-        with keyboard_modifier(view, key.VK_CONTROL):
-            view.press(ord(letter))
-            time.sleep(0.15)
-        return
+@contextmanager
+def foreground(view, point_in_client=(150, -12)):
     flags = key.SWP_NOMOVE | key.SWP_NOSIZE | key.SWP_NOACTIVATE
     previous = win32api.GetCursorPos()
     win32gui.SetWindowPos(view.window, key.HWND_TOPMOST, 0, 0, 0, 0, flags)
@@ -164,7 +160,7 @@ def ctrl(view, letter):
         for _ in range(3):
             if win32gui.GetForegroundWindow() == view.window:
                 break
-            point = win32gui.ClientToScreen(view.window, (150, -12))
+            point = win32gui.ClientToScreen(view.window, point_in_client)
             assert win32gui.WindowFromPoint(point) == view.window
             win32api.SetCursorPos(point)
             time.sleep(0.08)
@@ -172,6 +168,19 @@ def ctrl(view, letter):
             win32api.mouse_event(key.MOUSEEVENTF_LEFTUP, 0, 0)
             time.sleep(0.3)
         assert win32gui.GetForegroundWindow() == view.window
+        yield
+    finally:
+        win32api.SetCursorPos(previous)
+        win32gui.SetWindowPos(view.window, key.HWND_NOTOPMOST, 0, 0, 0, 0, flags)
+
+
+def ctrl(view, letter):
+    if os.getenv("STUDIO_ISOLATED_DESKTOP"):
+        with keyboard_modifier(view, key.VK_CONTROL):
+            view.press(ord(letter))
+            time.sleep(0.15)
+        return
+    with foreground(view):
         win32api.keybd_event(key.VK_CONTROL, 0, 0, 0)
         try:
             time.sleep(0.1)
@@ -179,9 +188,6 @@ def ctrl(view, letter):
             time.sleep(0.15)
         finally:
             win32api.keybd_event(key.VK_CONTROL, 0, key.KEYEVENTF_KEYUP, 0)
-    finally:
-        win32api.SetCursorPos(previous)
-        win32gui.SetWindowPos(view.window, key.HWND_NOTOPMOST, 0, 0, 0, 0, flags)
 
 
 def exercise(exe, root, light):
