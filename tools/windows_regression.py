@@ -70,6 +70,16 @@ if args.desktop:
     def test(name, *params):
         run(sys.executable, "-B", f"tests/{name}_win32.py", *params)
 
+    # Exercise the installed workbench without sending input to the foreground.
+    for name in (
+        "dock_documents",
+        "structure_commands",
+        "grid_designer",
+        "property_state",
+        "named_style",
+    ):
+        test("isolated", f"tests/{name}_win32.py", exe, out / name)
+
     test(
         "installed", archive, sdk, build / "studio-frame-target.exe", out / "installed"
     )

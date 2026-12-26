@@ -1,15 +1,17 @@
 """Check theme references and interactive preview against a disposable ledger."""
 
 import ctypes
-from pathlib import Path
+import os
 import shutil
 import sys
 import tempfile
 import time
+from pathlib import Path
+
+import win32api
 import win32con as key
 import win32gui
-import win32api
-from project_navigation_win32 import View, launch, capture
+from project_navigation_win32 import View, capture, launch
 from project_preview_win32 import preview_window
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
@@ -37,9 +39,19 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
         b"Button Filter {",
         b'Button Filter { Background: resource("accent"); Foreground: "#ffffff";',
     )
-    source = b'style Over { Background: "#91cdee"; }\n' + source.replace(
+    source = b"""style Over { Background: "#91cdee"; }
+style Down { Background: "#143b76"; Foreground: "#ffffff"; }
+style Focus { Background: "#ccdffd"; }
+style Inactive { Background: resource("background"); Foreground: resource("ink"); }
+""" + source.replace(
         b'Button { Text: resource("query")',
-        b'Button { Hover: "Over"; Text: resource("query")',
+        b'Button { Hover: "Over"; Pressed: "Down"; Text: resource("query")',
+    ).replace(
+        b'Button { Text: resource("fail")',
+        b'Button { Focused: "Focus"; Text: resource("fail")',
+    ).replace(
+        b'Button { Text: resource("cancel")',
+        b'Button { Disabled: "Inactive"; Text: resource("cancel")',
     )
     page.write_bytes(source)
     log = root / "studio.log"
@@ -86,35 +98,38 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
         from types import SimpleNamespace
 
         preview = SimpleNamespace(window=hwnd)
-        shot(preview, "preview")
-        from PIL import ImageChops
-
         scale = ctypes.windll.user32.GetDpiForWindow(hwnd) / 96
-        normal = capture(preview)
+
+        def check_color(image, x, y, rgb):
+            actual = image.getpixel((round(x * scale), round(y * scale)))
+            assert actual == rgb, (x, y, actual, rgb)
+
+        normal = shot(preview, "preview")
         for x in (95, 270):
-            assert normal.getpixel((round(x * scale), round(78 * scale))) == (
-                135,
-                32,
-                88,
-            )
+            check_color(normal, x, 78, (135, 32, 88))
+        check_color(normal, 410, 414, (243, 246, 251))
         point = round(65 * scale) | (round(414 * scale) << 16)
-        old = win32api.GetCursorPos()
-        try:
-            win32api.SetCursorPos(
-                win32gui.ClientToScreen(hwnd, (round(65 * scale), round(414 * scale)))
-            )
-            hover = shot(preview, "hover")
-        finally:
-            win32api.SetCursorPos(old)
+        if os.getenv("STUDIO_ISOLATED_DESKTOP"):
+            print("SKIP physical pointer hover on isolated desktop")
+        else:
+            old = win32api.GetCursorPos()
+            try:
+                win32api.SetCursorPos(
+                    win32gui.ClientToScreen(
+                        hwnd, (round(65 * scale), round(414 * scale))
+                    )
+                )
+                check_color(shot(preview, "hover"), 105, 414, (145, 205, 238))
+            finally:
+                win32api.SetCursorPos(old)
         win32gui.PostMessage(hwnd, key.WM_LBUTTONDOWN, 1, point)
-        down = shot(preview, "down")
+        check_color(shot(preview, "down"), 105, 414, (20, 59, 118))
         win32gui.PostMessage(hwnd, key.WM_LBUTTONUP, 0, point)
+        released = shot(preview, "released")
+        check_color(released, 265, 414, (245, 245, 245))
         win32gui.PostMessage(hwnd, key.WM_KEYDOWN, key.VK_TAB, 1)
         win32gui.PostMessage(hwnd, key.WM_KEYUP, key.VK_TAB, 1)
-        focus = shot(preview, "focus")
-        assert ImageChops.difference(normal, hover).getbbox()
-        assert ImageChops.difference(hover, down).getbbox()
-        assert ImageChops.difference(normal, focus).getbbox()
+        check_color(shot(preview, "focus"), 265, 414, (204, 223, 253))
         v.command("stop_preview")
         time.sleep(0.65)
         theme("切换到深色")
@@ -126,7 +141,8 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
         wait("深色")
         preview.window, _ = preview_window(log)
         night = shot(preview, "night")
-        assert night.getpixel((round(270 * scale), round(78 * scale))) == (50, 100, 186)
+        check_color(night, 270, 78, (50, 100, 186))
+        check_color(night, 410, 414, (22, 35, 50))
         v.command("stop_preview")
         time.sleep(0.65)
         theme("accent")
