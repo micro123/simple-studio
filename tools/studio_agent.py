@@ -241,6 +241,7 @@ class Agent:
         ).encode()
         env = dict(
             os.environ,
+            STUDIO_BUILD=str(BUILD),
             STUDIO_ASSISTANT_CONTEXT=json.dumps(
                 self.selection.get(scope, {}), ensure_ascii=False
             ),

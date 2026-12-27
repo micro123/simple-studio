@@ -46,12 +46,23 @@ Windows 开发包还可从终端独立启动。将 KIT 指向开发包的 bin �
 - 当前 SDK 的可选 C++ Agent provider 提供 Chat Completions 与 SSE。这里沿用既有 Python Responses 客户端，使用 Python 标准库提供本地 HTTP 服务与持久化，无需增加原生 SDK 依赖。
 - Responses 函数调用通过本地 MCP stdio 转发。`studio_control` 查询本次选区的 SDK 可写属性与事件，`studio_help` 返回工作台操作说明。未知工具或参数被拒绝。未开放任意文件访问、执行命令、修改工程或自定义远程 MCP 服务。
 
+## A1 控件与知识查询
+
+安装时随包带上构建时生成的 `studio-knowledge.sqlite`。打包使用同批 SDK 的正式控件注册、公开头声明、使用指南和示例，以及 Studio 指南和工程模板。中文以相邻双字检索，英文标识符按单词检索。此索引不扫描用户工程。更新 SDK 后重新构建，不需要 Embedding 或外部知识服务。
+
+- `gui_list_controls` 按名称片段列出可用控件，并报告 Studio 和 SDK 的构建版本。
+- `gui_describe_control` 的 member 留空可查用途、声明内容形状、子项规则和成员。指定属性或事件名可查询精确类型、声明者、可写性、已知标量默认值或事件参数。仅对能与正式目录对应的公开声明补充注释。缺少信息不等于空参数或默认值为零，属性声明的默认值也不等于运行时有效值。
+- `docs_search` 按关键词检索指南、示例或 API，`docs_read` 按结果编号展开章节。询问「怎样使用 DataGrid？」时可先查控件，再查同名 example。示例记录标注文件名和起始行，先核对语言和场景。
+
+后续实时查询遵循同一只读工具协议。工作台负责提供文档版本、选区和运行取样，Agent 在已关联的范围内查询。磁盘、未保存的文档和运行时分别标识，失去实时连接时只使用可取得的状态，不沿用旧运行数据。
+
 ## Windows 验收与复跑
 
 基线为 Studio `e4a0b13` 加本次助手变更、libsimple `9d67b90f`。打包按 [M8](m8-windows.md) 准备 Python 模块，包含 markdown-it-py 及其依赖。源码联编从构建目录的 modules 或解释器环境加载。界面回归使用本机 Edge，测试驱动 Python 另装 Playwright。每次运行指定新的输出目录。
 
 ```powershell
 ctest --test-dir build-m6 --output-on-failure
+python -B tests/agent_knowledge.py $env:KIT
 & "$env:KIT/python.exe" -B tests/isolated_win32.py tests/assistant_win32.py $env:KIT build-m6/agent/replay-window
 python -B tests/agent_web.py $env:KIT build-m6/agent/replay-web
 ```

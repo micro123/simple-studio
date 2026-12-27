@@ -2,7 +2,12 @@
 
 import json
 import os
+import sqlite3
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agent_knowledge import lookup
 
 HELP = {
     "designer": "在设计器的控件树选择目标，右侧属性表按名称过滤。F2 重命名，右键可包裹、移动或转到定义。Ctrl+Z 撤销，Ctrl+S 保存。F7 预览。",
@@ -26,7 +31,31 @@ def tool(name, description, properties):
     }
 
 
+STRING = {"type": "string"}
 TOOLS = [
+    tool(
+        "gui_list_controls",
+        "按名称子串列出 SDK 正式控件，空串列出全部并返回 Studio、SDK 版本。",
+        {"query": STRING},
+    ),
+    tool(
+        "gui_describe_control",
+        "查询控件用途、子项规则和成员。member 为空串查概览，填属性或事件名查类型、可写性、已知默认值或事件签名。未知信息不得推断。",
+        {"control": STRING, "member": STRING},
+    ),
+    tool(
+        "docs_search",
+        "搜索安装版指南、GUI 语法、API 和代码示例。用控件名、属性或中文关键词。",
+        {
+            "query": STRING,
+            "kind": {"type": "string", "enum": ["all", "guide", "example", "api"]},
+        },
+    ),
+    tool(
+        "docs_read",
+        "按 docs_search 的整数 id 读取对应段落或示例。",
+        {"id": {"type": "integer"}},
+    ),
     tool(
         "studio_control",
         "读取当前控件的 SDK 可写属性、类型和事件。回答控件用法时先查此工具。",
@@ -38,6 +67,16 @@ TOOLS = [
         {"topic": {"type": "string", "enum": list(HELP)}},
     ),
 ]
+
+
+def call(name, args, catalog):
+    if name == "studio_control":
+        return catalog or "当前没有可用的 SDK 控件目录。不要推测属性和事件。"
+    if name == "studio_help":
+        return HELP[args["topic"]]
+    db = Path(os.environ["STUDIO_BUILD"]) / "studio-knowledge.sqlite"
+    with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
+        return lookup(conn, name, args)
 
 
 def respond(request, catalog):
@@ -58,18 +97,30 @@ def respond(request, catalog):
     elif method == "tools/call":
         params = request.get("params", {})
         args = params.get("arguments", {})
-        if params.get("name") == "studio_control" and args == {}:
-            text = (
-                json.dumps(catalog, ensure_ascii=False)
-                if catalog
-                else "当前没有可用的 SDK 控件目录。不要推测属性和事件。"
+        name = params.get("name")
+        schema = next(
+            (t["inputSchema"]["properties"] for t in TOOLS if t["name"] == name), None
+        )
+        if (
+            schema is None
+            or not isinstance(args, dict)
+            or args.keys() != schema.keys()
+            or any(
+                type(args[k]) is not (int if rule["type"] == "integer" else str)
+                or ("enum" in rule and args[k] not in rule["enum"])
+                for k, rule in schema.items()
             )
-        elif params.get("name") == "studio_help" and any(
-            args == {"topic": key} for key in HELP
         ):
-            text = HELP[args["topic"]]
-        else:
             return dict(reply, error={"code": -32602, "message": "未知工具或参数"})
+        try:
+            value = call(name, args, catalog)
+            text = (
+                value
+                if isinstance(value, str)
+                else json.dumps(value, ensure_ascii=False)
+            )
+        except (sqlite3.Error, OSError, ValueError, OverflowError) as err:
+            text = "无法读取所请求的资料：" + type(err).__name__
         result = {"content": [{"type": "text", "text": text}]}
     else:
         return dict(reply, error={"code": -32601, "message": "未知方法"})

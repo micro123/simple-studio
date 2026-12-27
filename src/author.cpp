@@ -16,6 +16,57 @@ try
     Json request;
     std::cin >> request;
     Json result = Json::object();
+    if (request.value("catalog", false))
+    {
+        constexpr const char *shapes[] = {"Unknown", "None", "Single", "Sequence"};
+        constexpr const char *kinds[]  = {"Styled", "Direct", "Attached"};
+        for (auto &name : ui_control_names(types))
+        {
+            auto  info = take(describe_ui_control(types, name));
+            auto &item = result[name];
+            item       = {
+                {"content",    shapes[static_cast<unsigned>(info.content_shape)]},
+                {"events",     info.events                                      },
+                {"properties", Json::object()                                   }
+            };
+            if (info.item_type)
+            {
+                item["child"] = info.item_type->name();
+            }
+            if (info.item_limit)
+            {
+                item["limit"] = info.item_limit;
+            }
+            for (const auto &p : info.properties)
+            {
+                auto &prop = item["properties"][p.name];
+                prop       = {
+                    {"type",     p.value_type ? str(p.value_type->name()) : ""},
+                    {"owner",    p.declaring_type                             },
+                    {"writable", p.writable                                   },
+                    {"kind",     kinds[static_cast<unsigned>(p.kind)]         }
+                };
+                if (p.default_value)
+                {
+                    const auto emit = [&]<class T>()
+                    {
+                        if (auto value = p.default_value->try_get<const T>())
+                        {
+                            prop["default"] = *value;
+                        }
+                    };
+                    emit.operator()<bool>();
+                    emit.operator()<int>();
+                    emit.operator()<unsigned>();
+                    emit.operator()<float>();
+                    emit.operator()<double>();
+                    emit.operator()<str>();
+                }
+            }
+        }
+        std::cout << result.dump() << std::endl;
+        return 0;
+    }
     for (auto &[path, text] : request.at("pages").items())
     {
         auto doc      = take(UiSourceBuffer::create(text.get<str>(), path));

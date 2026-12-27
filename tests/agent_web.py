@@ -32,7 +32,12 @@ class Provider(BaseHTTPRequestHandler):
         )
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert body["store"] is False and body["model"] == "demo"
-        assert {t["name"] for t in body["tools"]} == {"studio_control", "studio_help"}
+        assert {t["name"] for t in body["tools"]} >= {
+            "studio_control",
+            "studio_help",
+            "docs_search",
+            "gui_describe_control",
+        }
         requests.append(body)
         last = body["input"][-1]
         if last.get("content") == "失败":
@@ -74,6 +79,12 @@ class Provider(BaseHTTPRequestHandler):
             output = [
                 {
                     "type": "function_call",
+                    "name": "gui_describe_control",
+                    "arguments": '{"control":"Button","member":"Click"}',
+                    "call_id": "member",
+                },
+                {
+                    "type": "function_call",
                     "name": "studio_control",
                     "arguments": "{}",
                     "call_id": "a",
@@ -88,6 +99,7 @@ class Provider(BaseHTTPRequestHandler):
         else:
             assert [v["call_id"] for v in body["input"][-2:]] == ["a", "b"]
             assert "F2" in last["output"]
+            assert json.loads(body["input"][-3]["output"])["event"] == "Click"
             output = [
                 {
                     "type": "message",

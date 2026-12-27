@@ -196,7 +196,22 @@ function render(data) {
     source.append(
       icon("assistant"),
       "Studio 助手",
-      node("small", turn.tools.map((t) => (t === "studio_control" ? "控件目录" : "工作台指南")).join(" · ")),
+      node(
+        "small",
+        turn.tools
+          .map(
+            (t) =>
+              ({
+                studio_control: "选区控件",
+                studio_help: "工作台指南",
+                gui_list_controls: "SDK 目录",
+                gui_describe_control: "成员说明",
+                docs_search: "资料检索",
+                docs_read: "资料正文",
+              })[t] || t,
+          )
+          .join(" · "),
+      ),
     );
     const answer = node("article");
     // Only the agent's HTML-disabled Markdown renderer produces this field.

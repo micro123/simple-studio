@@ -330,6 +330,27 @@ if(TARGET studio-benchmark)
 endif()
 
 if(WIN32 AND TARGET studio-script-examples)
+  get_directory_property(studio_sdk_version DIRECTORY "${STUDIO_LIBSIMPLE_SOURCE_DIR}" DEFINITION PROJECT_VERSION)
+  file(GLOB_RECURSE studio_knowledge_inputs CONFIGURE_DEPENDS
+       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/docs/guides/native-gui*.md"
+       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/include/libsimple/native_gui/*.hpp"
+       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/examples/native_gui/*.gui"
+       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/examples/native_gui/*.cpp"
+       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/examples/native_gui/*.py"
+       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/examples/native_gui/*.lua"
+       "examples/*.gui" "templates/*.gui" "examples/*.py" "templates/*.py"
+       "examples/*.lua" "templates/*.lua" "examples/*.cpp" "templates/*.cpp")
+  set(studio_knowledge "${CMAKE_CURRENT_BINARY_DIR}/studio-knowledge.sqlite")
+  add_custom_command(OUTPUT "${studio_knowledge}"
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/agent_knowledge.py"
+      "$<TARGET_FILE:studio-author>" "${CMAKE_CURRENT_SOURCE_DIR}" "${STUDIO_LIBSIMPLE_SOURCE_DIR}"
+      "${studio_knowledge}" "${PROJECT_VERSION}" "${studio_sdk_version}"
+    DEPENDS studio-author tools/agent_knowledge.py README.md docs/assistant.md
+            "${STUDIO_LIBSIMPLE_SOURCE_DIR}/docs/guides/script-runtime.md" ${studio_knowledge_inputs}
+    VERBATIM)
+  add_custom_target(studio-knowledge DEPENDS "${studio_knowledge}")
+  add_dependencies(simple-studio studio-knowledge)
+  install(FILES "${studio_knowledge}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
   install(TARGETS studio-author studio-script-editor RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(FILES "${STUDIO_LIBSIMPLE_SOURCE_DIR}/tools/automation/native_gui_automation.py"
                 "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_python/simple.py"
@@ -339,6 +360,7 @@ if(WIN32 AND TARGET studio-script-examples)
   install(DIRECTORY tools templates examples DESTINATION "${CMAKE_INSTALL_BINDIR}"
           PATTERN "__pycache__" EXCLUDE PATTERN "*.workspace" EXCLUDE)
   if(BUILD_TESTING)
+    add_test(NAME studio_agent_knowledge COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_knowledge.py" "${CMAKE_CURRENT_BINARY_DIR}")
     add_test(NAME studio_project_tools COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_projects.py")
     set_tests_properties(studio_project_tools PROPERTIES ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR};PYTHONUTF8=1")
   endif()
