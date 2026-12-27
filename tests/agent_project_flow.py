@@ -42,7 +42,7 @@ class Provider(BaseHTTPRequestHandler):
             ]
         else:
             results = [
-                v["output"]
+                json.loads(v["output"])["text"]
                 for v in body["input"]
                 if v.get("type") == "function_call_output"
             ]
@@ -80,29 +80,33 @@ def ask(root, question, calls, scope="", **grant):
     server.diagnostics_only = not grant.get("inspect", True)
     server.calls = calls
     server.results = []
-    result = subprocess.run(
-        [python, "-I", "-B", kit / "tools/studio_assistant.py"],
-        input=json.dumps(
-            {
-                "model": "fixture",
-                "base": f"http://127.0.0.1:{server.server_port}/v1",
-                "context": "{}",
-                "messages": [{"role": "user", "content": question}],
-            }
-        ).encode(),
+    os.environ["STUDIO_BUILD"] = str(build)
+    sys.path.insert(0, str(kit / "tools"))
+    from studio_agent import prepare, assistant
+
+    job = prepare(root, dict(root=str(root), scope=scope, **grant), "{}", {}, False)
+    job["environment"]["SIMPLE_AGENT_PYTHON"] = str(python)
+    payload = assistant.command_line(
+        job, root, 1, [dict(role="user", content=question)]
+    )
+    proc = subprocess.Popen(
+        [build / "simple-agent.exe", "--run"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
         env=dict(
             os.environ,
+            OPENAI_MODEL="fixture",
+            OPENAI_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1",
             OPENAI_API_KEY="fixture",
-            STUDIO_BUILD=str(build),
-            STUDIO_ASSISTANT_SCOPE=json.dumps(
-                dict(root=str(root), scope=scope, **grant)
-            ),
         ),
-        stdout=subprocess.PIPE,
-        timeout=30,
-        check=True,
     )
-    response = json.loads(result.stdout)
+    with proc:
+        proc.stdin.write(payload)
+        proc.stdin.flush()
+        for line in proc.stdout:
+            response = json.loads(line)
+            if "error" in response or "answer" in response:
+                break
     assert response.get("answer"), response
     print(question, response["answer"][:145])
     assert len(server.results) == len(calls)

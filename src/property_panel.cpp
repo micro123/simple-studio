@@ -5,6 +5,47 @@ namespace StudioProject
 {
     using namespace StudioUi;
 
+    static str property_group(const str &name)
+    {
+        if (name == "Background" || name == "Foreground" || name == "Accent" || name.starts_with("Font") ||
+            name.starts_with("Border") || name == "CornerRadius" || name == "Opacity")
+        {
+            return "外观";
+        }
+        if (name == "Margin" || name == "Padding" || name == "Flex" || name == "Gap" || name.ends_with("Width") ||
+            name.ends_with("Height") || name.ends_with("Alignment") || name.starts_with("Grid."))
+        {
+            return "布局";
+        }
+        if (name.starts_with("Is") || name == "Visibility" || name == "Wrap")
+        {
+            return "行为";
+        }
+        return "内容";
+    }
+
+    std::optional<SelectionProperty> Workbench::source_property() const
+    {
+        if (designing || !inspecting || !active || inspected != active || !grid_node || !selected_field)
+        {
+            return {};
+        }
+        const auto &doc = *index.files[*active].session.document();
+        const auto &row = fields.rows[visible[*selected_field]];
+        if (doc.revision() != inspected_revision || row.kind != Kind::Property || row.node != *grid_node)
+        {
+            return {};
+        }
+        auto items = common_properties(doc, {&row.node, 1});
+        auto it    = std::ranges::find(items, row.title, &SelectionProperty::name);
+        if (it == items.end())
+        {
+            return {};
+        }
+        it->group = property_group(row.title);
+        return std::move(*it);
+    }
+
     void Workbench::update_property_view()
     {
         auto highlight = StylePatch {.foreground   = colors.info_text,
@@ -17,25 +58,7 @@ namespace StudioProject
         std::function<str(const str &)> category;
         if (grouped)
         {
-            category = [](const str &name) -> str
-            {
-                if (name == "Background" || name == "Foreground" || name == "Accent" || name.starts_with("Font") ||
-                    name.starts_with("Border") || name == "CornerRadius" || name == "Opacity")
-                {
-                    return "外观";
-                }
-                if (name == "Margin" || name == "Padding" || name == "Flex" || name == "Gap" ||
-                    name.ends_with("Width") || name.ends_with("Height") || name.ends_with("Alignment") ||
-                    name.starts_with("Grid."))
-                {
-                    return "布局";
-                }
-                if (name.starts_with("Is") || name == "Visibility" || name == "Wrap")
-                {
-                    return "行为";
-                }
-                return "内容";
-            };
+            category = property_group;
         }
         properties->set_table_view(std::move(category), filtering);
     }

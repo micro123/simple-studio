@@ -169,6 +169,7 @@ namespace StudioProject
         Button                  *group_fields {}, *sort_fields {}, *filter_fields {};
         bool                     grouped {true}, filtering {};
         void                     update_property_view();
+        std::optional<SelectionProperty> source_property() const;
         TextBox                 *input {};
         Button                  *apply {}, *write {};
         bool                     inspecting {};
@@ -283,6 +284,7 @@ namespace StudioProject
         void               show_issues();
         void               report_issue(str category, str source, size_t line, str message);
         void               locate_issue(const Issue &issue);
+
         struct Console
         {
             TextBox                    *command {};
@@ -369,6 +371,7 @@ namespace StudioProject
         std::optional<size_t>           attribute_index;
         std::vector<size_t>             keep_selection;
         str                             attribute_name, pending_attribute_focus;
+        void                            sync_attribute_focus();
         void                            step_attribute(bool previous);
         std::map<str, str>              copied_properties;
         std::set<str>                   favorite_properties;
@@ -500,11 +503,13 @@ namespace StudioProject
         std::jthread         assistant;
         std::unique_ptr<SubProcess> assistant_process;
         std::shared_ptr<int> assistant_life = std::make_shared<int>();
+
         ~Workbench()
         {
             if (assistant_process)
             {
-                (void)assistant_process->kill();
+                assistant_process->close_stdin();
+                (void)assistant_process->wait_until(SteadyClock::now() + std::chrono::seconds(2));
             }
             console.timer.cancel();
             checkpoint.cancel();

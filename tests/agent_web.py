@@ -22,6 +22,8 @@ slow = threading.Event()
 release = threading.Event()
 started = threading.Event()
 finish = threading.Event()
+tools_returned = threading.Event()
+finish_property = threading.Event()
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -50,7 +52,108 @@ class Provider(BaseHTTPRequestHandler):
         if last.get("content") == "后台问题":
             started.set()
             assert finish.wait(12)
-        if last.get("content") == "诊断构建":
+        if last.get("content") in (
+            "把标题改为中文",
+            "让计数器每次加二",
+            "跨页写入",
+            "缺少理由",
+            "越权调用",
+        ):
+            multiple = last["content"] == "让计数器每次加二"
+            assert ("propose_edits" in {t["name"] for t in body["tools"]}) == (
+                last["content"] != "越权调用"
+            )
+            if last["content"] == "越权调用":
+                output = [
+                    {
+                        "type": "function_call",
+                        "name": "propose_edits",
+                        "arguments": "{}",
+                        "call_id": "blocked",
+                    }
+                ]
+            else:
+                output = [
+                    {
+                        "type": "function_call",
+                        "name": "project_query",
+                        "arguments": json.dumps(
+                            {"view": "lines", "file": file, "query": "", "start": 1}
+                        ),
+                        "call_id": "read-" + file,
+                    }
+                    for file in (
+                        ["Main.gui", "counter.lua"] if multiple else ["Main.gui"]
+                    )
+                ]
+        elif last.get("call_id", "").startswith("read-"):
+            question = next(
+                m["content"] for m in reversed(body["input"]) if m.get("role") == "user"
+            )
+            edits = [
+                {
+                    "file": "Main.gui",
+                    "reason": "让中文用户能直接读懂页面标题。",
+                    "before": 'Text: "Counter"',
+                    "after": 'Text: "计数器"',
+                }
+            ]
+            if question == "让计数器每次加二":
+                edits[0].update(
+                    reason="按钮文案需与步长一致。",
+                    before='Text: "Increment"',
+                    after='Text: "加二"',
+                )
+                edits.append(
+                    {
+                        "file": "counter.lua",
+                        "reason": "将每次点击的增量从一改为二。",
+                        "before": "self.count + 1",
+                        "after": "self.count + 2",
+                    }
+                )
+            elif question == "跨页写入":
+                edits[0]["file"] = "counter.lua"
+            elif question == "缺少理由":
+                edits[0]["reason"] = " "
+            output = [
+                {
+                    "type": "function_call",
+                    "name": "propose_edits",
+                    "arguments": json.dumps({"edits": edits}),
+                    "call_id": "suggest",
+                }
+            ]
+        elif last.get("content") == "为什么没有生效？":
+            selection = json.loads(body["input"][0]["content"].split(" ", 1)[1])[
+                "工作台选区"
+            ]
+            assert selection["property"]["name"] == "Flex"
+            assert selection["property"]["designerValue"] == 1
+            assert selection["parent"]["name"] == "Stack"
+            assert selection["revision"] == 6 and selection["id"] == 2
+            assert "project_query" not in [tool["name"] for tool in body["tools"]]
+            output = [
+                {
+                    "type": "function_call",
+                    "name": "gui_describe_control",
+                    "arguments": json.dumps({"control": "Panel", "member": "Flex"}),
+                    "call_id": "flex",
+                }
+            ]
+        elif last.get("call_id") == "flex":
+            assert json.loads(json.loads(last["output"])["text"])["property"] == "Flex"
+            tools_returned.set()
+            assert finish_property.wait(15)
+            output = [
+                {
+                    "type": "message",
+                    "content": [
+                        {"type": "output_text", "text": "已查询 Panel 的 Flex 属性。"}
+                    ],
+                }
+            ]
+        elif last.get("content") == "诊断构建":
             names = {t["name"] for t in body["tools"]}
             assert "studio_diagnose" in names and "project_query" not in names
             output = [
@@ -62,7 +165,7 @@ class Provider(BaseHTTPRequestHandler):
                 }
             ]
         elif last.get("call_id") == "diag":
-            assert not json.loads(last["output"])["connected"]
+            assert not json.loads(json.loads(last["output"])["text"])["connected"]
             output = [
                 {
                     "type": "message",
@@ -94,7 +197,7 @@ class Provider(BaseHTTPRequestHandler):
                 }
             ]
         elif last.get("call_id") == "event":
-            event = json.loads(last["output"])["rows"][0]
+            event = json.loads(json.loads(last["output"])["text"])["rows"][0]
             text = (
                 event["file"]
                 + "#"
@@ -154,7 +257,10 @@ class Provider(BaseHTTPRequestHandler):
         else:
             assert [v["call_id"] for v in body["input"][-2:]] == ["a", "b"]
             assert "F2" in last["output"]
-            assert json.loads(body["input"][-3]["output"])["event"] == "Click"
+            assert (
+                json.loads(json.loads(body["input"][-3]["output"])["text"])["event"]
+                == "Click"
+            )
             output = [
                 {
                     "type": "message",
@@ -282,7 +388,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         assert "project_query" not in [t["name"] for t in requests[0]["tools"]]
         assert "script.increment" not in requests[0]["input"][0]["content"]
         assert "OtherPanel" not in str(requests[0])
-        assert json.loads(requests[1]["input"][-2]["output"])["events"] == ["Click"]
+        assert json.loads(json.loads(requests[1]["input"][-2]["output"])["text"])[
+            "events"
+        ] == ["Click"]
         assert (
             p.locator("article h2").count()
             == p.locator("article table").count()
@@ -326,7 +434,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         expect(p.locator("#question")).to_have_value("失败")
         shot("failure")
         send("停止")
-        expect(p.locator("#notice")).to_contain_text("等待")
+        expect(p.locator("#progress summary")).to_contain_text("等待模型回复")
         assert slow.wait(3)
         click("send")
         expect(p.locator("#notice")).to_contain_text("已停止")
@@ -424,6 +532,141 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         expect(p.locator("#diagnose")).not_to_be_checked()
         expect(p.locator("article")).to_contain_text("工作台不可用")
         shot("diagnostics")
+    prop_project = shutil.copytree(root / "examples/counter", out / "属性测试")
+    selected = {
+        "file": "Main.gui",
+        "component": "Main",
+        "type": "Panel",
+        "name": "Root",
+        "revision": 6,
+        "id": 2,
+        "parent": {"type": "Panel", "name": "Stack"},
+        "property": {
+            "name": "Flex",
+            "group": "布局",
+            "designerValue": 1,
+            "localCount": 1,
+            "mixed": False,
+            "locked": False,
+        },
+        "prompt": "当前属性 Flex 的值来自哪里？为什么可能没有生效？",
+    }
+    with app(prop_project, STUDIO_ASSISTANT_CONTEXT=json.dumps(selected)) as p:
+        expect(p.locator("#preview")).to_contain_text("Flex = 1")
+        click("preview")
+        expect(p.locator("#content")).to_contain_text("Stack")
+        shot("property-context")
+        p.keyboard.press("Escape")
+        expect(p.locator("#preview")).to_be_focused()
+        send("为什么没有生效？")
+        assert tools_returned.wait(6)
+        expect(p.locator("#progress summary")).to_contain_text("第 2 轮")
+        expect(p.locator("#progress ol")).to_contain_text("工具已返回")
+        expect(p.locator("#progress ol")).to_contain_text("Panel.Flex")
+        shot("progress")
+        click("logs")
+        expect(p.locator("#logList")).to_contain_text("gui_describe_control")
+        assert "为什么没有生效" not in p.locator("#logList").inner_text()
+        click("logs")
+        click("project")
+        expect(p.locator("#progress")).to_be_hidden()
+        expect(p.locator("#preview")).not_to_contain_text("Flex")
+        click("logs")
+        expect(p.locator("#logList")).to_contain_text("暂无")
+        expect(p.locator("#logList")).not_to_contain_text("gui_describe_control")
+        click("logs")
+        p.locator("#pages button", has_text="Main.gui").click()
+        expect(p.locator("#progress summary")).to_contain_text("第 2 轮")
+        finish_property.set()
+        answered()
+        expect(p.locator(".question small")).to_contain_text("Flex")
+        p.locator(".activity summary").first.press("Enter")
+        expect(p.locator("#messages ol")).to_be_visible()
+        shot("completed")
+    with app(prop_project, True, STUDIO_ASSISTANT_CONTEXT=json.dumps(selected)) as p:
+        p.set_viewport_size({"width": 390, "height": 720})
+        p.locator("#messages summary").click()
+        expect(p.locator("#messages ol")).to_contain_text("成员说明")
+        assert p.locator("main").evaluate("e=>e.scrollWidth <= e.clientWidth")
+        shot("progress-light")
+    edits = shutil.copytree(root / "examples/counter", out / "修改确认")
+    gui, lua = edits / "Main.gui", edits / "counter.lua"
+    initial, script = gui.read_bytes(), lua.read_bytes()
+    with app(edits) as p:
+        click("inspect")
+        send("越权调用")
+        expect(p.locator("#notice")).to_contain_text("拒绝")
+        click("propose")
+        send("跨页写入")
+        expect(p.locator("#notice")).to_contain_text("修改目标不在本轮授权")
+        send("缺少理由")
+        expect(p.locator("#notice")).to_contain_text("原因")
+        send("把标题改为中文")
+        answered()
+        expect(p.locator("#propose")).not_to_be_checked()
+        expect(p.locator("article")).to_contain_text("中文用户")
+        shot("proposal")
+        p.get_by_role("button", name="查看差异", exact=True).press("Enter")
+        expect(p.locator("#content")).to_contain_text("中文用户")
+        expect(p.locator(".added")).not_to_have_count(0)
+        shot("review")
+        p.keyboard.press("Escape")
+        assert gui.read_bytes() == initial
+        click("new")
+        expect(p.locator(".review")).to_have_count(0)
+        p.locator("#chats button", has_text="把标题改为中文").click()
+        p.get_by_text("查看差异", exact=True).click()
+        gui.write_bytes(initial + b"\n")
+        click("ok")
+        expect(p.locator("#notice")).to_contain_text("版本冲突")
+        assert gui.read_bytes() == initial + b"\n"
+        p.get_by_text("放弃建议", exact=True).click()
+        expect(p.locator(".review")).to_have_count(0)
+        gui.write_bytes(initial)
+        assert lua.read_bytes() == script
+    with app(edits, True) as p:
+        click("project")
+        expect(p.locator("#path")).to_contain_text("整个项目")
+        click("propose")
+        expect(p.locator("#inspect")).to_be_checked()
+        click("propose")
+        expect(p.locator("#inspect")).not_to_be_checked()
+        click("inspect")
+        click("propose")
+        click("propose")
+        expect(p.locator("#inspect")).to_be_checked()
+        click("propose")
+        click("inspect")
+        expect(p.locator("#propose")).not_to_be_checked()
+        click("propose")
+        send("让计数器每次加二")
+        answered()
+        p.get_by_text("查看差异", exact=True).click()
+        expect(p.locator("#content")).to_contain_text("增量")
+        expect(p.locator("#content")).to_contain_text("self.count + 2")
+        assert gui.read_bytes() == initial and lua.read_bytes() == script
+        shot("pair")
+        p.set_viewport_size({"width": 390, "height": 720})
+        expect(p.locator("#ok")).to_be_in_viewport()
+        assert p.locator("#content").evaluate("e=>e.scrollWidth <= e.clientWidth")
+        shot("review-small")
+        p.locator("#content").press("End")
+        expect(p.locator(".added").last).to_be_in_viewport()
+        shot("review-end")
+        click("ok")
+        expect(p.locator(".review")).to_contain_text("已写入")
+        assert gui.read_bytes() == initial.replace(b'"Increment"', '"加二"'.encode())
+        assert lua.read_bytes() == script.replace(b"self.count + 1", b"self.count + 2")
+        expect(p.get_by_role("button", name="查看撤销差异")).to_be_in_viewport()
+        shot("written")
+        p.get_by_text("查看撤销差异").click()
+        expect(p.locator("#ok")).to_have_text("确认撤销")
+        click("ok")
+        expect(p.locator("article")).to_contain_text("已撤销")
+        assert gui.read_bytes() == initial and lua.read_bytes() == script
+        click("logs")
+        expect(p.locator("#logList")).to_contain_text("用户确认撤销")
+        assert "self.count" not in p.locator("#logList").inner_text()
     config = out / "config/simple-studio/agent.json"
     config.parent.mkdir(parents=True)
     upstream = json.loads((root / "examples/agent.example.json").read_bytes())

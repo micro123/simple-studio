@@ -157,6 +157,17 @@ int main(int argc, char **argv)
     check(!symbols[7].target && !symbols[7].problem.empty(), "ambiguous reference");
     check(symbols[8].target == Position {1, issues->files[1].symbols.back().range}, "conditional reference");
     check(!symbols[9].problem.empty(), "unregistered control");
+    // The sibling defines Shared too, but it is not imported by Good.gui.
+    auto &branch = *issues->files[1].session.document();
+    check(branch
+              .replace_view(branch.revision(), {branch.view().size(), branch.view().size()}, "",
+                            "\ncomponent LocalUse { Shared {} }\n")
+              .has_value(),
+          "sibling draft");
+    issues->rebuild();
+    const auto &local = issues->files[1].symbols.back();
+    check(local.target && local.target->file == 1, "ignore same name outside the branch");
+    branch.discard_changes();
     issues->project_controls.insert("ProjectControl");
     issues->rebuild();
     check(symbols[9].problem.empty() && !symbols[9].target && issues->problems.size() == 7,

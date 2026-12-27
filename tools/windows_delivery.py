@@ -51,25 +51,28 @@ def main():
         "--samples", type=Path, help="completed release_panel_win32 output"
     )
     args = parser.parse_args()
-    sp.run(
-        [
-            "cmake",
-            "--build",
-            args.build,
-            "--target",
-            "simple-studio",
-            "studio-layout-tests",
-            "studio-project-tests",
-            "studio-design-tests",
-            "studio-toolbox-tests",
-            "studio-trace-panel-tests",
-            "studio-script-examples",
-            "studio-script-models",
-            "studio-offscreen-models",
-            "libsimple_assetpack",
-        ],
-        check=True,
-    )
+    targets = [
+        "simple-studio",
+        "studio-layout-tests",
+        "studio-project-tests",
+        "studio-design-tests",
+        "studio-toolbox-tests",
+        "studio-trace-panel-tests",
+    ]
+    cache = (args.build / "CMakeCache.txt").read_text(encoding="utf8").splitlines()
+    if any(
+        line.startswith("STUDIO_LIBSIMPLE_SOURCE_DIR:PATH=") and line.split("=", 1)[1]
+        for line in cache
+    ):
+        targets.extend(
+            [
+                "studio-script-examples",
+                "studio-script-models",
+                "studio-offscreen-models",
+                "libsimple_assetpack",
+            ]
+        )
+    sp.run(["cmake", "--build", args.build, "--target", *targets], check=True)
     sp.run(["ctest", "--test-dir", args.build, "--output-on-failure"], check=True)
     out = args.out.resolve()
     out.mkdir(parents=True)
@@ -88,7 +91,8 @@ def main():
             "python314.dll",
             "python314.zip",
             "LICENSE.txt",
-            "ui/assistant/agent.js",
+            "simple-agent/app/ui/agent.js",
+            "simple-agent.exe",
             "studio-knowledge.sqlite",
             "DLLs/_sqlite3.pyd",
             "tools/studio_agent.py",
@@ -97,6 +101,7 @@ def main():
             "simple-assetpack.exe",
             "tools/debug_action.py",
             "tools/simple.py",
+            "tools/simple.lua",
             "tools/release_panel.py",
             "tools/minimal_project.py",
             "examples/counter/host.cpp",
@@ -113,6 +118,9 @@ def main():
             "core.dll",
             "script.dll",
             "reflection.dll",
+            "agent.dll",
+            "agent_provider.dll",
+            "agent_bridge.dll",
         }
         if required - shared:
             raise ValueError(f"Studio / SDK missing: {sorted(required - shared)}")

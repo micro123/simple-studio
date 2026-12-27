@@ -603,16 +603,7 @@ namespace StudioProject
                 note("属性暂不可编辑，请检查筛选和折叠状态");
             }
         }
-        const auto path = properties->focused_path();
-        if (!path.empty() && path != attribute_name)
-        {
-            auto it = std::ranges::find(attributes, path, &SelectionProperty::name);
-            if (it != attributes.end())
-            {
-                attribute_index = it - attributes.begin();
-                show_attribute();
-            }
-        }
+        sync_attribute_focus();
         const auto stamp = window.preview_stamp();
         if (metrics_pending && canvas_ready && !gesture && stamp.frame && stamp.revision == design_revision &&
             stamp.dependencies == design_generation)
@@ -952,6 +943,20 @@ namespace StudioProject
         take(rename_box->open_from(*structure));
         window.focus(control_name->id());
         take(control_name->select({0, initial.size()}));
+    }
+
+    void Workbench::sync_attribute_focus()
+    {
+        const auto path = properties->focused_path();
+        if (!path.empty() && path != attribute_name)
+        {
+            auto it = std::ranges::find(attributes, path, &SelectionProperty::name);
+            if (it != attributes.end())
+            {
+                attribute_index = it - attributes.begin();
+                show_attribute();
+            }
+        }
     }
 
     void Workbench::change_structure(StructureEdit action)

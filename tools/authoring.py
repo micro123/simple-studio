@@ -20,7 +20,9 @@ if INSTALLED:
     os.environ.update(
         STUDIO_BUILD=str(ROOT), STUDIO_PYTHON_HOME=str(ROOT), PYTHONUTF8="1"
     )
-    os.environ["PATH"] = str(ROOT) + os.pathsep + os.environ["PATH"]
+    os.environ["PATH"] = os.pathsep.join(
+        filter(None, (str(ROOT), os.environ.get("PATH")))
+    )
 STATE = (
     Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
     / "simple-studio"
@@ -91,21 +93,44 @@ class Plan:
             file = local(self.root, name)
             if (file.read_bytes().decode() if file.exists() else None) != text:
                 raise ValueError(f"文件版本冲突 {name}")
+
+        def matches(file, value):
+            return (file.read_bytes().decode() if file.exists() else None) == value
+
         done = []
         try:
             for name, value in self.after.items():
                 file = local(self.root, name)
+                if not matches(file, self.before[name]):
+                    raise ValueError(f"文件版本冲突 {name}")
                 if value is None:
                     file.unlink()
                 else:
                     atomic(file, value)
                 done.append(name)
-        except OSError:
+                if not matches(file, value):
+                    raise ValueError(f"写入后未能核实 {name}")
+        except (OSError, ValueError) as error:
+            uncertain = []
             for name in reversed(done):
-                if self.before[name] is None:
-                    (self.root / name).unlink()
-                else:
-                    atomic(self.root / name, self.before[name])
+                try:
+                    file = local(self.root, name)
+                    if not matches(file, self.after[name]):
+                        uncertain.append(name)
+                        continue
+                    if self.before[name] is None:
+                        file.unlink()
+                    else:
+                        atomic(file, self.before[name])
+                    if not matches(file, self.before[name]):
+                        uncertain.append(name)
+                except (OSError, ValueError):
+                    uncertain.append(name)
+            if uncertain:
+                raise ValueError(
+                    "部分文件发生外部修改或无法核实，请重新读取，未自动重试："
+                    + ", ".join(uncertain)
+                ) from error
             raise
         undo = Plan(self.root)
         undo.before = self.before | self.after
@@ -170,23 +195,11 @@ def pages_of(plan):
     return pages
 
 
-def imported_pages(data, path, *, missing=None):
-    todo = [path]
-    seen = set()
-    while todo:
-        current = todo.pop()
-        if current in seen:
-            continue
-        if current not in data:
-            if missing is not None:
-                missing.add(current)
-                continue
-            raise ValueError("缺少导入 " + current)
-        seen.add(current)
-        todo.extend(
-            os.path.normpath(Path(current).parent / p) for p in data[current]["imports"]
-        )
-    return seen
+def imported_pages(data, path):
+    page = data[path]
+    if page["missing"]:
+        raise ValueError("缺少导入 " + page["missing"][0])
+    return set(page["visible"])
 
 
 def references(data, name):

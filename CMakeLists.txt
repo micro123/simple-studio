@@ -10,6 +10,10 @@ endif()
 set(STUDIO_LIBSIMPLE_SOURCE_DIR "${studio_default_source}" CACHE PATH
     "libsimple checkout, or empty to consume an installed SDK")
 if(STUDIO_LIBSIMPLE_SOURCE_DIR)
+  if(WIN32)
+    set(LIBSIMPLE_BUILD_ASSISTANT ON)
+    set(LIBSIMPLE_HOST_RUNTIME_DIRS ${STUDIO_RUNTIME_DIRS})
+  endif()
   set(LIBSIMPLE_BUILD_NATIVE_GUI ON)
   set(LIBSIMPLE_BUILD_CRYPTO ON)
   set(LIBSIMPLE_BUILD_TESTS OFF)
@@ -29,7 +33,12 @@ function(studio_executable name)
     target_compile_options(${name} PRIVATE /utf-8)
   endif()
   target_link_libraries(${name} PRIVATE libsimple::native_gui)
-  libsimple_deploy_runtime(TARGET ${name} SEARCH_DIRECTORIES ${STUDIO_RUNTIME_DIRS})
+  if(WIN32 AND name STREQUAL "studio-author" AND TARGET libsimple::assistant)
+    libsimple_deploy_runtime(TARGET ${name} ROOT_TARGETS libsimple::agent_provider libsimple::agent_bridge libsimple::agent libsimple::network
+                             SEARCH_DIRECTORIES ${STUDIO_RUNTIME_DIRS})
+  else()
+    libsimple_deploy_runtime(TARGET ${name} SEARCH_DIRECTORIES ${STUDIO_RUNTIME_DIRS})
+  endif()
 endfunction()
 
 find_package(nlohmann_json 3.12 CONFIG REQUIRED)
@@ -260,9 +269,10 @@ endif()
 studio_executable(studio-script-editor src/script_editor.cpp)
 target_link_libraries(studio-script-editor PRIVATE nlohmann_json::nlohmann_json)
 add_dependencies(simple-studio studio-script-editor)
-if(TARGET studio-script-examples)
+if(TARGET studio-script-examples OR (WIN32 AND TARGET libsimple::assistant))
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   target_compile_definitions(simple-studio PRIVATE
+    STUDIO_BUILD_DIR="$<TARGET_FILE_DIR:simple-studio>"
     STUDIO_PROJECT_TOOL="${CMAKE_CURRENT_SOURCE_DIR}/tools/studio_project.py"
     STUDIO_PYTHON="${Python3_EXECUTABLE}")
 endif()
@@ -329,42 +339,69 @@ if(TARGET studio-benchmark)
   set_tests_properties(studio_regression_x11 studio_frame_textures PROPERTIES RESOURCE_LOCK studio_x11 TIMEOUT 240)
 endif()
 
-if(WIN32 AND TARGET studio-script-examples)
-  get_directory_property(studio_sdk_version DIRECTORY "${STUDIO_LIBSIMPLE_SOURCE_DIR}" DEFINITION PROJECT_VERSION)
+if(WIN32 AND TARGET libsimple::assistant)
+  if(STUDIO_LIBSIMPLE_SOURCE_DIR)
+    set(studio_agent_app "${STUDIO_LIBSIMPLE_SOURCE_DIR}/tools/simple-agent/app")
+  else()
+    set(studio_agent_app "$<TARGET_FILE_DIR:libsimple::assistant>/simple-agent/app")
+    get_target_property(studio_host libsimple::app_host IMPORTED_LOCATION)
+    get_filename_component(studio_sdk_bin "${studio_host}" DIRECTORY)
+    file(GLOB studio_backends "${studio_sdk_bin}/libsimple/plugins/libsimple.script.*.lsplugin")
+    add_custom_target(studio-sdk-host
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/host"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${studio_host}" ${studio_backends} "${CMAKE_CURRENT_BINARY_DIR}/host"
+      VERBATIM)
+    add_dependencies(simple-studio studio-sdk-host)
+    install(PROGRAMS "${studio_host}" ${studio_backends}
+                     "$<TARGET_FILE:libsimple::native_devtools>" "$<TARGET_FILE:libsimple::assetpack>"
+            DESTINATION bin)
+    install(FILES "${studio_sdk_bin}/../share/libsimple/script/simple.py"
+                  "${studio_sdk_bin}/../share/libsimple/script/simple.lua" DESTINATION bin/tools)
+    install(DIRECTORY "${studio_sdk_bin}/../share/libsimple/licenses" DESTINATION share/simple-studio)
+    install(FILES "${studio_sdk_bin}/../share/libsimple/automation/native_gui_automation.py" DESTINATION bin/tools)
+  endif()
+  add_custom_target(studio-assistant
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:libsimple::assistant>" "$<TARGET_FILE_DIR:simple-studio>"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${studio_agent_app}" "$<TARGET_FILE_DIR:simple-studio>/simple-agent/app"
+    DEPENDS libsimple::assistant VERBATIM)
+  add_dependencies(simple-studio studio-assistant)
+  install(PROGRAMS "$<TARGET_FILE:libsimple::assistant>" DESTINATION bin)
+  install(DIRECTORY "$<TARGET_FILE_DIR:simple-studio>/simple-agent" DESTINATION bin PATTERN "__pycache__" EXCLUDE)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  if(STUDIO_LIBSIMPLE_SOURCE_DIR)
+    get_target_property(studio_sdk_index libsimple::assistant LIBSIMPLE_SDK_INDEX)
+    set(studio_sdk_dependency libsimple_agent_knowledge)
+  else()
+    set(studio_sdk_index "$<TARGET_FILE_DIR:libsimple::assistant>/simple-agent/sdk.sqlite")
+  endif()
   file(GLOB_RECURSE studio_knowledge_inputs CONFIGURE_DEPENDS
-       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/docs/guides/native-gui*.md"
-       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/include/libsimple/native_gui/*.hpp"
-       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/examples/native_gui/*.gui"
-       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/examples/native_gui/*.cpp"
-       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/examples/native_gui/*.py"
-       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/examples/native_gui/*.lua"
-       "examples/*.gui" "templates/*.gui" "examples/*.py" "templates/*.py"
-       "examples/*.lua" "templates/*.lua" "examples/*.cpp" "templates/*.cpp")
+       "examples/*.gui" "examples/*.cpp" "examples/*.lua" "examples/*.py" "templates/*")
   set(studio_knowledge "${CMAKE_CURRENT_BINARY_DIR}/studio-knowledge.sqlite")
   add_custom_command(OUTPUT "${studio_knowledge}"
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/agent_knowledge.py"
-      "$<TARGET_FILE:studio-author>" "${CMAKE_CURRENT_SOURCE_DIR}" "${STUDIO_LIBSIMPLE_SOURCE_DIR}"
-      "${studio_knowledge}" "${PROJECT_VERSION}" "${studio_sdk_version}"
-    DEPENDS studio-author tools/agent_knowledge.py README.md docs/assistant.md
-            "${STUDIO_LIBSIMPLE_SOURCE_DIR}/docs/guides/script-runtime.md" ${studio_knowledge_inputs}
+    COMMAND "${Python3_EXECUTABLE}" -B "${studio_agent_app}/knowledge.py"
+      "${studio_sdk_index}" "${CMAKE_CURRENT_SOURCE_DIR}" "${studio_knowledge}" "${PROJECT_VERSION}" --extend
+    DEPENDS ${studio_sdk_dependency} "${studio_sdk_index}" "${studio_agent_app}/knowledge.py" README.md docs/assistant.md ${studio_knowledge_inputs}
     VERBATIM)
   add_custom_target(studio-knowledge DEPENDS "${studio_knowledge}")
   add_dependencies(simple-studio studio-knowledge)
   install(FILES docs/assistant.md DESTINATION "${CMAKE_INSTALL_DATADIR}/simple-studio")
   install(FILES "${studio_knowledge}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
   install(TARGETS studio-author studio-script-editor RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-  install(FILES "${STUDIO_LIBSIMPLE_SOURCE_DIR}/tools/automation/native_gui_automation.py"
-                "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_python/simple.py"
-                "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_lua/simple.lua"
-          DESTINATION "${CMAKE_INSTALL_BINDIR}/tools")
-  install(DIRECTORY ui/project ui/assistant DESTINATION "${CMAKE_INSTALL_BINDIR}/ui" PATTERN "__pycache__" EXCLUDE)
+  if(STUDIO_LIBSIMPLE_SOURCE_DIR)
+    install(FILES "${STUDIO_LIBSIMPLE_SOURCE_DIR}/tools/automation/native_gui_automation.py"
+                  "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_python/simple.py"
+                  "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_lua/simple.lua"
+            DESTINATION "${CMAKE_INSTALL_BINDIR}/tools")
+  endif()
+  install(DIRECTORY ui/project DESTINATION "${CMAKE_INSTALL_BINDIR}/ui" PATTERN "__pycache__" EXCLUDE)
   install(DIRECTORY tools templates examples DESTINATION "${CMAKE_INSTALL_BINDIR}"
           PATTERN "__pycache__" EXCLUDE PATTERN "*.workspace" EXCLUDE)
   if(BUILD_TESTING)
-    add_test(NAME studio_agent_project COMMAND "${Python3_EXECUTABLE}" -X utf8 -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_project.py" "${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME studio_agent_project COMMAND "${Python3_EXECUTABLE}" -X utf8 -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_project_flow.py" "${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(NAME studio_agent_review COMMAND "${Python3_EXECUTABLE}" -X utf8 -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_review.py" "${CMAKE_CURRENT_BINARY_DIR}")
     add_test(NAME studio_agent_knowledge COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_knowledge.py" "${CMAKE_CURRENT_BINARY_DIR}")
     add_test(NAME studio_project_tools COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_projects.py")
-    set_tests_properties(studio_project_tools PROPERTIES ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR};PYTHONUTF8=1")
+    set_tests_properties(studio_project_tools PROPERTIES ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR};STUDIO_SDK=${libsimple_DIR};PYTHONUTF8=1")
   endif()
 endif()
 

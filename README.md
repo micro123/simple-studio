@@ -6,7 +6,7 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 
 | 想完成的工作 | 从这里开始 |
 | --- | --- |
-| 右键询问助手或按 Ctrl+Alt+H，查询 SDK、未保存选区、跨页引用和运行诊断 | [Studio 助手与 Responses 配置](docs/assistant.md)、[上游配置模板](examples/agent.example.json) |
+| 右键询问助手或按 Ctrl+Alt+H，查询 SDK、选区、跨页引用和运行诊断，审阅并确认项目修改 | [Studio 助手与 Responses 配置](docs/assistant.md)、[上游配置模板](examples/agent.example.json) |
 | 在设计器生成绑定表单、列表与图表，编辑表达式和事件 | [M45 数据模型与复杂绑定](docs/m45-windows.md) |
 | 使用语言服务、修复组件导入并预览跨页重命名 | [M46 多语言编辑与代码智能](docs/m46-windows.md) |
 | 单步调试 Python 和 Lua 动作，查看运行控件和问题位置 | [M47 一体化调试](docs/m47-windows.md) |

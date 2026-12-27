@@ -3,13 +3,14 @@
 import ctypes
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-import agent_project as qa
+import agent_project_flow as qa
 import win32con as key
 import win32gui
 from project_navigation_win32 import View, capture, ctrl, launch
@@ -61,6 +62,39 @@ def start(root, page, log):
 
 with ThreadingHTTPServer(("127.0.0.1", 0), qa.Provider) as qa.server:
     threading.Thread(target=qa.server.serve_forever, daemon=True).start()
+    counter = shutil.copytree(qa.kit / "examples/counter", out / "counter")
+    with start(counter, "Main.gui", "properties") as (proc, wait):
+        wait("file=Main.gui")
+        v = View(proc, "Simple Studio - Project")
+        time.sleep(0.4)
+        v.press(key.VK_F9)
+        wait("panel=Panel.Background")
+        time.sleep(0.35)
+        v.click(547, 222)
+        wait("panel=TextBlock.Text")
+        time.sleep(0.35)
+        menu(v, 800, 228, "text-menu")
+        v.press(key.VK_ESCAPE)
+        state = live(counter)
+        field = state["property"]
+        assert "designer" not in state and field["name"] == "Text"
+        assert field["literal"] == "script.count" and field["localCount"] == 1, field
+        menu(v, 800, 281, "size-menu")
+        v.press(key.VK_ESCAPE)
+        size = live(counter)["property"]
+        assert (
+            size["id"] == field["id"]
+            and size["name"] == "FontSize"
+            and size["literal"] == "32"
+        ), size
+        v.click(546, 260)
+        wait("panel=TextBlock.Text")
+        time.sleep(0.35)
+        phase = live(counter)["property"]
+        assert phase["id"] != field["id"] and phase["literal"] == "script.phase", phase
+        assert "property" not in live(counter, "Other.gui")
+        v.close()
+        assert proc.wait(6) == 0
     with start(books, "Main.gui", "first") as (proc, wait):
         wait("file=Main.gui")
         v = View(proc, "Simple Studio - Project")
@@ -76,12 +110,30 @@ with ThreadingHTTPServer(("127.0.0.1", 0), qa.Provider) as qa.server:
         menu(v, 454, 185, "source")
         v.press(key.VK_ESCAPE)
         time.sleep(0.18)
+        review = subprocess.Popen(
+            [
+                qa.python,
+                "-B",
+                "-X",
+                "utf8",
+                qa.source / "tests/agent_review.py",
+                build,
+                books,
+            ],
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+        assert review.stdout.readline().strip() == b"ready"
         v.click(420, 168)
         ctrl(v, "A")
         for c in "component Test { Button Unsaved { } }":
             win32gui.PostMessage(v.window, key.WM_CHAR, ord(c), 1)
         wait("dirty=1")
         time.sleep(0.25)
+        result, _ = review.communicate(b"check\n", timeout=10)
+        assert review.returncode == 0 and b"blocked" in result
+        print(result.decode().strip())
         info, rows, delta = qa.ask(
             books,
             "未保存控件和磁盘有什么不同？",

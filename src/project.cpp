@@ -834,6 +834,32 @@ namespace StudioProject
                             ask_assistant(prompt, project);
                         });
                 })));
+            if (control == properties)
+            {
+                // Capture the row before opening the menu moves keyboard focus.
+                take(links.add(properties->input.connect(
+                    [this, action = item.get()](const InputEvent &event)
+                    {
+                        if (event.kind == InputEvent::Kind::Context)
+                        {
+                            const auto path = properties->focused_path();
+                            if (designing)
+                            {
+                                sync_attribute_focus();
+                            }
+                            else
+                            {
+                                sync_properties();
+                            }
+                            const auto field = source_property();
+                            const bool match = !path.empty() &&
+                                               (field ? path == field->name
+                                                      : current_design() && attribute_index && path == attribute_name);
+                            take(action->set_enabled(match));
+                            take(action->set_text(match ? "询问 Studio 助手 · " + path : "请先选择属性行"));
+                        }
+                    })));
+            }
             take(menu->append_item(std::move(item)));
             if (control)
             {
@@ -1673,7 +1699,7 @@ namespace StudioProject
         auto              tool      = str {STUDIO_PROJECT_TOOL};
         options.executable          = Path {STUDIO_PYTHON};
 #ifdef _WIN32
-        if (!fs::exists(fs::u8path(directory.path()) / "StudioSource.cmake"))
+        if (fs::u8path(directory.path()) != fs::u8path(STUDIO_BUILD_DIR))
         {
             options.executable = directory / "python.exe";
             tool               = (directory / "tools" / "studio_project.py").path();
@@ -2002,13 +2028,45 @@ namespace StudioProject
             if (file.page())
             {
                 context["file"] = file.name;
+                context["revision"] = file.session.document()->revision();
+                context["dirty"]    = file.session.document()->dirty();
             }
-            if (current_design() && design_node)
+            auto source_field = prompt == "属性" ? source_property() : std::nullopt;
+            if (source_field || (current_design() && design_node))
             {
-                auto        source = file.session.document()->snapshot();
-                const auto &node   = source->nodes.at(design_node - 1);
-                context["type"]    = node.type;
-                context["name"]    = node.name;
+                auto        source   = file.session.document()->snapshot();
+                const auto &node     = source->nodes.at((source_field ? *grid_node : design_node) - 1);
+                context["type"]      = node.type;
+                context["name"]      = node.name;
+                context["id"]        = node.id;
+                context["component"] = node.component;
+                if (node.parent)
+                {
+                    const auto &parent = source->nodes.at(node.parent - 1);
+                    context["parent"]  = {
+                        {"type", parent.type},
+                        {"name", parent.name}
+                    };
+                }
+                Control *layout_target {};
+                if (prompt == "属性" && (source_field || attribute_index))
+                {
+                    const auto &field   = source_field ? *source_field : attributes[*attribute_index];
+                    context["property"] = {
+                        {"name",          field.name                         },
+                        {"group",         field.group                        },
+                        {"mixed",         field.mixed                        },
+                        {"localCount",    field.local                        },
+                        {"selectedCount", source_field ? 1u : selected.size()},
+                        {"locked",        field.locked                       }
+                    };
+                    if (!source_field && field.group == "布局" && !field.locked && selected.size() == 1 &&
+                        !file.session.document()->dirty() && canvas_ready && mounted.contains(design_node))
+                    {
+                        layout_target = window.find(mounted.at(design_node));
+                    }
+                    prompt = "当前属性 " + field.name + " 的值来自哪里？为什么可能没有生效？";
+                }
                 for (const auto &property : node.properties)
                 {
                     context["properties"].push_back(property.name);
@@ -2028,18 +2086,30 @@ namespace StudioProject
                             catalog["properties"][property.name] =
                                 property.value_type ? str(property.value_type->name()) : "";
                         }
+                        if (layout_target && property.name == attribute_name)
+                        {
+                            auto value = property.read(*layout_target);
+                            if (auto number = value ? value->try_get<const float>() : nullptr)
+                            {
+                                context["property"]["designerValue"] = *number;
+                            }
+                        }
                     }
                 }
             }
         }
         if (prompt == "属性")
         {
-            prompt = "当前属性 " + attribute_name + " 的值来自哪里？为什么可能没有生效？";
+            note("请先选择属性行");
+            return;
         }
         if (prompt == "工具箱" && !toolbox->selection().empty())
         {
             auto type = toolbox->selection().front().key;
             context.erase("catalog");
+            context.erase("id");
+            context.erase("component");
+            context.erase("parent");
             context.erase("properties");
             context.erase("events");
             context["type"] = type;
@@ -2058,6 +2128,11 @@ namespace StudioProject
                 own_assistant = true;
             }
         }
+        if (own_assistant)
+        {
+            options.stdin_mode = SubProcessStreamMode::Pipe;
+            options.environment.emplace_back("STUDIO_AGENT_OWNER_PIPE", "1");
+        }
         auto child = std::make_unique<SubProcess>();
         if (auto result = child->start(std::move(options)); !result)
         {
@@ -2072,7 +2147,13 @@ namespace StudioProject
         {
             (void)child->detach_checked();
         }
-        note("Studio 助手    检查关联范围后发送问题");
+        str message = "Studio 助手    检查关联范围后发送问题";
+        if (context.contains("property"))
+        {
+            message += "    " + context.at("type").get<str>() + " " + context.at("name").get<str>() + " · " +
+                       context.at("property").at("name").get<str>();
+        }
+        note(std::move(message));
 #endif
     }
 

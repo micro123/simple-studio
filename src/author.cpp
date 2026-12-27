@@ -2,7 +2,7 @@
 #include "widgets.hpp"
 #include "assistant_ipc.hpp"
 #include <libsimple/native_gui/ui_catalog.hpp>
-#include <libsimple/native_gui/ui_source.hpp>
+#include <libsimple/native_gui/ui_source_query.hpp>
 #include <nlohmann/json.hpp>
 #include <iostream>
 using namespace StudioUi;
@@ -35,72 +35,35 @@ try
                 {"diagnose", request.value("diagnose", false)}
         }
                 .dump();
-        auto reply   = take(session.request({scope.begin(), scope.end()}, deadline));
+        auto reply = take(session.request({scope.begin(), scope.end()}, deadline));
         if (reply.status != IpcRequestStatus::Success)
         {
             return 1;
         }
-        std::cout << str(reply.payload.begin(), reply.payload.end()) << std::endl;
+        auto snapshot        = Json::parse(reply.payload.begin(), reply.payload.end());
+        snapshot["endpoint"] = Json(desc.endpoint_id).dump();
+        std::cout << snapshot.dump() << std::endl;
         return 0;
     }
-    if (request.value("catalog", false))
-    {
-        constexpr const char *shapes[] = {"Unknown", "None", "Single", "Sequence"};
-        constexpr const char *kinds[]  = {"Styled", "Direct", "Attached"};
-        for (auto &name : ui_control_names(types))
-        {
-            auto  info = take(describe_ui_control(types, name));
-            auto &item = result[name];
-            item       = {
-                {"content",    shapes[static_cast<unsigned>(info.content_shape)]},
-                {"events",     info.events                                      },
-                {"properties", Json::object()                                   }
-            };
-            if (info.item_type)
-            {
-                item["child"] = info.item_type->name();
-            }
-            if (info.item_limit)
-            {
-                item["limit"] = info.item_limit;
-            }
-            for (const auto &p : info.properties)
-            {
-                auto &prop = item["properties"][p.name];
-                prop       = {
-                    {"type",     p.value_type ? str(p.value_type->name()) : ""},
-                    {"owner",    p.declaring_type                             },
-                    {"writable", p.writable                                   },
-                    {"kind",     kinds[static_cast<unsigned>(p.kind)]         }
-                };
-                if (p.default_value)
-                {
-                    const auto emit = [&]<class T>()
-                    {
-                        if (auto value = p.default_value->try_get<const T>())
-                        {
-                            prop["default"] = *value;
-                        }
-                    };
-                    emit.operator()<bool>();
-                    emit.operator()<int>();
-                    emit.operator()<unsigned>();
-                    emit.operator()<float>();
-                    emit.operator()<double>();
-                    emit.operator()<str>();
-                }
-            }
-        }
-        std::cout << result.dump() << std::endl;
-        return 0;
-    }
+    std::vector<std::shared_ptr<const UiSourceSnapshot>> pages;
+    std::map<str, str>                                   keys;
     for (auto &[path, text] : request.at("pages").items())
     {
         auto doc      = take(UiSourceBuffer::create(text.get<str>(), path));
         auto snapshot = doc->snapshot();
         if (!snapshot)
         {
+            if (request.value("skip_invalid", false))
+            {
+                continue;
+            }
             throw std::runtime_error(doc->error()->describe());
+        }
+        pages.push_back(snapshot);
+        auto key = std::filesystem::u8path(path).lexically_normal().generic_u8string();
+        if (!keys.emplace(str(key.begin(), key.end()), path).second)
+        {
+            throw std::runtime_error("重复的页面路径");
         }
         auto &page = result[path];
         page       = {
@@ -217,6 +180,37 @@ try
             take(doc->set_event(types, doc->revision(), id, "Click",
                                 "script." + request.at("method").get<std::string>() + "()", false));
             page["changed"] = doc->text();
+        }
+    }
+    auto scopes = take(query_ui_components(pages,
+                                           [&](const UiSourceSnapshot &source, const UiSourceImport &entry)
+                                           {
+                                               auto key   = (std::filesystem::u8path(source.file).parent_path() /
+                                                             std::filesystem::u8path(entry.path))
+                                                                .lexically_normal()
+                                                                .generic_u8string();
+                                               auto name  = str(key.begin(), key.end());
+                                               auto found = keys.find(name);
+                                               return found == keys.end() ? name : found->second;
+                                           }));
+    for (size_t i = 0; i < pages.size(); ++i)
+    {
+        auto &page         = result[pages[i]->file];
+        auto &scope        = scopes[i];
+        page["missing"]    = scope.missing;
+        page["candidates"] = Json::object();
+        for (auto index : scope.visible)
+        {
+            page["visible"].push_back(pages[index]->file);
+        }
+        for (const auto &[node, candidates] : scope.references)
+        {
+            const auto &ref       = pages[i]->nodes[node - 1];
+            auto       &locations = page["candidates"][std::to_string(ref.type_range.begin)];
+            for (const auto &candidate : candidates)
+            {
+                locations.push_back(pages[candidate.document]->file);
+            }
         }
     }
     std::cout << result.dump() << std::endl;

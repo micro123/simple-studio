@@ -11,7 +11,7 @@ import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-import agent_project as qa
+import agent_project_flow as qa
 import win32con as key
 import win32gui
 from project_navigation_win32 import View, capture, ctrl, launch

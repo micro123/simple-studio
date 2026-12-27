@@ -44,16 +44,23 @@ bin_dir = out / "bin"
 deps = args.build / "_deps/libsimple"
 host = deps / "tools/simple-app-host"
 crt = next((Path(os.environ["VCToolsRedistDir"]) / "x64").glob("Microsoft.VC*.CRT"))
-for file in [
-    host / "simple-app-host.exe",
-    deps / "tools/simple-native-devtools/simple-native-devtools.exe",
-    *host.glob("*.lsplugin"),
-    *(dll for dll in host.glob("*.dll") if not (bin_dir / dll.name).exists()),
-    deps / "tools/simple-assetpack/simple-assetpack.exe",
-    *crt.glob("*.dll"),
-]:
+for file in crt.glob("*.dll"):
     shutil.copy2(file, bin_dir)
-shutil.copytree(deps / "licenses", out / "share/simple-studio/licenses")
+if (bin_dir / "simple-app-host.exe").exists():
+    # Installed SDK tools and licenses are staged by the install rules.
+    host = args.build
+else:
+    for file in [
+        host / "simple-app-host.exe",
+        deps / "tools/simple-native-devtools/simple-native-devtools.exe",
+        *host.glob("*.lsplugin"),
+        deps / "tools/simple-assetpack/simple-assetpack.exe",
+    ]:
+        shutil.copy2(file, bin_dir)
+    shutil.copytree(deps / "licenses", out / "share/simple-studio/licenses")
+for dll in host.glob("*.dll"):
+    if not (bin_dir / dll.name).exists():
+        shutil.copy2(dll, bin_dir)
 # Use the standard Windows home layout for both the CLI and the script host.
 with zipfile.ZipFile(embed) as runtime:
     for name in runtime.namelist():

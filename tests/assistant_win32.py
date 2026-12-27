@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import win32con as key
 import win32gui
 from project_navigation_win32 import View, capture, keyboard_modifier, launch
+from project_selection_win32 import type_text
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 build, out = (Path(s).resolve() for s in sys.argv[1:])
@@ -99,7 +100,7 @@ def workbench():
                 win32gui.PostMessage(
                     v.window, msg, 2 if msg == key.WM_RBUTTONDOWN else 0, point
                 )
-            shot(v, name, (x, y) if name != "menu" else None)
+            shot(v, name, (x, y) if name in ("counter", "zoom") else None)
 
         right_click(122, 231, "menu")
         v.click(180, 231 + 18 + 12 * 28)
@@ -144,6 +145,49 @@ def workbench():
                 wait("检查关联范围后发送问题")
             time.sleep(1)
             assert windows() == [hwnd] and json.loads(marker.read_bytes())["pid"] == pid
+            v.click(120, 148)
+            wait("design=1 ")
+            v.click(949, 457)
+            type_text(v, "Flex")
+            time.sleep(0.45)
+            wait("panel=Flex")
+            shot(v, "flex-row")
+            right_click(796, 517, "property-menu")
+            v.click(854, 535)
+            wait("检查关联范围后发送问题    Panel Root · Flex")
+            time.sleep(1.5)
+            shot(view, "flex-question")
+
+            # Return to source without reusing the designer's last property.
+            v.click(355, 71)
+            wait("panel=Panel.Background")
+            time.sleep(0.35)
+            v.click(547, 222)
+            wait("panel=TextBlock.Text")
+            time.sleep(0.35)
+            right_click(800, 228, "source-text-menu")
+            v.click(854, 246)
+            wait("检查关联范围后发送问题    TextBlock Count · Text")
+            time.sleep(1.4)
+            shot(view, "source-text-question")
+            right_click(800, 281, "source-size-menu")
+            v.click(854, 299)
+            wait("检查关联范围后发送问题    TextBlock Count · FontSize")
+            time.sleep(1.3)
+            shot(view, "source-size-question")
+            v.click(546, 260)
+            wait("panel=TextBlock.Text")
+            time.sleep(0.35)
+            v.click(806, 228)
+            with keyboard_modifier(v, key.VK_SHIFT):
+                v.press(key.VK_F10)
+                time.sleep(0.25)
+            shot(v, "source-keyboard")
+            v.press(key.VK_DOWN)
+            v.press(key.VK_RETURN)
+            wait("检查关联范围后发送问题    TextBlock Phase · Text")
+            time.sleep(1.3)
+            shot(view, "source-phase-question")
             v.close()
             assert p.wait(5) == 0
             until(lambda: not windows())

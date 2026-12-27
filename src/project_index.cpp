@@ -1,6 +1,7 @@
 #include "project.hpp"
 #include "source.hpp"
 #include <libsimple/native_gui/ui_catalog.hpp>
+#include <libsimple/native_gui/ui_source_query.hpp>
 #include <map>
 #include <ranges>
 #include <set>
@@ -204,7 +205,10 @@ namespace StudioProject
         components = 0;
         problems.clear();
         imports_changed = false;
-        std::map<str, std::vector<Position>> definitions;
+        std::vector<std::shared_ptr<const UiSourceSnapshot>> pages;
+        std::vector<size_t>                                  ids;
+        std::map<str, size_t>                                owners;
+        std::map<str, size_t>                                definitions;
         for (size_t id = 0; id < files.size(); ++id)
         {
             auto &file = files[id];
@@ -218,6 +222,9 @@ namespace StudioProject
             {
                 continue;
             }
+            owners.emplace(source->file, id);
+            ids.push_back(id);
+            pages.push_back(source);
             std::set<str> imported;
             for (const auto &item : source->imports)
             {
@@ -239,27 +246,38 @@ namespace StudioProject
             imports_changed |= imported.size() != file.imports.size();
             for (const auto &component : source->components)
             {
-                definitions[component.name].push_back({id, component.name_range});
+                ++definitions[component.name];
                 ++components;
             }
         }
+        const auto scopes =
+            query_ui_components(pages,
+                                [&](const UiSourceSnapshot &source, const UiSourceImport &entry) -> str
+                                {
+                                    const auto &imports = files[owners.at(source.file)].imports;
+                                    const auto  known   = imports.find(entry.path);
+                                    if (known != imports.end() && known->second.target)
+                                    {
+                                        if (auto target =
+                                                files[known->second.target->file].session.document()->snapshot())
+                                        {
+                                            return target->file;
+                                        }
+                                    }
+                                    return {};
+                                })
+                .value();
         const auto types = TypeDB::instance().snapshot();
-        for (size_t id = 0; id < files.size(); ++id)
+        for (size_t i = 0; i < pages.size(); ++i)
         {
-            if (!files[id].page())
-            {
-                continue;
-            }
-            const auto source = files[id].session.document()->snapshot();
-            if (!source)
-            {
-                continue;
-            }
-            auto &symbols = files[id].symbols;
+            const auto  id      = ids[i];
+            const auto &source  = pages[i];
+            const auto &refs    = scopes[i].references;
+            auto       &symbols = files[id].symbols;
             for (const auto &component : source->components)
             {
                 Symbol symbol {"组件  " + component.name, component.name_range};
-                if (definitions.at(component.name).size() > 1)
+                if (definitions.at(component.name) > 1)
                 {
                     symbol.problem = "同名组件，无法唯一定位";
                 }
@@ -272,7 +290,7 @@ namespace StudioProject
                     continue;
                 }
                 Symbol symbol {(node.dynamic ? "动态引用  " : "引用  ") + node.type, node.type_range};
-                if (auto it = definitions.find(node.type); it != definitions.end())
+                if (auto it = refs.find(node.id); it != refs.end())
                 {
                     if (imports_changed)
                     {
@@ -280,7 +298,8 @@ namespace StudioProject
                     }
                     else if (it->second.size() == 1)
                     {
-                        symbol.target = it->second.front();
+                        const auto [page, component] = it->second.front();
+                        symbol.target = Position {ids[page], pages[page]->components[component].name_range};
                     }
                     else
                     {

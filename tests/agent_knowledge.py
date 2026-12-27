@@ -12,12 +12,17 @@ def check(build):
     root = build if installed else Path(__file__).resolve().parents[1]
     with subprocess.Popen(
         [
-            build / "python.exe" if installed else sys.executable,
-            "-I",
-            "-B",
-            root / "tools/studio_mcp.py",
+            build / "simple-agent.exe",
+            "--mcp",
         ],
-        env=dict(os.environ, STUDIO_BUILD=str(build)),
+        env=dict(
+            os.environ,
+            STUDIO_BUILD=str(build),
+            SIMPLE_AGENT_PYTHON=str(
+                build / "python.exe" if installed else sys.executable
+            ),
+            SIMPLE_AGENT_ADAPTER=str(root / "tools/studio_mcp.py"),
+        ),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
     ) as proc:
@@ -36,7 +41,19 @@ def check(build):
             reply = rpc("tools/call", {"name": name, "arguments": args})
             return json.loads(reply["result"]["content"][0]["text"])
 
-        assert "tools" in rpc("initialize", {})["result"]["capabilities"]
+        assert (
+            "tools"
+            in rpc(
+                "initialize",
+                {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": {"name": "fixture", "version": "1"},
+                },
+            )["result"]["capabilities"]
+        )
+        proc.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+        proc.stdin.flush()
         assert all(
             t["annotations"]["readOnlyHint"]
             for t in rpc("tools/list", {})["result"]["tools"]

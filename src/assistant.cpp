@@ -67,7 +67,7 @@ namespace StudioProject
                                 return {IpcRequestStatus::InvalidRequest};
                             }
                             const auto scope    = query["scope"].get<str>();
-                            Json snapshot = {
+                            Json       snapshot = {
                                 {"connected", true          },
                                 {"documents", Json::object()}
                             };
@@ -140,6 +140,17 @@ namespace StudioProject
                                             {"origin",     attribute_status->text()}
                                         };
                                     }
+                                }
+                                else if (auto field = source_property())
+                                {
+                                    snapshot["property"] = {
+                                        {"id",         *grid_node                                                               },
+                                        {"name",       field->name                                                              },
+                                        {"literal",    field->literal                                                           },
+                                        {"localCount", field->local                                                             },
+                                        {"mixed",      field->mixed                                                             },
+                                        {"origin",     field->locked ? "表达式或重复声明" : field->local ? "本地声明" : "未声明"}
+                                    };
                                 }
                             }
                             if (scope.empty() && query.contains("diagnose") && query["diagnose"] == true)

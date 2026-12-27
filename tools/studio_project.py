@@ -40,6 +40,8 @@ HOST = BUILD / "_deps/libsimple/tools/simple-app-host/simple-app-host"
 HOST_OPTIONS = ["--renderer", "software"]
 if os.name == "nt":
     HOST = BUILD / "simple-app-host.exe" if INSTALLED else HOST.with_suffix(".exe")
+    if not INSTALLED and (BUILD / "host/simple-app-host.exe").is_file():
+        HOST = BUILD / "host/simple-app-host.exe"
 STYLES = dict(
     blank="空白",
     settings="设置",
@@ -61,7 +63,7 @@ def settings(kind, pages):
         "pages": pages,
         "page": pages[0],
         "configuration": "Release",
-        "sdk": "installed" if INSTALLED else "source",
+        "sdk": "source" if (BUILD / "StudioSource.cmake").is_file() else "installed",
         "host": "",
         "preview_host": "",
         "target": "application",

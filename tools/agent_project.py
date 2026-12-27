@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-from authoring import Plan, gui_files, imported_pages, local, parse
+from authoring import Plan, gui_files, local, parse
 
 
 def scripts(name, text):
@@ -186,15 +186,17 @@ class Project:
         skipped = []
         names = sorted(self.files) if not file else [file]
         if view in ("nodes", "styles", "components"):
+            inputs = {}
             for name in sorted(self.files) if view == "components" else names:
-                if not name.endswith(".gui") or name in self.pages:
-                    continue
-                try:
-                    self.pages[name] = parse({name: self.read(name)}, details=True)[
-                        name
-                    ]
-                except (OSError, ValueError):
-                    skipped.append(name)
+                if name.endswith(".gui"):
+                    try:
+                        inputs[name] = self.read(name)
+                    except (OSError, ValueError):
+                        skipped.append(name)
+            self.pages = (
+                parse(inputs, details=True, skip_invalid=True) if inputs else {}
+            )
+            skipped.extend(sorted(inputs.keys() - self.pages.keys()))
         for name in names:
             if view == "files":
                 items = [(1, "file", name)]
@@ -209,23 +211,10 @@ class Project:
                         (raw.count(b"\n", 0, b) + 1, "definition", n)
                         for n, b, _ in page["definitions"]
                     )
-                    missing = set()
-                    visible = {
-                        Path(p).as_posix()
-                        for p in imported_pages(
-                            {str(Path(k)): v for k, v in self.pages.items()},
-                            str(Path(name)),
-                            missing=missing,
-                        )
-                    }
-                    if missing:
+                    if page["missing"]:
                         skipped.append(name + " (导入不完整)")
                     for n, b, _, instance in page["references"]:
-                        definitions = sorted(
-                            p
-                            for p in visible
-                            if any(d[0] == n for d in self.pages[p]["definitions"])
-                        )
+                        definitions = sorted(page["candidates"].get(str(b), []))
                         if definitions or query == n:
                             items.append(
                                 (

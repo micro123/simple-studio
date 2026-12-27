@@ -1,5 +1,6 @@
 #include "selection_properties.hpp"
 #include "source.hpp"
+#include <libsimple/native_gui/ui_source_query.hpp>
 #include <algorithm>
 #include <cctype>
 
@@ -21,96 +22,38 @@ namespace StudioProject
 
     std::vector<SelectionProperty> common_properties(const UiSourceBuffer &doc, std::span<const size_t> nodes)
     {
-        const auto                    &src = *doc.snapshot();
         std::vector<SelectionProperty> result;
-        const auto                     types = TypeDB::instance().snapshot();
-        std::map<str, UiControlInfo>   controls;
-        for (auto id : nodes)
+        auto                           selection = query_ui_selection(doc, TypeDB::instance().snapshot(), nodes);
+        if (!selection || std::ranges::any_of(nodes,
+                                              [&](auto id)
+                                              {
+                                                  return doc.snapshot()->nodes[id - 1].dynamic;
+                                              }))
         {
-            const auto &node = src.nodes.at(id - 1);
-            if (node.dynamic)
-            {
-                return {};
-            }
-            if (!controls.contains(node.type))
-            {
-                auto info = describe_ui_control(types, node.type);
-                if (!info)
-                {
-                    return {};
-                }
-                controls.emplace(node.type, std::move(*info));
-            }
+            return result;
         }
-        if (controls.empty())
-        {
-            return {};
-        }
-        for (const auto &field : controls.begin()->second.properties)
+        for (const auto &field : selection->control.properties)
         {
             if (!field.writable)
             {
                 continue;
             }
-            if (!std::ranges::all_of(controls,
-                                     [&](const auto &entry)
-                                     {
-                                         const auto &list = entry.second.properties;
-                                         auto        it   = std::ranges::find(list, field.name, &UiPropertyInfo::name);
-                                         return it != list.end() && it->writable &&
-                                                (it->identity == field.identity ||
-                                                 (field.value_type && it->value_type == field.value_type));
-                                     }))
-            {
-                continue;
-            }
+            const auto       &value = selection->values.at(field.name);
             SelectionProperty item;
-            item.name  = field.name;
-            item.type  = field.value_type;
-            item.group = field.kind == UiPropertyKind::Styled     ? "样式"
-                         : field.kind == UiPropertyKind::Attached ? "附加"
-                         : (field.effects & (PropertyEffects::Arrange | PropertyEffects::Measure |
-                                             PropertyEffects::ParentArrange | PropertyEffects::ParentMeasure)) !=
-                                 PropertyEffects::None
-                             ? "布局"
-                             : "常规";
-            for (auto id : nodes)
-            {
-                const auto &list = src.nodes[id - 1].properties;
-                for (const auto &decl : list)
-                {
-                    if (decl.name != field.name)
-                    {
-                        continue;
-                    }
-                    auto text = src.text.substr(decl.value.begin, decl.value.end - decl.value.begin);
-                    if (item.local++ && item.literal != text)
-                    {
-                        item.mixed = true;
-                    }
-                    if (!item.emphasized)
-                    {
-                        const auto &properties = controls.at(src.nodes[id - 1].type).properties;
-                        const auto &property   = *std::ranges::find(properties, field.name, &UiPropertyInfo::name);
-                        if (!property.default_value || !decl.literal)
-                        {
-                            item.emphasized = true;
-                        }
-                        else
-                        {
-                            auto value      = doc.read_literal(types, doc.revision(), id, field.name);
-                            item.emphasized = !value || !(*value == *property.default_value);
-                        }
-                    }
-                    item.literal = std::move(text);
-                    item.locked |= !decl.literal || std::ranges::count(list, field.name, &UiSourceProperty::name) != 1;
-                }
-            }
-            item.mixed |= item.local && item.local != nodes.size();
-            if (item.mixed)
-            {
-                item.literal.clear();
-            }
+            item.name       = field.name;
+            item.type       = field.value_type;
+            item.group      = field.kind == UiPropertyKind::Styled     ? "样式"
+                              : field.kind == UiPropertyKind::Attached ? "附加"
+                              : (field.effects & (PropertyEffects::Arrange | PropertyEffects::Measure |
+                                                  PropertyEffects::ParentArrange | PropertyEffects::ParentMeasure)) !=
+                                      PropertyEffects::None
+                                  ? "布局"
+                                  : "常规";
+            item.local      = value.local;
+            item.literal    = value.expression;
+            item.mixed      = value.mixed;
+            item.locked     = value.locked;
+            item.emphasized = value.modified;
             result.push_back(std::move(item));
         }
         std::ranges::stable_sort(result,

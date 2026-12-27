@@ -7,57 +7,21 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from agent_knowledge import lookup
+sys.path.insert(0, str(Path(os.environ["STUDIO_BUILD"]) / "simple-agent/app"))
+from knowledge import lookup, tool, STRING, TOOLS as SDK_TOOLS
 
 HELP = {
     "designer": "在设计器的控件树选择目标，右侧属性表按名称过滤。F2 重命名，右键可包裹、移动或转到定义。Ctrl+Z 撤销，Ctrl+S 保存。F7 预览。",
     "project": "Ctrl+Alt+P 打开项目中心。选择目录、语言和模板，预览新项目并应用。在工程管理中检查文件、SDK 和依赖，发布配置中检查版本、架构、数据、日志与回归计划。",
     "navigation": "Ctrl+P 快速打开，Ctrl+Shift+P 搜索命令，Ctrl+Shift+F 项目查找。Ctrl+Alt+G 停靠或归还工具箱和控件树。",
-    "assistant": "在控件树、源码、属性、绑定、事件、画布或调试输出右键询问。勾选查询可读未保存版本。项目会话另可单独授权诊断，含日志和调试变量。",
+    "assistant": "在控件树、源码、属性、绑定、事件、画布或调试输出右键询问。勾选查询可读未保存版本。项目会话另可单独授权诊断，含日志和调试变量。勾选「生成修改建议」可起草修改，查看原因和差异后在本机确认写入。",
     "debug": "命令面板打开动作调试，输入动作、断点行和 JSON 参数，可在竖线后加监视项。暂停时可单步、越过或继续。Ctrl+Shift+F10 取样具名控件。",
     "inspection": "Ctrl+Shift+I 打开控件检查与追踪。配置候选后 F11 启动、F4 定位拾取控件的源码、F2 回放步骤。注意 F2 在设计树里是重命名。",
 }
 
 
-def tool(name, description, properties):
-    return {
-        "name": name,
-        "description": description,
-        "inputSchema": {
-            "type": "object",
-            "properties": properties,
-            "required": list(properties),
-            "additionalProperties": False,
-        },
-        "annotations": {"readOnlyHint": True},
-    }
-
-
-STRING = {"type": "string"}
 TOOLS = [
-    tool(
-        "gui_list_controls",
-        "按名称子串列出 SDK 正式控件，空串列出全部并返回 Studio、SDK 版本。",
-        {"query": STRING},
-    ),
-    tool(
-        "gui_describe_control",
-        "查询控件用途、子项规则和成员。member 为空串查概览，填属性或事件名查类型、可写性、已知默认值或事件签名。未知信息不得推断。",
-        {"control": STRING, "member": STRING},
-    ),
-    tool(
-        "docs_search",
-        "搜索安装版指南、GUI 语法、API 和代码示例。用控件名、属性或中文关键词。",
-        {
-            "query": STRING,
-            "kind": {"type": "string", "enum": ["all", "guide", "example", "api"]},
-        },
-    ),
-    tool(
-        "docs_read",
-        "按 docs_search 的整数 id 读取对应段落或示例。",
-        {"id": {"type": "integer"}},
-    ),
+    *SDK_TOOLS,
     tool(
         "studio_control",
         "读取当前控件的 SDK 可写属性、类型和事件。回答控件用法时先查此工具。",
@@ -130,66 +94,28 @@ def call(name, args, catalog):
         return lookup(conn, name, args)
 
 
-def respond(request, catalog):
-    if "id" not in request:
-        return
-    reply = {"jsonrpc": "2.0", "id": request["id"]}
-    method = request.get("method")
-    if method == "initialize":
-        result = {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {"tools": {}},
-            "serverInfo": {"name": "simple-studio", "version": "1.0"},
-        }
-    elif method == "ping":
-        result = {}
-    elif method == "tools/list":
-        result = {"tools": TOOLS}
-    elif method == "tools/call":
-        params = request.get("params", {})
-        args = params.get("arguments", {})
-        name = params.get("name")
-        schema = next(
-            (t["inputSchema"]["properties"] for t in TOOLS if t["name"] == name), None
-        )
-        if (
-            schema is None
-            or not isinstance(args, dict)
-            or args.keys() != schema.keys()
-            or any(
-                type(args[k]) is not (int if rule["type"] == "integer" else str)
-                or ("enum" in rule and args[k] not in rule["enum"])
-                for k, rule in schema.items()
-            )
-        ):
-            return dict(reply, error={"code": -32602, "message": "未知工具或参数"})
+if __name__ == "__main__":
+    catalog = json.loads(os.environ.get("STUDIO_ASSISTANT_CONTEXT", "{}")).get(
+        "catalog"
+    )
+    print(json.dumps(TOOLS), flush=True)
+    for line in sys.stdin.buffer:
+        request = json.loads(line)
+        name = request["tool"]
         try:
-            value = call(name, args, catalog)
+            if name in ("workbench_snapshot", "project_query", "studio_diagnose"):
+                project = Project(**grant)
+            value = call(name, request["args"], catalog)
             text = (
                 value
                 if isinstance(value, str)
                 else json.dumps(value, ensure_ascii=False)
             )
+            print(json.dumps(dict(text=text)), flush=True)
         except (sqlite3.Error, OSError, ValueError, OverflowError) as err:
-            text = "无法读取所请求的资料：" + type(err).__name__
-        result = {"content": [{"type": "text", "text": text}]}
-    else:
-        return dict(reply, error={"code": -32601, "message": "未知方法"})
-    return dict(reply, result=result)
-
-
-if __name__ == "__main__":
-    catalog = json.loads(os.environ.get("STUDIO_ASSISTANT_CONTEXT", "{}")).get(
-        "catalog"
-    )
-    for line in sys.stdin.buffer:
-        try:
-            response = respond(json.loads(line), catalog)
-        except ValueError:
-            response = {
-                "jsonrpc": "2.0",
-                "id": None,
-                "error": {"code": -32700, "message": "无效 JSON"},
-            }
-        if response is not None:
-            print(json.dumps(response), flush=True)
+            print(
+                json.dumps(
+                    dict(error=True, text="无法读取所请求的资料：" + type(err).__name__)
+                ),
+                flush=True,
+            )
