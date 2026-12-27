@@ -1,4 +1,5 @@
 #include "../src/project_properties.hpp"
+#include "../src/profile.hpp"
 #include "../src/source.hpp"
 #include <libsimple/native_gui/ui_document.hpp>
 #include <iostream>
@@ -21,6 +22,33 @@ int main(int argc, char **argv)
             ++failures;
         }
     };
+    {
+        using namespace StudioProfile;
+        auto profile = parse(
+            R"({"resources":{"script.canEdit":true},"bindings":{"fields":{"script.Items":{"type":"items","select":"edit"}},"commands":{"edit":["string"]}}})");
+        check(bool(profile), "collection selection accepts a text key");
+        if (!profile)
+        {
+            return 1;
+        }
+        apply_sample(*profile, "readonly");
+        check(profile->at("resources").at("script.canEdit") == false, "read-only sample");
+        (*profile)["bindings"]["commands"]["edit"] = Json::array();
+        check(!parse(profile->dump()), "reject command without key");
+        check(!parse(R"({"bindings":{"fields":{"script.rows":{"type":"number","role":"series"}}}})"),
+              "reject scalar chart source");
+        Json field = {
+            {"type", "number"}
+        };
+        Json values = {
+            {"script.value", "12"}
+        };
+        check(!binding_issue("script.missing", field, values).empty() &&
+                  !binding_issue("script.value", field, values).empty(),
+              "missing and wrong-type samples");
+        values["script.value"] = 12;
+        check(binding_issue("script.value", field, values).empty(), "numeric sample");
+    }
     auto good = read(fs::canonical(argv[1]), "Main.gui");
     if (!good || good->files.size() != 2 || good->files[0].symbols.size() != 4)
     {

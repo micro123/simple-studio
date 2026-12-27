@@ -94,6 +94,8 @@ cmake --build build --target simple-studio studio-level-preview
 
 ## F9 属性、绑定与资源
 
+在设计视图按 Ctrl+Alt+D 浏览模型和数据场景。可从工具箱拖入绑定表单、列表和图表，使用说明见 [M45 数据绑定](docs/m45-windows.md)。
+
 ```powershell
 ./build/simple-studio.exe --project examples/properties --entry Main.gui
 ```

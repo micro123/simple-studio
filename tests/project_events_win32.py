@@ -2,16 +2,16 @@
 
 import ctypes
 import os
-from pathlib import Path
 import shutil
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 import win32con as key
 import win32gui
 from PIL import ImageChops
-from project_navigation_win32 import View, launch, capture
+from project_navigation_win32 import View, capture, launch
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 exe = Path(sys.argv[1]).resolve()
@@ -65,8 +65,11 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
         for ch in "script.count":
             win32gui.PostMessage(v.window, key.WM_CHAR, ord(ch), 1)
         time.sleep(0.35)
+        wait("palette_bytes=12 selected=1")
+        capture(v).save(exe.parent / "binding-query.png")
         v.press(key.VK_RETURN)
         time.sleep(0.5)
+        wait("panel=Text   ·   只读 绑定")
         v.command("save")
         wait("已保存")
         saved = page.read_text()

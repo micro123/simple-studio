@@ -111,7 +111,44 @@ namespace StudioProject
                 {
                     project_center();
                 });
-            auto values = config.value("resources", Json::object());
+            for (const auto &[name, tool] : data_tools)
+            {
+                add("拖放    " + name, tool.type + " · 选中后用左侧“拖入画布”或“添加”",
+                    [this, name]
+                    {
+                        take(toolbox->set_selection({
+                            {name, name}
+                        }));
+                        note("已选工具    " + name + "    拖入画布或添加");
+                    });
+            }
+            if (config.contains("languages"))
+            {
+                for (auto &[language, _] : config.at("languages").items())
+                {
+                    add("切换语言    " + language, "应用到画布和预览",
+                        [this, language]
+                        {
+                            preview_language = language;
+                            design_file.reset();
+                            note("预览语言    " + language);
+                        });
+                }
+            }
+            StudioProfile::apply_sample(config, sample_mode);
+            auto resolved =
+                StudioProfile::resources(root, config, preview_language.value_or(config.value("language", str("en"))),
+                                         preview_dark.value_or(config.value("dark", dark)));
+            if (!resolved)
+            {
+                note(resolved.error().message);
+                return;
+            }
+            auto &values = *resolved;
+            if (values.contains("script.canEdit"))
+            {
+                scenario("readonly", "只读权限");
+            }
             if (values.contains("script.loading"))
             {
                 scenario("loading", "加载中");
@@ -153,9 +190,30 @@ namespace StudioProject
             };
             for (auto &[name, field] : schema["fields"].items())
             {
+                if (auto reason = StudioProfile::binding_issue(name, field, values); !reason.empty())
+                {
+                    add("字段异常    " + name, reason);
+                    continue;
+                }
                 str detail = field.value("type", "") + "    " + field.value("constraint", "") +
                              (values.contains(name) ? "    " + values[name].dump() : "");
-                add("字段    " + name, detail,
+                if (field.at("type") == "items")
+                {
+                    const auto rows = config.value("sample", Json::object()).value("items", Json::array());
+                    add("集合    " + name,
+                        std::format("{} 项 · 选择命令 {}", rows.size(), field.value("select", "未指定")));
+                    for (const auto &item : rows)
+                    {
+                        add("集合项    " + name + "    " + item.value("key", ""), item.value("title", ""));
+                    }
+                    continue;
+                }
+                const auto role = field.value("role", "");
+                add((role == "selection" ? "选择项    "
+                     : role == "series"  ? "图表系列    "
+                                         : "字段    ") +
+                        name,
+                    detail,
                     [this, name]
                     {
                         design_options(Options::Bind, name);
@@ -1715,6 +1773,41 @@ namespace StudioProject
                     {
 
                         const auto script = schema.value("root", str("script")) == "script";
+                        if (!definition && button && args == Json::array({"string"}))
+                        {
+                            const auto method        = str(script ? "script." : "model.") + name;
+                            auto       bind_argument = [this, event, method](UiSourceBuffer &doc, str argument)
+                            {
+                                return doc.set_event(TypeDB::instance().snapshot(), doc.revision(), design_node, event,
+                                                     method + "(" + argument + ")", true);
+                            };
+                            add("固定参数    " + name, event + "    输入文本实参",
+                                [this, name, bind_argument]
+                                {
+                                    request_text("命令参数    " + name, "",
+                                                 [bind_argument](UiSourceBuffer &doc, const str &text)
+                                                 {
+                                                     return bind_argument(doc, Json(text).dump());
+                                                 });
+                                });
+                            for (const auto &[path, spec] : fields.items())
+                            {
+                                if (spec.at("type") == "string" && spec.value("role", "") != "series")
+                                {
+                                    add("字段参数    " + name + "    " + path, event + "    读取当前值",
+                                        [this, bind_argument, path]
+                                        {
+                                            auto doc = take(projection->candidate(index.files[*active]));
+                                            if (auto result = bind_argument(*doc, path); !result)
+                                            {
+                                                note(result.error().message);
+                                                return;
+                                            }
+                                            commit_design(doc->text(), design_node);
+                                        });
+                                }
+                            }
+                        }
                         if (args.size() > arity ||
                             (!definition && input && !args.empty() && args != Json::array({"string"})))
                         {
@@ -1840,6 +1933,7 @@ namespace StudioProject
                         custom |= !generated;
                     }
                 }
+                StudioProfile::apply_sample(config, sample_mode);
                 auto mock = StudioProfile::resources(root, config,
                                                      preview_language.value_or(config.value("language", str("en"))),
                                                      preview_dark.value_or(config.value("dark", dark)));
@@ -1850,34 +1944,27 @@ namespace StudioProject
                 }
                 for (auto &[path, spec] : fields.items())
                 {
-                    if (!spec.is_object() || !spec.contains("type") || !spec.at("type").is_string())
-                    {
-                        continue;
-                    }
                     auto type   = spec.at("type").get<str>();
                     bool script = path.starts_with("script.");
-                    if (script && type != "items")
+                    if (auto reason = StudioProfile::binding_issue(path, spec, *mock); !reason.empty())
                     {
-                        if (!mock->contains(path))
-                        {
-                            add(path, "未配置对应的模拟资源");
-                            continue;
-                        }
-                        auto &sample = mock->at(path);
-                        if ((type == "string" && !sample.is_string()) || (type == "number" && !sample.is_number()) ||
-                            (type == "bool" && !sample.is_boolean()))
-                        {
-                            add(path, "模拟资源与字段类型不匹配");
-                            continue;
-                        }
+                        add(path, reason);
+                        continue;
                     }
-                    bool        compatible = (type == "string" && id == get_type_id<str>()) ||
-                                             (type == "bool" && id == get_type_id<bool>()) ||
-                                             (type == "number" && (field.name == "Text" || id == get_type_id<float>() ||
-                                                                   id == get_type_id<double>()));
+                    const bool series = spec.value("role", "") == "series";
+                    bool       compatible =
+                        series ? node.type == "CartesianChart" && field.name == "Series"
+                               : (type == "string" && id == get_type_id<str>()) ||
+                                     (type == "bool" && id == get_type_id<bool>()) ||
+                                     (type == "number" && (field.name == "Text" || id == get_type_id<float>() ||
+                                                           id == get_type_id<double>()));
                     const auto &expression = path;
                     str         detail     = type + (spec.value("writable", false) ? " · 可写    " : " · 只读    ") +
                                              spec.value("constraint", str {});
+                    if (mock->contains(path))
+                    {
+                        detail += "    预览值 " + mock->at(path).dump();
+                    }
                     auto        apply      = [this, expression, name = field.name, remove](str event, str action)
                     {
                         auto   doc   = take(projection->candidate(index.files[*active]));
@@ -1910,6 +1997,78 @@ namespace StudioProject
                         commit_design(doc->text(), design_node);
                         note("已配置绑定    " + name + "    " + expression + "    " + event);
                     };
+                    if (compatible && !custom)
+                    {
+                        add("单向    " + path, detail,
+                            [apply]
+                            {
+                                apply({}, {});
+                            });
+                    }
+                    if (!series && field.name == "Text" && !input &&
+                        (type == "string" || type == "number" || type == "bool"))
+                    {
+                        auto prompt = [this, path](str caption, str initial, auto expression)
+                        {
+                            request_text(caption + "    " + path, initial,
+                                         [this, path, expression](UiSourceBuffer &doc, const str &value) -> Status
+                                         {
+                                             auto code = expression(path, value);
+                                             if (!code)
+                                             {
+                                                 return std::unexpected(code.error());
+                                             }
+                                             return doc.set_expression(TypeDB::instance().snapshot(), doc.revision(),
+                                                                       design_node, "Text", *code, true);
+                                         });
+                        };
+                        if (type == "bool")
+                        {
+                            add("条件文本    " + path, detail + "    真值与假值",
+                                [prompt]
+                                {
+                                    prompt("真值与假值，用 | 分隔", "是|否",
+                                           [](const str &path, const str &value) -> Result<str>
+                                           {
+                                               auto pos = value.find('|');
+                                               if (pos == str::npos)
+                                               {
+                                                   return StudioProfile::invalid("请输入真值|假值");
+                                               }
+                                               return path + " ? " + Json(value.substr(0, pos)).dump() + " : " +
+                                                      Json(value.substr(pos + 1)).dump();
+                                           });
+                                });
+                        }
+                        else
+                        {
+                            add("格式文本    " + path, detail + "    使用 {0} 插入字段",
+                                [prompt]
+                                {
+                                    prompt("格式文本", "数值 {0}",
+                                           [](const str &path, const str &value) -> Result<str>
+                                           {
+                                               if (!value.contains("{0}"))
+                                               {
+                                                   return StudioProfile::invalid("请保留 {0} 占位符");
+                                               }
+                                               return "tr(" + Json(value).dump() + ", " + path + ")";
+                                           });
+                                });
+                            if (type == "string")
+                            {
+                                add("空值替代    " + path, detail + "    空字符串时显示备用文本",
+                                    [prompt]
+                                    {
+                                        prompt("空字符串替代", "未填写",
+                                               [](const str &path, const str &value) -> Result<str>
+                                               {
+                                                   return path + " == \"\" ? " + Json(value).dump() + " : " + path;
+                                               });
+                                    });
+                            }
+                        }
+                    }
                     if (!compatible)
                     {
                         add(path, detail + " · 目标类型不匹配");
@@ -1920,11 +2079,6 @@ namespace StudioProject
                         add(path, "已有自定义输入事件，请在源码核对写回逻辑");
                         continue;
                     }
-                    add("单向    " + path, detail,
-                        [apply]
-                        {
-                            apply({}, {});
-                        });
                     if (!input || field.name != "Text" || !spec.value("writable", false))
                     {
                         continue;
@@ -1963,6 +2117,8 @@ namespace StudioProject
         }
         auto selection = design_node;
         auto revision  = design_revision;
+        // Numeric keys are local to this action list. A previous palette may use the same key.
+        take(palette->set_source({}, {}));
         take(palette->set_source(
             [options = std::move(options)]
             {

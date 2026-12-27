@@ -49,7 +49,10 @@ with launch(log, [host, root / "ui/project", "--renderer", "software"]) as (p, w
     assert not win32gui.FindWindow(None, "Studio Script - ledger.py"), (
         "Close the ledger editor before starting this test"
     )
-    query("add 36")
+    source = (root / "examples/ledger/ledger.py").read_text(encoding="utf8")
+    add = source.count("\n", 0, source.index("key = str(self.next_id)")) + 1
+    edit = source.count("\n", 0, source.index("name, amount = self.records[key]")) + 1
+    query(f"add {add}")
     shot("start")
     v.click(665, 294)
     shot("break")
@@ -59,7 +62,7 @@ with launch(log, [host, root / "ui/project", "--renderer", "software"]) as (p, w
     shot("end")
     v.click(899, 250)
     time.sleep(0.4)
-    query('edit 45 ["missing"]')
+    query(f'edit {edit} ["missing"]')
     v.click(665, 294)
     shot("errorbreak")
     v.click(822, 294)

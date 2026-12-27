@@ -50,7 +50,11 @@
   "resources": {
     "script.amount": "-78",
     "script.message": "请输入整数金额 · Enter a whole number",
-    "script.loading": false
+    "script.loading": false,
+    "script.selected": "2",
+    "script.canEdit": true,
+    "script.summary": "共 2 笔 · 结余 3122",
+    "script.series": "[[1,\"收入\",\"Bar\",\"#357aea\",[3200,0]],[2,\"支出\",\"Bar\",\"#df7823\",[0,78]]]"
   },
   "checks": [
     {
@@ -66,7 +70,8 @@
         "type": "string",
         "writable": true,
         "constraint": "整数，最多 9 个字符",
-        "setter": "save"
+        "setter": "save",
+        "label": "金额"
       },
       "script.message": {
         "type": "string"
@@ -78,7 +83,24 @@
         "type": "bool"
       },
       "script.Items": {
-        "type": "items"
+        "type": "items",
+        "label": "收支记录",
+        "select": "edit"
+      },
+      "script.selected": {
+        "type": "string",
+        "role": "selection"
+      },
+      "script.canEdit": {
+        "type": "bool"
+      },
+      "script.summary": {
+        "type": "string"
+      },
+      "script.series": {
+        "type": "string",
+        "role": "series",
+        "label": "收支对比"
       }
     },
     "commands": {

@@ -1,5 +1,7 @@
 """In-memory ledger. Only the application host imports this module."""
 
+import json
+
 from simple import Model, ObservableList, action
 
 
@@ -9,6 +11,10 @@ class Ledger(Model):
     message = ""
     loading = False
     filter = ""
+    selected = ""
+    summary = ""
+    series = ""
+    canEdit = True
 
     def __init__(self, host, args):
         super().__init__(host, args)
@@ -25,6 +31,17 @@ class Ledger(Model):
             if not self.expenses or amount < 0
         ]
         self.rows = rows
+        amounts = [self.records[row["key"]][1] for row in rows]
+        income = sum(value for value in amounts if value > 0)
+        expense = -sum(value for value in amounts if value < 0)
+        self.summary = f"共 {len(rows)} 笔 · 结余 {income - expense}"
+        self.series = json.dumps(
+            [
+                [1, "收入", "Bar", "#357aea", [income, 0]],
+                [2, "支出", "Bar", "#df7823", [0, expense]],
+            ],
+            ensure_ascii=False,
+        )
         self.filter = "All records" if self.expenses else "Expenses only"
 
     def on_start(self):
@@ -33,6 +50,9 @@ class Ledger(Model):
 
     @action
     def add(self):
+        if not self.canEdit:
+            self.message = "Read only"
+            return
         key = str(self.next_id)
         self.next_id += 1
         self.records[key] = ("New item", -1)
@@ -48,15 +68,21 @@ class Ledger(Model):
 
     @action
     def remove(self, key: str):
+        if not self.canEdit or key not in self.records:
+            self.message = "Select an editable record"
+            return
         del self.records[key]
         if self.selected == key:
-            self.selected = None
+            self.selected = ""
             self.amount = ""
         self.publish()
         self.message = "Record removed"
 
     @action
     def save(self, text: str):
+        if not self.canEdit:
+            self.message = "Read only"
+            return
         if not self.selected:
             self.message = "Select a record"
             return

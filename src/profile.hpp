@@ -76,11 +76,14 @@ namespace StudioProfile
             }
         }
         if (config.contains("sample") && config["sample"].contains("items") &&
-            (!config["sample"]["items"].is_array() || !std::ranges::all_of(config["sample"]["items"],
-                                                                           [](const Json &item)
-                                                                           {
-                                                                               return item.is_object();
-                                                                           })))
+            (!config["sample"]["items"].is_array() ||
+             !std::ranges::all_of(config["sample"]["items"],
+                                  [](const Json &item)
+                                  {
+                                      return item.is_object() &&
+                                             (!item.contains("key") || item.at("key").is_string()) &&
+                                             (!item.contains("title") || item.at("title").is_string());
+                                  })))
         {
             return invalid("sample.items 需要对象数组");
         }
@@ -119,6 +122,14 @@ namespace StudioProfile
                         !spec.contains("type") || !spec.at("type").is_string() ||
                         (spec.contains("writable") && !spec.at("writable").is_boolean()) ||
                         (spec.contains("setter") && !spec.at("setter").is_string()) ||
+                        (spec.contains("label") && !spec.at("label").is_string()) ||
+                        (spec.contains("role") && (spec.at("type") != "string" ||
+                                                   (spec.at("role") != "selection" && spec.at("role") != "series"))) ||
+                        (spec.contains("select") &&
+                         (spec.at("type") != "items" || !spec.at("select").is_string() ||
+                          !valid_name(spec.at("select").get_ref<const str &>()) || !schema.contains("commands") ||
+                          !schema.at("commands").contains(spec.at("select").get<str>()) ||
+                          schema.at("commands").at(spec.at("select").get<str>()) != Json::array({"string"}))) ||
                         (spec.contains("constraint") && !spec.at("constraint").is_string()))
                     {
                         return invalid("字段描述无效    " + path);
@@ -285,10 +296,35 @@ namespace StudioProfile
         return result;
     }
 
+    inline str binding_issue(const str &path, const Json &spec, const Json &values)
+    {
+        const auto &type = spec.at("type");
+        if (!path.starts_with("script.") || type == "items")
+        {
+            return {};
+        }
+        if (!values.contains(path))
+        {
+            return "未配置对应的模拟资源";
+        }
+        const auto &sample = values.at(path);
+        if ((type == "string" && !sample.is_string()) || (type == "number" && !sample.is_number()) ||
+            (type == "bool" && !sample.is_boolean()))
+        {
+            return "模拟资源与字段类型不匹配";
+        }
+        return {};
+    }
+
     inline void apply_sample(Json &config, const str &mode)
     {
         if (mode.empty())
         {
+            return;
+        }
+        if (mode == "readonly")
+        {
+            config["resources"]["script.canEdit"] = false;
             return;
         }
         if (mode == "loading" || mode == "error")

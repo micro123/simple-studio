@@ -149,6 +149,10 @@ namespace StudioProject
         {
             options.entries.push_back({name, name, "模板  " + name});
         }
+        for (auto &[name, tool] : data_tools)
+        {
+            options.entries.push_back({name, name, "模型  " + name});
+        }
         std::ranges::sort(options.entries,
                           [this](auto &a, auto &b)
                           {
@@ -184,7 +188,77 @@ namespace StudioProject
         StudioProfile::model_resources(input, config);
         const auto night = preview_dark.value_or(config.value("dark", dark));
         input.language   = preview_language.value_or(input.language);
-        input.resources  = take(StudioProfile::resources(root, config, input.language, night)).dump();
+        const auto values = take(StudioProfile::resources(root, config, input.language, night));
+        input.resources   = values.dump();
+        data_tools.clear();
+        if (config.contains("bindings"))
+        {
+            auto      &schema   = config.at("bindings");
+            const auto fields   = schema.value("fields", StudioProfile::Json::object());
+            const auto commands = schema.value("commands", StudioProfile::Json::object());
+            const auto model    = schema.value("root", str("script"));
+            str        form;
+            for (auto &[path, spec] : fields.items())
+            {
+                if (!StudioProfile::binding_issue(path, spec, values).empty())
+                {
+                    continue;
+                }
+                const auto type  = spec.at("type").get<str>();
+                const auto label = spec.value("label", path.substr(path.find('.') + 1));
+                if (type == "items")
+                {
+                    auto sequence = path == "script.Items" ? "script.rows" : path;
+                    str  row      = "TextBlock { Text: row.title; Height: 30; Wrap: false; ScrollOnOverflow: true; }";
+                    if (spec.contains("select"))
+                    {
+                        row = "Button { MinWidth: 0; Height: 34; on Click { " + model + "." +
+                              spec.at("select").get<str>() +
+                              "(row.key) } "
+                              "TextBlock { Text: row.title; Wrap: false; ScrollOnOverflow: true; "
+                              "VerticalAlignment: \"Center\"; IsHitTestVisible: false; } }";
+                    }
+                    data_tools["列表 " + label] = {"Scroll", "Height: 116; Gap: 4;\nrepeat row in " + sequence +
+                                                                 " key row.key {\n    " + row + "\n}"};
+                }
+                else if (spec.value("role", "") == "series")
+                {
+                    data_tools["图表 " + label] = {
+                        "CartesianChart", "Height: 168; LegendPlacement: \"OutsideRight\"; Series: " + path + ";"};
+                }
+                else if (type == "string" && spec.value("writable", false))
+                {
+                    auto setter = spec.value("setter", str {});
+                    str  body;
+                    if (setter.empty() && path.starts_with("script."))
+                    {
+                        body = "Text: bind(" + path + ");";
+                    }
+                    else if (commands.contains(setter) && commands.at(setter) == StudioProfile::Json::array({"string"}))
+                    {
+                        body = "Text: " + path + "; CompleteOnEnter: true; on EditCompleted { " + model + "." + setter +
+                               "(arg0) }";
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                    if (fields.contains("script.canEdit") && fields.at("script.canEdit").at("type") == "bool")
+                    {
+                        body = "IsEnabled: script.canEdit; " + body;
+                    }
+                    form +=
+                        "\nRow { Height: 36; Gap: 8;\n    TextBlock { Width: 106; VerticalAlignment: \"Center\"; Wrap: "
+                        "false; ScrollOnOverflow: true; Text: " +
+                        StudioProfile::Json(label).dump() + "; }\n    TextBox { Flex: 1; " + body + " }\n}";
+                }
+            }
+            if (!form.empty())
+            {
+                data_tools["可编辑表单"] = {"Panel", "Gap: 6;" + form};
+            }
+        }
+        catalog();
         auto spec        = take(parse_preview_settings(input));
         auto context     = take(make_preview_context(spec, night));
         take(canvas->set_layout({.width = float(spec.width), .height = float(spec.height)}));
@@ -580,7 +654,11 @@ namespace StudioProject
         {
             auto copy = projection->candidate(file);
             auto type = toolbox->selection().front().key;
-            if (templates.contains(type))
+            if (data_tools.contains(type))
+            {
+                type = data_tools.at(type).type;
+            }
+            else if (templates.contains(type))
             {
                 type = templates.at(type).type;
             }
@@ -787,11 +865,53 @@ namespace StudioProject
             return;
         }
         auto doc = take(projection->candidate(index.files[*active]));
-        auto id  = place_node(*doc, moving, place, moving ? str {} : toolbox->selection().front().key);
+        const auto key  = moving ? str {} : toolbox->selection().front().key;
+        auto       tool = data_tools.find(key);
+        auto       id   = place_node(*doc, moving, place, tool == data_tools.end() ? key : tool->second.type);
         if (!id)
         {
             note(id.error().message);
             return;
+        }
+        if (tool != data_tools.end())
+        {
+            const auto &node    = doc->snapshot()->nodes.at(*id - 1);
+            const auto &text    = doc->text();
+            const auto  line    = text.rfind('\n', node.declaration.begin) + 1;
+            const auto  indent  = text.substr(line, text.find_first_not_of(" \t", line) - line);
+            const str   newline = text.contains("\r\n") ? "\r\n" : "\n";
+            auto        at      = node.body.end;
+            while (at > node.body.begin && std::isspace(static_cast<unsigned char>(text[at - 1])))
+            {
+                --at;
+            }
+            str body = newline + indent + "    ";
+            for (auto c : tool->second.body)
+            {
+                if (c == '\n')
+                {
+                    body += newline + indent + "    ";
+                }
+                else
+                {
+                    body += c;
+                }
+            }
+            UiSourceReplacement edit {
+                {at, node.body.end},
+                text.substr(at, node.body.end - at),
+                body + newline + indent
+            };
+            if (auto status = doc->apply(doc->revision(), {&edit, 1}); !status)
+            {
+                note(status.error().message);
+                return;
+            }
+            if (!doc->snapshot())
+            {
+                note(doc->error()->message);
+                return;
+            }
         }
         commit_design(doc->text(), *id);
     }

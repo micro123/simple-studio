@@ -376,6 +376,13 @@ namespace StudioProject
         void                            refresh_structure();
         void                            fold_structure(size_t node, bool fold);
         void                            reveal_structure();
+
+        struct DataTool
+        {
+            str type, body;
+        };
+
+        std::map<str, DataTool>         data_tools;
         ComboBox                       *toolbox {};
         std::optional<size_t>           design_file;
         u64                             design_revision {};
