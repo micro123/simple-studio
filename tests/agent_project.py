@@ -46,6 +46,8 @@ class Provider(BaseHTTPRequestHandler):
             lines = []
             for text in results:
                 if text.startswith("{"):
+                    if "rows" not in json.loads(text):
+                        lines.append(text[:600])
                     for row in json.loads(text).get("rows", [])[:3]:
                         lines.append(
                             f"{row['file']}#{row['line']} {row['kind']} {row['value']}"
@@ -102,85 +104,91 @@ def ask(root, question, calls, scope="", **grant):
     return [json.loads(v) if v.startswith("{") else v for v in server.results]
 
 
-with (
-    ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server,
-    tempfile.TemporaryDirectory(dir=build) as temp,
-):
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    root = Path(temp).resolve()
-    books = shutil.copytree(kit / "examples/books", root / "books")
-    gui, code, component, window = ask(
-        books,
-        "切换账户调用哪个动作？提示组件在哪里？",
-        [
-            project("nodes", "SwitchAccount"),
-            project("scripts", "switch_account"),
-            project("components", "Notice"),
-            project("search", "owner", "app.json"),
-        ],
-    )
-    assert "script.switch_account()" in gui["rows"][0]["value"]["events"][0]
-    assert code["rows"][0]["kind"] == "action" and window["rows"]
-    assert "Notice.gui" in str(component) and "reference" in str(component), component
-    page, other, escape, sibling = ask(
-        books,
-        "当前页的布局和读取范围有哪些？",
-        [
-            project("nodes", "RowSpec"),
-            project("lines", file="books.py"),
-            project("lines", file="../books/Main.gui"),
-            project("search", "Notice", file="Notice.gui"),
-        ],
-        "Main.gui",
-    )
-    assert page["rows"] and all("未授权" in v for v in (other, escape, sibling))
-    scope = root / "scope"
-    scope.mkdir()
-    for path in (
-        "templates/Scope.gui",
-        "templates/scope.lua",
-        "examples/counter/increment.cpp",
+if __name__ == "__main__":
+    with (
+        ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server,
+        tempfile.TemporaryDirectory(dir=build) as temp,
     ):
-        shutil.copy2(kit / path, scope)
-    lua, native = ask(
-        scope,
-        "采样如何连接到原生服务？",
-        [
-            project("scripts", "counter.math", "scope.lua"),
-            project("scripts", "sample", "increment.cpp"),
-        ],
-    )
-    assert "connect" in str(lua) and "ScriptResultSchema" in str(native)
-    studio = root / "studio"
-    studio.mkdir()
-    shutil.copy2(source / "ui/Workbench.gui", studio)
-    style, resources = ask(
-        studio,
-        "工作台 Chrome 样式从哪读取主题？",
-        [project("styles", "Chrome"), project("search", 'resource("dark")')],
-    )
-    assert 'resource("dark")' in style["rows"][0]["value"]["body"] and resources["rows"]
-    if len(sys.argv) > 2:
-        player = root / "player"
-        player.mkdir()
-        for filename in ("Settings.gui", "SettingsParts.gui"):
-            shutil.copy2(Path(sys.argv[2]) / filename, player)
-        refs, colors = ask(
-            player,
-            "设置行定义在哪一页？边框颜色来自哪里？",
-            [project("components", "SettingsRow"), project("nodes", "border")],
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        root = Path(temp).resolve()
+        books = shutil.copytree(kit / "examples/books", root / "books")
+        gui, code, component, window = ask(
+            books,
+            "切换账户调用哪个动作？提示组件在哪里？",
+            [
+                project("nodes", "SwitchAccount"),
+                project("scripts", "switch_account"),
+                project("components", "Notice"),
+                project("search", "owner", "app.json"),
+            ],
         )
-        assert any(
-            row["value"].get("definitions") == ["SettingsParts.gui"]
-            for row in refs["rows"]
-            if row["kind"] == "reference"
+        assert "script.switch_account()" in gui["rows"][0]["value"]["events"][0]
+        assert code["rows"][0]["kind"] == "action" and window["rows"]
+        assert "Notice.gui" in str(component) and "reference" in str(component), (
+            component
         )
-        assert "resource" in str(colors)
-        shutil.copy2(sys.argv[3], scope)
-        (layout,) = ask(
+        page, other, escape, sibling = ask(
+            books,
+            "当前页的布局和读取范围有哪些？",
+            [
+                project("nodes", "RowSpec"),
+                project("lines", file="books.py"),
+                project("lines", file="../books/Main.gui"),
+                project("search", "Notice", file="Notice.gui"),
+            ],
+            "Main.gui",
+        )
+        assert page["rows"] and all("未授权" in v for v in (other, escape, sibling))
+        scope = root / "scope"
+        scope.mkdir()
+        for path in (
+            "templates/Scope.gui",
+            "templates/scope.lua",
+            "examples/counter/increment.cpp",
+        ):
+            shutil.copy2(kit / path, scope)
+        lua, native = ask(
             scope,
-            "分析工作台如何分列？",
-            [project("nodes", "ColumnSpec", "AnalysisWorkbench.gui")],
+            "采样如何连接到原生服务？",
+            [
+                project("scripts", "counter.math", "scope.lua"),
+                project("scripts", "sample", "increment.cpp"),
+            ],
         )
-        assert "Grid" in str(layout) and "auto" in str(layout)
-    server.shutdown()
+        assert "connect" in str(lua) and "ScriptResultSchema" in str(native)
+        studio = root / "studio"
+        studio.mkdir()
+        shutil.copy2(source / "ui/Workbench.gui", studio)
+        style, resources = ask(
+            studio,
+            "工作台 Chrome 样式从哪读取主题？",
+            [project("styles", "Chrome"), project("search", 'resource("dark")')],
+        )
+        assert (
+            'resource("dark")' in style["rows"][0]["value"]["body"]
+            and resources["rows"]
+        )
+        if len(sys.argv) > 2:
+            player = root / "player"
+            player.mkdir()
+            for filename in ("Settings.gui", "SettingsParts.gui"):
+                shutil.copy2(Path(sys.argv[2]) / filename, player)
+            refs, colors = ask(
+                player,
+                "设置行定义在哪一页？边框颜色来自哪里？",
+                [project("components", "SettingsRow"), project("nodes", "border")],
+            )
+            assert any(
+                row["value"].get("definitions") == ["SettingsParts.gui"]
+                for row in refs["rows"]
+                if row["kind"] == "reference"
+            )
+            assert "resource" in str(colors)
+            shutil.copy2(sys.argv[3], scope)
+            (layout,) = ask(
+                scope,
+                "分析工作台如何分列？",
+                [project("nodes", "ColumnSpec", "AnalysisWorkbench.gui")],
+            )
+            assert "Grid" in str(layout) and "auto" in str(layout)
+        server.shutdown()

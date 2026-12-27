@@ -74,13 +74,20 @@ if grant:
     from agent_project import Project
 
     project = Project(grant["root"], grant["scope"])
-    views = ["files", "lines", "search", "components", "nodes", "styles"]
+    TOOLS.append(
+        tool(
+            "workbench_snapshot",
+            "本轮工作台连接、活动文档、未保存标志、版本、UTF-8 字节选区、设计控件和属性来源。断开时仅磁盘。",
+            {},
+        )
+    )
+    views = ["diff", "files", "lines", "search", "components", "nodes", "styles"]
     if not project.scope:
         views.append("scripts")
     TOOLS.append(
         tool(
             "project_query",
-            "按授权查询本轮源码。files 列文件，lines 读行，search 查原文含资源、绑定及调用，components 查导入与组件定义引用，nodes 查布局、父子、属性表达式与事件，styles 查命名样式。项目另有 scripts 查模型、动作和服务候选。file 为清单相对路径或空串查全部，query 为子串或空串，start 从 1 或 next 续查。返回位置、版本与跳过文件。",
+            "按授权查询本轮源码，优先工作台编辑版本。diff 比较指定文件编辑版和磁盘版。files 列文件，lines 读行，search 查原文含资源、绑定及调用，components 查导入与组件定义引用，nodes 查布局、父子、属性表达式与事件，styles 查命名样式。项目另有 scripts 查模型、动作和服务候选。file 为清单相对路径或空串查全部，query 为子串或空串，start 从 1 或 next 续查。返回位置、版本与跳过文件。",
             {
                 "view": {"type": "string", "enum": views},
                 "file": STRING,
@@ -92,6 +99,8 @@ if grant:
 
 
 def call(name, args, catalog):
+    if name == "workbench_snapshot":
+        return project.snapshot
     if name == "project_query":
         return project.query(**args)
     if name == "studio_control":

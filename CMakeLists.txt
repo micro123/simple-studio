@@ -33,7 +33,7 @@ function(studio_executable name)
 endfunction()
 
 find_package(nlohmann_json 3.12 CONFIG REQUIRED)
-studio_executable(simple-studio src/main.cpp src/frame_panel.cpp src/trace_panel.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
+studio_executable(simple-studio src/assistant.cpp src/main.cpp src/frame_panel.cpp src/trace_panel.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
                   src/workspace.cpp src/documents.cpp src/source_edit.cpp src/design.cpp src/design_input.cpp src/toolbox.cpp src/design_component.cpp src/design_model.cpp
                   src/selection_properties.cpp src/selection_panel.cpp src/design_options.cpp
                   src/resources.cpp src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
@@ -240,7 +240,7 @@ if(TEST studio_design_x11)
 endif()
 
 studio_executable(studio-author src/author.cpp)
-target_link_libraries(studio-author PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(studio-author PRIVATE nlohmann_json::nlohmann_json libsimple::ipc libsimple::crypto)
 add_dependencies(simple-studio studio-author)
 if(STUDIO_LIBSIMPLE_SOURCE_DIR AND (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
   # Export the actual build tree locations for the standalone example builds.

@@ -93,11 +93,11 @@ class Agent:
         file = Path(context.get("file", "")).as_posix()
         scope = next((p for p in self.pages if Path(p) == Path(file)), "")
         self.select(scope)
-        self.selection = {scope: context} if scope and context.get("type") else {}
+        self.selection = {self.active: context}
         self.version += 1
         self.opened = self.version
 
-    def outline(self, scope):
+    def outline(self, scope, chat):
         if not scope:
             project = {"GUI 文件": self.pages}
             plan = Plan(self.root)
@@ -144,8 +144,8 @@ class Agent:
             data["控件"] = [(r[0] + " " + r[3]).strip() for r in info["references"]]
         except ValueError:
             data["提示"] = "已保存的页面有语法错误，无法提取结构"
-        sel = self.selection.get(scope)
-        if sel:
+        sel = self.selection.get(chat)
+        if sel and sel.get("type"):
             data["工作台选区"] = {
                 k: sel[k] for k in ("type", "name", "properties", "events") if k in sel
             }
@@ -171,7 +171,7 @@ class Agent:
                 }
             )
         scope = self.scope(self.active)
-        sel = self.selection.get(scope, {})
+        sel = self.selection.get(self.active, {})
         control = (sel.get("type", "") + " " + sel.get("name", "")).strip()
         return {
             "version": self.version,
@@ -182,6 +182,7 @@ class Agent:
             "chats": chats,
             "turns": turns,
             "control": control,
+            "prompt": sel.get("prompt", ""),
             "scope": scope,
             "jobs": {key: value[1] for key, value in self.jobs.items()},
             "finished": self.finished,
@@ -201,7 +202,7 @@ class Agent:
             p not in self.pages or (scope and p != scope) for p in files
         ):
             raise ValueError("附件超出会话范围")
-        context = self.outline(scope)
+        context = self.outline(scope, chat)
         if files:
             sources = {}
             for path in files:
@@ -243,7 +244,7 @@ class Agent:
             os.environ,
             STUDIO_BUILD=str(BUILD),
             STUDIO_ASSISTANT_CONTEXT=json.dumps(
-                self.selection.get(scope, {}), ensure_ascii=False
+                self.selection.get(chat, {}), ensure_ascii=False
             ),
         )
         env["STUDIO_ASSISTANT_SCOPE"] = "null"
@@ -306,7 +307,7 @@ class Agent:
         chat = req.get("chat", self.active)
         scope = self.scope(chat)
         if op == "preview":
-            return self.outline(scope)
+            return self.outline(scope, chat)
         if op == "open":
             self.activate(req["context"])
             return {"ok": True}

@@ -160,7 +160,7 @@ function render(data) {
   $("preview").title = "查看上下文 · " + target;
   if (changed || done) $("inspect").checked = false;
   $("inspect").disabled = busy;
-  $("access").textContent = scope ? "允许查询本页源码" : "允许查询项目源码";
+  $("access").textContent = scope ? "查询本页（含未保存）" : "查询项目（含未保存）";
   $("attach").hidden = !scope;
   $("choose").hidden = !!scope;
   $("include").checked = !!attachments.get(active)?.length;
@@ -170,7 +170,7 @@ function render(data) {
   );
   $("welcome").textContent = scope ? "了解 " + target : "了解 " + data.project;
   $("hint").textContent = scope
-    ? "这段对话关联 " + scope + "，默认使用磁盘上保存的页面结构。"
+    ? "这段对话关联 " + scope + "，勾选查询可读取工作台选区与未保存内容。"
     : "从工程配置和 GUI 页面清单出发，选择相关页面可以一起分析源码。";
   const prompts = control
     ? ["这个控件怎么用？请给出示例。", "如何绑定它的属性和事件？"]
@@ -253,7 +253,9 @@ function render(data) {
   $("send").setAttribute("aria-label", busy ? "停止" : "发送");
   if (changed || done || (!busy && previous?.jobs[active])) {
     const prefill =
-      control && data.opened !== previous?.opened ? control + " 怎么用？请给一个简短示例。" : "";
+      data.opened !== previous?.opened
+        ? data.prompt || (control ? control + " 怎么用？请给一个简短示例。" : "")
+        : "";
     setDraft(jobs[active] || drafts.get(active) || prefill, false);
     if (!small.matches && !busy && !$("modal").open) input.focus();
   }
@@ -369,8 +371,8 @@ $("preview").onclick = async () => {
           "p",
           $("inspect").checked
             ? state.scope
-              ? "本轮工具可读取当前页源码。"
-              : "本轮工具可读取项目的 GUI、脚本、C++ 源码与清单。"
+              ? "本轮工具可读取当前页源码、工作台选区及未保存修改。"
+              : "本轮工具可读取项目的 GUI、脚本、C++ 源码、清单、工作台选区及未保存修改。"
             : "本轮未开放源码查询。",
         ),
         node("pre", JSON.stringify(summary, null, 2)),

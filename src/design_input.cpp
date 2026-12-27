@@ -740,6 +740,12 @@ namespace StudioProject
         if (e.kind == K::Down)
         {
             auto id  = palette ? 0 : locate(input.hit);
+            if (!palette && e.button == 1 && id)
+            {
+                pick_design(id, false);
+                take(canvas_ask->open_from(*viewport));
+                return;
+            }
             bool box = !palette && Platform::has_flag(e.modifiers, Platform::ModifierFlags::Alt);
             // Route shortcuts through the tree. A focused preview consumes even workbench shortcuts.
             if (!palette)

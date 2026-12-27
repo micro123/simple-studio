@@ -1,5 +1,6 @@
 #include <libsimple/native_gui/ui_document.hpp>
 #include "widgets.hpp"
+#include "assistant_ipc.hpp"
 #include <libsimple/native_gui/ui_catalog.hpp>
 #include <libsimple/native_gui/ui_source.hpp>
 #include <nlohmann/json.hpp>
@@ -16,6 +17,26 @@ try
     Json request;
     std::cin >> request;
     Json result = Json::object();
+    if (request.contains("workbench"))
+    {
+        using namespace StudioProject::Assistant;
+        auto dir      = take(ProcessRuntimeDirectory::open(
+            {application(std::filesystem::u8path(request.at("workbench").get<str>())), false}));
+        auto desc     = take(discover_ipc_endpoint(dir, "workbench"));
+        auto deadline = SteadyClock::now() + std::chrono::seconds(3);
+        auto channel  = take(IpcMessageChannel::create(take(connect_ipc_endpoint(desc, dir, deadline)), limits));
+        take(channel.client_handshake(
+            {protocol, 1, 1, desc.endpoint_id, Process::identity().value_or(ProcessIdentity {}), {}, limit}, deadline));
+        auto session = take(IpcRequestSession::create_client(std::move(channel)));
+        auto scope   = request.at("scope").get<str>();
+        auto reply   = take(session.request({scope.begin(), scope.end()}, deadline));
+        if (reply.status != IpcRequestStatus::Success)
+        {
+            return 1;
+        }
+        std::cout << str(reply.payload.begin(), reply.payload.end()) << std::endl;
+        return 0;
+    }
     if (request.value("catalog", false))
     {
         constexpr const char *shapes[] = {"Unknown", "None", "Single", "Sequence"};

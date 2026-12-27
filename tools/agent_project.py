@@ -1,6 +1,7 @@
 """Read-only project evidence. Paths come exclusively from the local inventory."""
 
 import ast
+import difflib
 import hashlib
 import json
 import re
@@ -69,6 +70,27 @@ class Project:
         self.plan = Plan(self.root)
         self.versions = {}
         self.pages = {}
+        self.live = {}
+        try:
+            snapshot = parse({}, workbench=str(root), scope=scope)
+        except (OSError, ValueError):
+            snapshot = {"connected": False, "source": "工作台不可用，仅磁盘"}
+        self.snapshot = snapshot
+        for name, item in list(snapshot.get("documents", {}).items()):
+            if name not in self.files:
+                del snapshot["documents"][name]
+                continue
+            data = item.pop("text")
+            self.live[name] = data
+            item["version"] = self.versions[name] = (
+                f"editor:{item['revision']}:"
+                + hashlib.sha256(data.encode()).hexdigest()[:16]
+            )
+        if snapshot.get("active") not in self.live:
+            for key in ("active", "selection", "property", "designer"):
+                snapshot.pop(key, None)
+        elif len(snapshot["selection"]["text"]) > 4000:
+            snapshot["selection"]["text"] = snapshot["selection"]["text"][:4000] + "…"
 
     def read(self, name):
         if name not in self.versions:
@@ -81,11 +103,26 @@ class Project:
             self.versions[name] = (
                 "disk:" + hashlib.sha256(data.encode()).hexdigest()[:16]
             )
-        return self.plan.before[name]
+        return self.live[name] if name in self.live else self.plan.before[name]
 
     def query(self, view, file, query, start):
         if file and file not in self.files:
             return "文件未授权或不存在。请用 files 查询本轮范围。"
+        if view == "diff":
+            if file not in self.live:
+                return "没有该文件的工作台快照"
+            disk = self.plan.read(file) or ""
+            return {
+                "version": self.versions[file],
+                "diff": "".join(
+                    difflib.unified_diff(
+                        disk.splitlines(True),
+                        self.live[file].splitlines(True),
+                        "disk",
+                        "editor",
+                    )
+                )[:12000],
+            }
         if view == "lines" and not file:
             return "请指定相对文件名"
         rows = []

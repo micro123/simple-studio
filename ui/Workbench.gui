@@ -333,6 +333,11 @@ component Main {
                 DockLayout Documents { Grid.Row: 3; Grid.Column: 0; Style: "Paper"; }
             }
         }
+        ContextMenu SourceAsk { Style: "Side"; }
+        ContextMenu FileAsk { Style: "Side"; }
+        ContextMenu PropertyAsk { Style: "Side"; }
+        ContextMenu ToolboxAsk { Style: "Side"; }
+        ContextMenu CanvasAsk { Style: "Side"; }
         ContextMenu StructureMenu { Style: "Side"; }
         Popup RenameBox {
             Width: 284; Padding: 10; Style: "Side";

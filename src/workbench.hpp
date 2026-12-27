@@ -10,6 +10,7 @@
 #include <libsimple/native_gui/ui_document.hpp>
 #include <libsimple/native_gui/selection.hpp>
 #include <libsimple/native_gui/popup.hpp>
+#include <libsimple/native_gui/menu.hpp>
 #include <libsimple/native_gui/docking.hpp>
 #include <libsimple/native_gui/items.hpp>
 #include <libsimple/native_gui/image.hpp>
@@ -18,6 +19,7 @@
 #include <libsimple/core/os/process.hpp>
 #include <atomic>
 #include <deque>
+#include <thread>
 
 namespace StudioProject
 {
@@ -485,10 +487,14 @@ namespace StudioProject
         DockItem             *inspector_pane {};
         std::function<void()> build_inspector;
         Control              *inspector_focus {};
-        void                  ask_assistant();
+        ContextMenu          *source_ask {}, *canvas_ask {};
+        void                  ask_assistant(str prompt = {});
         SubProcessOptions     project_command(std::vector<str> args);
         void                  open_project_at(str directory);
 
+        void                 serve_assistant();
+        std::jthread         assistant;
+        std::shared_ptr<int> assistant_life = std::make_shared<int>();
         ~Workbench()
         {
             console.timer.cancel();

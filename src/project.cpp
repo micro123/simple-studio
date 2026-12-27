@@ -819,6 +819,49 @@ namespace StudioProject
         auto *shell = page.get();
         window.set_root(std::move(page));
         take(dynamic_cast<ContextMenu *>(shell->named("StructureMenu"))->attach_to(*structure));
+        auto ask_menu = [&](const char *name, Control *control, str prompt)
+        {
+            auto *menu = dynamic_cast<ContextMenu *>(shell->named(name));
+            auto  item = std::make_unique<MenuItem>();
+            take(item->set_text("询问 Studio 助手"));
+            take(item->header().set_style({.foreground = colors.text, .background = colors.surface}));
+            take(links.add(item->clicked.connect(
+                [this, prompt]
+                {
+                    pending.push_back(
+                        [this, prompt]
+                        {
+                            ask_assistant(prompt);
+                        });
+                })));
+            take(menu->append_item(std::move(item)));
+            if (control)
+            {
+                take(menu->attach_to(*control));
+            }
+            return menu;
+        };
+        source_ask = ask_menu("SourceAsk", nullptr, "请解释当前源码选区，指出相关定义和绑定。");
+        take(links.add(files->input.connect(
+            [this](const InputEvent &event)
+            {
+                if (event.kind == InputEvent::Kind::Context)
+                {
+                    const auto row = files->first_row() + size_t((event.position.y + files->scroll_inset()) / 31);
+                    if (row < index.files.size() && active != row)
+                    {
+                        pending.push_back(
+                            [this, row]
+                            {
+                                open(row);
+                            });
+                    }
+                }
+            })));
+        ask_menu("FileAsk", files, "当前文件在工程中承担什么职责？");
+        ask_menu("PropertyAsk", properties, "属性");
+        ask_menu("ToolboxAsk", toolbox, "工具箱");
+        canvas_ask = ask_menu("CanvasAsk", nullptr, "请解释选中控件的布局、尺寸和父容器约束。");
         using namespace Docking;
         LayoutSplit tools {
             .axis     = Axis::Vertical,
@@ -1608,6 +1651,7 @@ namespace StudioProject
         {
             restore_workspace_views();
         }
+        serve_assistant();
     }
 
     SubProcessOptions Workbench::project_command(std::vector<str> args)
@@ -1936,7 +1980,7 @@ namespace StudioProject
         note("项目中心    打开、创建与最近项目");
     }
 
-    void Workbench::ask_assistant()
+    void Workbench::ask_assistant(str prompt)
     {
 #ifdef STUDIO_PROJECT_TOOL
         nlohmann::json context = nlohmann::json::object();
@@ -1976,6 +2020,21 @@ namespace StudioProject
                 }
             }
         }
+        if (prompt == "属性")
+        {
+            prompt = "当前属性 " + attribute_name + " 的值来自哪里？为什么可能没有生效？";
+        }
+        if (prompt == "工具箱" && !toolbox->selection().empty())
+        {
+            auto type = toolbox->selection().front().key;
+            context.erase("catalog");
+            context.erase("properties");
+            context.erase("events");
+            context["type"] = type;
+            context["name"] = "";
+            prompt          = "工具箱中的 " + type + " 如何使用？请给出示例。";
+        }
+        context["prompt"] = prompt;
         auto options = project_command({"assistant", Path {root.native()}.path()});
         options.environment.emplace_back("STUDIO_ASSISTANT_CONTEXT", context.dump());
         SubProcess child;
@@ -2321,6 +2380,7 @@ namespace StudioProject
                 restore_canvas = true;
             }
             active = id;
+            take(source_ask->attach_to(*tab.editor));
             std::erase(recent_files, file.name);
             recent_files.insert(recent_files.begin(), file.name);
             if (recent_files.size() > 20)
