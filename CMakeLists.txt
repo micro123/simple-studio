@@ -360,6 +360,7 @@ if(WIN32 AND TARGET studio-script-examples)
   install(DIRECTORY tools templates examples DESTINATION "${CMAKE_INSTALL_BINDIR}"
           PATTERN "__pycache__" EXCLUDE PATTERN "*.workspace" EXCLUDE)
   if(BUILD_TESTING)
+    add_test(NAME studio_agent_project COMMAND "${Python3_EXECUTABLE}" -X utf8 -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_project.py" "${CMAKE_CURRENT_BINARY_DIR}")
     add_test(NAME studio_agent_knowledge COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_knowledge.py" "${CMAKE_CURRENT_BINARY_DIR}")
     add_test(NAME studio_project_tools COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_projects.py")
     set_tests_properties(studio_project_tools PROPERTIES ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR};PYTHONUTF8=1")

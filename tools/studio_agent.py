@@ -191,7 +191,7 @@ class Agent:
             "provider": self.provider,
         }
 
-    def send(self, chat, question, files):
+    def send(self, chat, question, files, inspect):
         scope = self.scope(chat)
         if scope and scope not in self.pages:
             raise ValueError("关联文件已移除")
@@ -246,6 +246,12 @@ class Agent:
                 self.selection.get(scope, {}), ensure_ascii=False
             ),
         )
+        env["STUDIO_ASSISTANT_SCOPE"] = "null"
+        if inspect:
+            label += " · 只读查询"
+            env["STUDIO_ASSISTANT_SCOPE"] = json.dumps(
+                dict(root=str(self.root), scope=scope)
+            )
         worker = subprocess.Popen(
             [sys.executable, "-I", "-B", WORKER],
             stdin=subprocess.PIPE,
@@ -326,7 +332,9 @@ class Agent:
             self.finished.pop(chat, None)
             self.select(scope if scope in self.pages else "")
         elif op == "send":
-            self.send(chat, req["question"].strip(), req["files"])
+            self.send(
+                chat, req["question"].strip(), req["files"], req.get("inspect") is True
+            )
         elif op == "stop":
             if chat in self.jobs:
                 self.jobs.pop(chat)[0].kill()

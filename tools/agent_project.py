@@ -1,0 +1,189 @@
+"""Read-only project evidence. Paths come exclusively from the local inventory."""
+
+import ast
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from authoring import Plan, gui_files, imported_pages, local, parse
+
+
+def scripts(name, text):
+    lines = text.splitlines()
+    if name.endswith(".py"):
+        try:
+            tree = ast.parse(text)
+        except SyntaxError as exc:
+            yield exc.lineno, "syntax", exc.msg
+            return
+        for item in ast.walk(tree):
+            if isinstance(item, ast.ClassDef):
+                yield item.lineno, "class", item.name
+                for field in item.body:
+                    if isinstance(field, (ast.Assign, ast.AnnAssign)):
+                        yield field.lineno, "field", lines[field.lineno - 1].strip()
+            elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                action = any(
+                    ast.unparse(d).startswith("action") for d in item.decorator_list
+                )
+                yield (
+                    item.lineno,
+                    "action" if action else "function",
+                    item.name + "(" + ast.unparse(item.args) + ")",
+                )
+    for i, line in enumerate(lines, 1):
+        if re.search(
+            r"call_service\(|:call\(|:connect\(|\.kind\s*=|ScriptResultSchema::", line
+        ):
+            yield i, "service candidate", line.strip()
+        elif name.endswith(".lua") and re.search(
+            r"\bfunction\b|simple\.model|\.actions[.:]|\w+\s*=", line
+        ):
+            yield i, "lua declaration or assignment", line.strip()
+
+
+class Project:
+    def __init__(self, root, scope):
+        self.root = Path(root)
+        self.scope = scope
+        self.files = {
+            p.as_posix()
+            for p in gui_files(self.root)
+            if not scope or p.as_posix() == scope
+        }
+        if not scope:
+            for p in self.root.rglob("*"):
+                rel = p.relative_to(self.root)
+                if any(
+                    d.startswith((".", "build")) or d in ("node_modules", "__pycache__")
+                    for d in rel.parts
+                ):
+                    continue
+                if p.suffix in (".lua", ".py", ".cpp", ".hpp") or rel.as_posix() in (
+                    "assets.json",
+                    "app.json",
+                    "studio.json",
+                ):
+                    self.files.add(rel.as_posix())
+        self.plan = Plan(self.root)
+        self.versions = {}
+        self.pages = {}
+
+    def read(self, name):
+        if name not in self.versions:
+            file = local(self.root, name)
+            if not file.is_file() or file.stat().st_size > 2 * 1024 * 1024:
+                raise ValueError("unavailable")
+            data = self.plan.read(name)
+            if data is None:
+                raise ValueError("missing")
+            self.versions[name] = (
+                "disk:" + hashlib.sha256(data.encode()).hexdigest()[:16]
+            )
+        return self.plan.before[name]
+
+    def query(self, view, file, query, start):
+        if file and file not in self.files:
+            return "文件未授权或不存在。请用 files 查询本轮范围。"
+        if view == "lines" and not file:
+            return "请指定相对文件名"
+        rows = []
+        size = 0
+        count = 0
+        skipped = []
+        names = sorted(self.files) if not file else [file]
+        if view in ("nodes", "styles", "components"):
+            for name in sorted(self.files) if view == "components" else names:
+                if not name.endswith(".gui") or name in self.pages:
+                    continue
+                try:
+                    self.pages[name] = parse({name: self.read(name)}, details=True)[
+                        name
+                    ]
+                except (OSError, ValueError):
+                    skipped.append(name)
+        for name in names:
+            if view == "files":
+                items = [(1, "file", name)]
+            elif view in ("nodes", "styles", "components"):
+                if name not in self.pages:
+                    continue
+                page = self.pages[name]
+                raw = self.read(name).encode()
+                if view == "components":
+                    items = [(1, "imports", page["imports"])]
+                    items.extend(
+                        (raw.count(b"\n", 0, b) + 1, "definition", n)
+                        for n, b, _ in page["definitions"]
+                    )
+                    missing = set()
+                    visible = {
+                        Path(p).as_posix()
+                        for p in imported_pages(
+                            {str(Path(k)): v for k, v in self.pages.items()},
+                            str(Path(name)),
+                            missing=missing,
+                        )
+                    }
+                    if missing:
+                        skipped.append(name + " (导入不完整)")
+                    for n, b, _, instance in page["references"]:
+                        definitions = sorted(
+                            p
+                            for p in visible
+                            if any(d[0] == n for d in self.pages[p]["definitions"])
+                        )
+                        if definitions or query == n:
+                            items.append(
+                                (
+                                    raw.count(b"\n", 0, b) + 1,
+                                    "reference",
+                                    dict(
+                                        type=n, name=instance, definitions=definitions
+                                    ),
+                                )
+                            )
+                else:
+                    items = (
+                        (raw.count(b"\n", 0, d["byte"]) + 1, view, d)
+                        for d in page[view]
+                    )
+            else:
+                if view == "scripts" and name.endswith((".gui", ".json")):
+                    continue
+                try:
+                    data = self.read(name)
+                except (OSError, ValueError):
+                    skipped.append(name)
+                    continue
+                if view == "scripts":
+                    items = scripts(name, data)
+                else:
+                    items = (
+                        (n, "source", v) for n, v in enumerate(data.splitlines(), 1)
+                    )
+            for line, kind, value in items:
+                text = (
+                    value
+                    if isinstance(value, str)
+                    else json.dumps(value, ensure_ascii=False)
+                )
+                if query.casefold() not in text.casefold():
+                    continue
+                count += 1
+                if count < start:
+                    continue
+                if size >= 12000 or len(rows) >= 80:
+                    return dict(rows=rows, next=count, skipped=skipped)
+                size += len(text)
+                rows.append(
+                    dict(
+                        file=name,
+                        line=line,
+                        version=self.versions.get(name),
+                        kind=kind,
+                        value=value if len(text) <= 1800 else text[:1800] + "…",
+                    )
+                )
+        return dict(rows=rows, next=None, skipped=skipped)

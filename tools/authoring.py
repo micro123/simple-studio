@@ -170,7 +170,7 @@ def pages_of(plan):
     return pages
 
 
-def imported_pages(data, path):
+def imported_pages(data, path, *, missing=None):
     todo = [path]
     seen = set()
     while todo:
@@ -178,6 +178,9 @@ def imported_pages(data, path):
         if current in seen:
             continue
         if current not in data:
+            if missing is not None:
+                missing.add(current)
+                continue
             raise ValueError("缺少导入 " + current)
         seen.add(current)
         todo.extend(

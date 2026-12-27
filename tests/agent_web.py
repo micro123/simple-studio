@@ -50,7 +50,31 @@ class Provider(BaseHTTPRequestHandler):
         if last.get("content") == "后台问题":
             started.set()
             assert finish.wait(12)
-        if last.get("content") == "长回答":
+        if last.get("content") == "事件来源":
+            assert "project_query" in [t["name"] for t in body["tools"]]
+            output = [
+                dict(
+                    type="function_call",
+                    name="project_query",
+                    arguments=json.dumps(
+                        dict(view="nodes", file="Main.gui", query="Increment", start=1)
+                    ),
+                    call_id="event",
+                )
+            ]
+        elif last.get("call_id") == "event":
+            event = json.loads(last["output"])["rows"][0]
+            text = (
+                event["file"]
+                + "#"
+                + str(event["line"])
+                + " "
+                + event["value"]["events"][0]
+            )
+            output = [
+                dict(type="message", content=[dict(type="output_text", text=text)])
+            ]
+        elif last.get("content") == "长回答":
             output = [
                 {
                     "type": "message",
@@ -214,6 +238,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         assert requests == []
         click("send")
         answered()
+        assert "project_query" not in [t["name"] for t in requests[0]["tools"]]
         assert "script.increment" not in requests[0]["input"][0]["content"]
         assert "OtherPanel" not in str(requests[0])
         assert json.loads(requests[1]["input"][-2]["output"])["events"] == ["Click"]
@@ -338,6 +363,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         send("独立项目")
         answered()
         assert len(requests[-2]["input"]) == 2
+        click("inspect")
+        send("事件来源")
+        answered(2)
+        expect(p.locator("article").last).to_contain_text(
+            "Main.gui#6 on Click { script.increment() }"
+        )
+        expect(p.locator("#inspect")).not_to_be_checked()
+        shot("event")
     browser.close()
     server.shutdown()
 print("Agent sessions and Web UI passed", len(requests), "local requests")

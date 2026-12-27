@@ -91,6 +91,51 @@ try
         {
             page["definitions"].push_back({def.name, def.name_range.begin, def.name_range.end});
         }
+        if (request.value("details", false))
+        {
+            auto       &nodes = page["nodes"] = Json::array();
+            auto       &styles = page["styles"] = Json::array();
+            const auto &source                  = doc->text();
+            auto        slice                   = [&](UiSourceRange range)
+            {
+                return source.substr(range.begin, range.end - range.begin);
+            };
+            for (const auto &node : snapshot->nodes)
+            {
+                Json info = {
+                    {"id",        node.id               },
+                    {"parent",    node.parent           },
+                    {"component", node.component        },
+                    {"type",      node.type             },
+                    {"name",      node.name             },
+                    {"byte",      node.declaration.begin},
+                    {"dynamic",   node.dynamic          }
+                };
+                for (const auto &prop : node.properties)
+                {
+                    info["properties"].push_back({
+                        {"name",    prop.name        },
+                        {"value",   slice(prop.value)},
+                        {"literal", prop.literal     }
+                    });
+                }
+                for (const auto &event : node.events)
+                {
+                    info["events"].push_back(slice(event.declaration));
+                }
+                nodes.push_back(std::move(info));
+            }
+            for (const auto &style : snapshot->styles)
+            {
+                styles.push_back({
+                    {"name",      style.name            },
+                    {"component", style.component       },
+                    {"ambiguous", style.ambiguous       },
+                    {"byte",      style.name_range.begin},
+                    {"body",      slice(style.body)     }
+                });
+            }
+        }
         for (auto &token : doc->tokens())
         {
             page["tokens"].push_back({token.range.begin, token.range.end, static_cast<int>(token.kind)});

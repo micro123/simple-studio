@@ -158,6 +158,9 @@ function render(data) {
   const target = control || name;
   $("preview").replaceChildren(icon("context"), node("span", target));
   $("preview").title = "查看上下文 · " + target;
+  if (changed || done) $("inspect").checked = false;
+  $("inspect").disabled = busy;
+  $("access").textContent = scope ? "允许查询本页源码" : "允许查询项目源码";
   $("attach").hidden = !scope;
   $("choose").hidden = !!scope;
   $("include").checked = !!attachments.get(active)?.length;
@@ -278,7 +281,12 @@ $("send").onclick = async () => {
   $("send").disabled = true;
   await (state.jobs[chat]
     ? act("stop", { chat })
-    : act("send", { chat, question: $("question").value, files: attachments.get(chat) || [] }));
+    : act("send", {
+        chat,
+        inspect: $("inspect").checked,
+        question: $("question").value,
+        files: attachments.get(chat) || [],
+      }));
   sending = false;
   adjust();
 };
@@ -357,6 +365,14 @@ $("preview").onclick = async () => {
       "本轮发送范围",
       [
         node("p", "将发送问题、最近四轮问答和以下结构摘要。可调用只读工具查询控件目录和工作台用法。"),
+        node(
+          "p",
+          $("inspect").checked
+            ? state.scope
+              ? "本轮工具可读取当前页源码。"
+              : "本轮工具可读取项目的 GUI、脚本、C++ 源码与清单。"
+            : "本轮未开放源码查询。",
+        ),
         node("pre", JSON.stringify(summary, null, 2)),
         node("p", files.length ? "额外发送完整源码：" + files.join("、") : "未附带源码。"),
       ],

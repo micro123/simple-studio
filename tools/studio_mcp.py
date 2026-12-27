@@ -69,7 +69,31 @@ TOOLS = [
 ]
 
 
+grant = json.loads(os.environ.get("STUDIO_ASSISTANT_SCOPE", "null"))
+if grant:
+    from agent_project import Project
+
+    project = Project(grant["root"], grant["scope"])
+    views = ["files", "lines", "search", "components", "nodes", "styles"]
+    if not project.scope:
+        views.append("scripts")
+    TOOLS.append(
+        tool(
+            "project_query",
+            "按授权查询本轮源码。files 列文件，lines 读行，search 查原文含资源、绑定及调用，components 查导入与组件定义引用，nodes 查布局、父子、属性表达式与事件，styles 查命名样式。项目另有 scripts 查模型、动作和服务候选。file 为清单相对路径或空串查全部，query 为子串或空串，start 从 1 或 next 续查。返回位置、版本与跳过文件。",
+            {
+                "view": {"type": "string", "enum": views},
+                "file": STRING,
+                "query": STRING,
+                "start": {"type": "integer"},
+            },
+        )
+    )
+
+
 def call(name, args, catalog):
+    if name == "project_query":
+        return project.query(**args)
     if name == "studio_control":
         return catalog or "当前没有可用的 SDK 控件目录。不要推测属性和事件。"
     if name == "studio_help":
