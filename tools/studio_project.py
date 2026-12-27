@@ -40,7 +40,17 @@ HOST = BUILD / "_deps/libsimple/tools/simple-app-host/simple-app-host"
 HOST_OPTIONS = ["--renderer", "software"]
 if os.name == "nt":
     HOST = BUILD / "simple-app-host.exe" if INSTALLED else HOST.with_suffix(".exe")
-STYLES = ("blank", "settings", "dashboard", "ledger")
+STYLES = dict(
+    blank="空白",
+    settings="设置",
+    dashboard="仪表盘",
+    ledger="账本",
+    tool="工具",
+    windows="多窗",
+    detail="主从",
+    analysis="分析",
+)
+SCRIPT_STYLES = {"tool", "windows", "detail"}
 KINDS = ("python", "lua", "native", "mixed")
 
 
@@ -101,11 +111,15 @@ def load(plan):
     for page in data["pages"]:
         if not plan.read(page):
             raise ValueError("缺少页面 " + page)
+    return data
+
+
+def sdk_directory(data):
     if data["sdk"] == "installed":
-        data["sdk"] = os.environ.get(
+        return os.environ.get(
             "STUDIO_SDK", str(BUILD.parent / "sdk/lib/cmake/libsimple")
         )
-    return data
+    return data["sdk"]
 
 
 PYTHON_BALANCE = "    async def balance(self, amounts):\n        return sum(amounts)\n"
@@ -168,11 +182,48 @@ def ledger(plan, kind):
     plan.put(CONFIG, dump(settings(kind, pages)))
 
 
+def scripted(plan, kind, style):
+    entry = "model.py" if kind == "python" else "model.lua"
+    pages = ["Main.gui"]
+    app = json.loads((COUNTER / "app.json").read_text())
+    del app["assembly"]
+    app["applicationId"] = "studio." + style
+    app["script"]["entry"] = entry
+    window = app["windows"][0]
+    window.update(title="Studio " + style.title(), width=480, height=300)
+    if style == "windows":
+        pages.append("Details.gui")
+        app["windows"].append(
+            window
+            | dict(id="details", owner="main", page="Details.gui", title="Details")
+        )
+    for page in pages:
+        source = style if page == "Main.gui" else "child"
+        plan.put(page, (TEMPLATES / (source + ".gui")).read_text())
+        plan.put(
+            Path(page).with_suffix(".preview.json").name,
+            (TEMPLATES / (style + ".preview.json")).read_text(),
+        )
+    plan.put(entry, (TEMPLATES / (style + Path(entry).suffix)).read_text())
+    plan.put("app.json", dump(app))
+    plan.put(CONFIG, dump(settings(kind, pages)))
+    plan.put(
+        "assets.json",
+        dump({"files": [dict(path=f, source=f) for f in ["app.json", entry, *pages]]}),
+    )
+
+
 def new(plan, kind, style):
     if kind not in KINDS or style not in STYLES:
         raise ValueError("无效的语言或模板")
     if plan.root.exists() and any(plan.root.iterdir()):
         raise ValueError("请选择空目录")
+    if style in SCRIPT_STYLES:
+        if kind not in ("python", "lua"):
+            raise ValueError("工具、多窗与主从请选择 Python 或 Lua，可再添加原生模块")
+        return scripted(plan, kind, style)
+    if style == "analysis" and kind != "mixed":
+        raise ValueError("信号分析请选择混合（Lua + C++）")
     if style == "ledger":
         return ledger(plan, kind)
     lang = "py" if kind == "python" else "lua"
@@ -198,7 +249,9 @@ def new(plan, kind, style):
         app["script"]["entry"] = script
         files.append(script)
         plan.put(script, (COUNTER / ("counter." + lang)).read_text())
-    for page, layout in zip(pages, [style, "settings"]):
+    for page, layout in zip(
+        pages, ["dashboard" if style == "analysis" else style, "settings"]
+    ):
         title = {
             "settings": "Settings",
             "blank": "New application",
@@ -255,7 +308,7 @@ def new(plan, kind, style):
     plan.put(".gitignore", "build-*/\n*.workspace*\n*.lsplugin\n__pycache__/\n")
     if kind == "mixed":
         plan.put(script, (COUNTER / "mixed.lua").read_text())
-        if style == "dashboard":
+        if style in ("dashboard", "analysis"):
             plan.put(script, (TEMPLATES / "scope.lua").read_text())
             app["windows"][0].update(
                 width=600,
@@ -266,7 +319,31 @@ def new(plan, kind, style):
             app["script"]["live"] = {"rules": "analysis.lua", "task": "acquisition"}
             files.append("analysis.lua")
             plan.put("analysis.lua", (TEMPLATES / "analysis.lua").read_text())
-            plan.put("Main.gui", (TEMPLATES / "Scope.gui").read_text())
+            plan.put(
+                "tests/scope.semantic.json",
+                dump(
+                    [
+                        {"op": "wait", "id": "RunState", "value": "Pause"},
+                        {"op": "invoke", "id": "Toggle"},
+                        {"op": "wait", "id": "RunState", "value": "Start"},
+                        {"op": "invoke", "id": "Toggle"},
+                        {"op": "wait", "id": "RunState", "value": "Pause"},
+                    ]
+                ),
+            )
+            plan.put(
+                "windows-x64.json",
+                dump(
+                    json.loads((ROOT / "examples/windows-x64.json").read_text())
+                    | {"plan": "tests/scope.semantic.json"}
+                ),
+            )
+            layout = (TEMPLATES / "Scope.gui").read_text()
+            if style == "analysis":
+                layout = layout.replace("Signal monitor", "Batch analysis")
+                app["windows"][0]["title"] = "Studio Analysis"
+                plan.put("analysis.lua", (TEMPLATES / "batch.lua").read_text())
+            plan.put("Main.gui", layout)
             plan.put(
                 "Main.preview.json",
                 dump(
@@ -517,6 +594,37 @@ def change(plan, op, args, page=None):
             ):
                 pages.append(name)
         plan.put(CONFIG, dump(settings(kind, pages) | cfg))
+    elif op in ("include", "exclude"):
+        cfg = load(plan)
+        (name,) = args
+        path = local(plan.root, name)
+        name = path.relative_to(plan.root).as_posix()
+        manifest = assets(plan)
+        rows = manifest["files"]
+        if op == "include":
+            if not path.is_file() or any(
+                r["path"].casefold() == name.casefold() for r in rows
+            ):
+                raise ValueError("文件缺失或已经包含 " + name)
+            if name in (CONFIG, "assets.json", "windows-x64.json") or name.startswith(
+                "build-"
+            ):
+                raise ValueError("工程配置和构建目录不属于应用资源")
+            rows.append(dict(path=name, source=name))
+            if name.endswith(".gui") and name not in cfg["pages"]:
+                cfg["pages"].append(name)
+        else:
+            row = next((r for r in rows if r["path"] == name), None)
+            if not row:
+                raise ValueError("未包含 " + name)
+            app = json.loads(plan.read("app.json"))
+            if name in required_files(app, cfg) or name == cfg["page"]:
+                raise ValueError("入口或运行依赖不可移除 " + name)
+            rows.remove(row)
+            if name in cfg["pages"]:
+                cfg["pages"].remove(name)
+        plan.put("assets.json", dump(manifest))
+        plan.put(CONFIG, dump(cfg))
     elif op == "select":
         cfg = load(plan)
         key, value = args
@@ -524,6 +632,7 @@ def change(plan, op, args, page=None):
             "page",
             "configuration",
             "sdk",
+            "toolchain",
             "host",
             "preview_host",
             "target",
@@ -531,6 +640,8 @@ def change(plan, op, args, page=None):
             raise ValueError(key)
         if key == "page" and value not in cfg["pages"]:
             raise ValueError(value)
+        if key == "toolchain":
+            value = "" if value == "default" else Path(value).resolve().as_posix()
         if key == "configuration" and value not in ("Debug", "Release"):
             raise ValueError(value)
         if key == "target" and value not in ("application", "preview", "design"):
@@ -548,35 +659,70 @@ def remember(root):
     atomic(file, dump([str(root)] + [r for r in recent if r != str(root)][:11]))
 
 
+def required_files(app, cfg):
+    script = app.get("script", {})
+    required = {"app.json", *(w["page"] for w in app["windows"])}
+    if len(app["windows"]) == 1:
+        required.add(cfg["page"])
+    for name in (
+        app.get("assembly"),
+        script.get("entry"),
+        script.get("live", {}).get("rules"),
+        app.get("module", {}).get("file"),
+    ):
+        if name:
+            required.add(name)
+    return required
+
+
 def check(plan, cfg):
     root = plan.root
     errors = []
     host = Path(cfg["host"] or HOST)
+    app = json.loads(plan.read("app.json"))
+    rows = assets(plan)["files"]
+    keys = set()
+    for row in rows:
+        key = row["path"]
+        local(root, key)
+        if key.casefold() in keys:
+            errors.append("重复资源 " + key)
+        keys.add(key.casefold())
+        if key != MODULE and not local(root, row["source"]).is_file():
+            errors.append("assets.json 缺少 " + row["source"])
+    for missing in sorted(required_files(app, cfg) - {r["path"] for r in rows}):
+        errors.append("资源清单缺少 " + missing)
+    if ("module" in app) != (cfg["kind"] == "mixed"):
+        errors.append("项目类型与应用模块不一致")
+    if cfg["kind"] == "mixed" and app.get("module", {}).get("file") != MODULE:
+        errors.append("应用模块版本不一致")
+    if cfg["kind"] == "mixed" and set(app["script"].get("services", [])) != {
+        "counter.math"
+    }:
+        errors.append("服务依赖与 counter.math 模块不符")
     if cfg["kind"] != "native":
         if not host.is_file() or not os.access(host, os.X_OK):
             errors.append(f"studio.json host 不可执行 {host}")
-        app = json.loads(plan.read("app.json"))
         script = app["script"]["entry"]
         backend = "python" if script.endswith(".py") else "lua"
-        if not list(host.parent.glob(f"libsimple.script.{backend}-*.lsplugin")):
+        if len(list(host.parent.glob(f"libsimple.script.{backend}-*.lsplugin"))) != 1:
             errors.append(
-                f"{host.parent} 缺少 {backend} 后端，请启用 LIBSIMPLE_BUILD_SCRIPT_{backend.upper()}"
+                f"{host.parent} 需要唯一的 {backend} 后端，请启用 LIBSIMPLE_BUILD_SCRIPT_{backend.upper()}"
             )
         if not plan.read(script):
             errors.append(f"app.json script.entry 缺少 {script}")
-        for f in assets(plan)["files"]:
-            if f["path"] != MODULE and not local(root, f["source"]).is_file():
-                errors.append("assets.json 缺少 " + f["source"])
     if cfg["kind"] in ("mixed", "native"):
         if not (root / "native/CMakeLists.txt").is_file():
             errors.append("缺少 native/CMakeLists.txt")
         for tool in ("cmake", "ninja"):
             if not shutil.which(tool):
                 errors.append("缺少 " + tool)
+        if cfg.get("toolchain") and not Path(cfg["toolchain"]).is_file():
+            errors.append("找不到 CMake 工具链 " + cfg["toolchain"])
         sdk = (
             BUILD / "StudioSource.cmake"
             if cfg["sdk"] == "source"
-            else Path(cfg["sdk"]) / "libsimpleConfig.cmake"
+            else Path(sdk_directory(cfg)) / "libsimpleConfig.cmake"
         )
         if not sdk.is_file():
             errors.append("studio.json sdk 路径无效 " + str(sdk))
@@ -610,7 +756,16 @@ def build(root, cfg, diagnostics=False):
     out = root / ("build-" + cfg["configuration"])
     if cfg["kind"] not in ("native", "mixed"):
         return None
-    sdk = cfg["sdk"]
+    sdk = sdk_directory(cfg)
+    toolchain = cfg.get("toolchain", "")
+    cache = out / "CMakeCache.txt"
+    reset = []
+    if cache.exists():
+        previous = re.search(
+            r"^CMAKE_TOOLCHAIN_FILE:\w+=(.*)$", cache.read_text(), re.MULTILINE
+        )
+        if (previous[1] if previous else "") != toolchain:
+            reset = ["--fresh"]
     sp.run(
         [
             "cmake",
@@ -620,6 +775,8 @@ def build(root, cfg, diagnostics=False):
             out,
             "-G",
             "Ninja",
+            *reset,
+            "-DCMAKE_TOOLCHAIN_FILE=" + toolchain,
             "-DCMAKE_BUILD_TYPE=" + cfg["configuration"],
             "-DSTUDIO_SOURCE_TARGETS="
             + (str(BUILD / "StudioSource.cmake") if sdk == "source" else ""),
@@ -813,6 +970,8 @@ def main():
             "wizard",
             "recent",
             "select",
+            "include",
+            "exclude",
             "check",
             "build",
             "run",
@@ -913,7 +1072,7 @@ def main():
         plan.before, plan.after = data["before"], data["after"]
     elif op == "wizard":
         kind = input("1/3  python / lua / mixed / native [python]  ") or "python"
-        style = input("2/3  blank / settings / dashboard / ledger [blank]  ") or "blank"
+        style = input("2/3  " + " / ".join(STYLES) + " [blank]  ") or "blank"
         if kind not in KINDS or style not in STYLES:
             raise ValueError("模板无效")
         new(plan, kind, style)
@@ -921,9 +1080,7 @@ def main():
         if op == "new" and (
             len(a.args) != 2 or a.args[0] not in KINDS or a.args[1] not in STYLES
         ):
-            raise ValueError(
-                "new DIR python|lua|native|mixed blank|settings|dashboard|ledger"
-            )
+            raise ValueError("new DIR python|lua|native|mixed " + "|".join(STYLES))
         change(plan, op, a.args, a.page)
     print("".join(plan.diff()))
     if not plan.after:

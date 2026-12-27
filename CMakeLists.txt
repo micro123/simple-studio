@@ -212,6 +212,8 @@ endif()
 
 if(STUDIO_LIBSIMPLE_SOURCE_DIR AND TARGET libsimple_script_lua AND TARGET libsimple_script_python)
   include("${STUDIO_LIBSIMPLE_SOURCE_DIR}/cmake/SimplePlugin.cmake")
+  configure_file("${STUDIO_LIBSIMPLE_SOURCE_DIR}/tools/automation/native_gui_automation.py"
+                 "${CMAKE_CURRENT_BINARY_DIR}/native_gui_automation.py" COPYONLY)
   simple_add_plugin(studio_counter_math ID studio.counter.math VERSION 1.0.0
                     SOURCES examples/counter/increment.cpp LINK_LIBRARIES libsimple::script libsimple::visualization)
   add_custom_target(studio-script-examples ALL
@@ -329,7 +331,8 @@ endif()
 
 if(WIN32 AND TARGET studio-script-examples)
   install(TARGETS studio-author studio-script-editor RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-  install(FILES "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_python/simple.py"
+  install(FILES "${STUDIO_LIBSIMPLE_SOURCE_DIR}/tools/automation/native_gui_automation.py"
+                "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_python/simple.py"
                 "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_lua/simple.lua"
           DESTINATION "${CMAKE_INSTALL_BINDIR}/tools")
   install(DIRECTORY ui/project DESTINATION "${CMAKE_INSTALL_BINDIR}/ui" PATTERN "__pycache__" EXCLUDE)

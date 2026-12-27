@@ -1,7 +1,6 @@
 """Run S23 interactions against the deployed process, without opening the project."""
 
 import ctypes
-import itertools
 import json
 import os
 import re
@@ -108,7 +107,8 @@ elif kind == "mixed":
     main = View(process, "Studio Scope")
     wait(
         lambda v: re.fullmatch(
-            r"Frame [1-9]\d* +Peak \d+ +Mean \d+\.\d", v.get("stats", "")
+            r"Frame [1-9]\d* +Limit 110 +Peak \d+ +Mean \d+\.\d +(High|Normal)",
+            v.get("stats", ""),
         )
     )
     main.click(524, 44)
@@ -136,7 +136,6 @@ if meta["application"] == "studio.books":
             (round((x - 50) * main.scale), round(467 * main.scale))
         ) == (220, 233, 251)
 if kind == "mixed":
-    # Each sample is a separate blue bar above the chart baseline.
-    pixels = [frame.getpixel((x, round(239 * main.scale))) for x in range(frame.width)]
-    bars = [color == (105, 173, 255) for color in pixels]
-    assert sum(right and not left for left, right in itertools.pairwise(bars)) == 32
+    # A connected native trace crosses the plot, excluding axes and legend.
+    plot = frame.crop(tuple(round(v * main.scale) for v in (100, 150, 440, 260)))
+    assert sum(b > r + 60 and b > g + 35 for r, g, b in plot.getdata()) > 100

@@ -116,6 +116,7 @@ class Center(Model):
         self.plan = self.reverse = self.process = self.log = None
         self.page = os.environ.get("STUDIO_PAGE", "")
 
+    managing = False
     replacing = False
     pattern = ""
     replacement = ""
@@ -150,23 +151,107 @@ class Center(Model):
         self.report = "输入命令可预览变更，应用前会再次核对文件版本。\n\nreplace 旧文字 新文字\nselect page Settings.gui\nselect configuration Debug\nselect target design\nselect sdk installed\nselect host /path/to/simple-app-host\nselect preview_host /path/to/preview\n\n新建时在上方输入空目录路径，选择语言与模板。"
         self.status = "设计和预览不会运行项目脚本。请仅运行受信任的项目。"
 
+    @action
+    def set_root(self, value: str):
+        self.root = value
+
     @guarded
     def dispatch_open(self, path):
-        root = Path(path).expanduser().resolve()
+        self.open_folder(Path(path).expanduser().resolve())
+
+    def open_folder(self, root):
+        if self.task:
+            raise ValueError("发布进行中，请先等待或取消")
         if not root.is_dir():
             raise ValueError("目录不存在")
+        page = (
+            projects.load(Plan(root))["page"]
+            if (root / projects.CONFIG).exists()
+            else "Main.gui"
+        )
         self.paused = self.located = False
         self.leave_live()
         self.project = root
-        self.page = "Main.gui"
-        self.plan = self.reverse = None
-        self.ready = False
-        self.undoable = False
+        self.root = str(root)
+        self.page = page
+        self.last = self.plan = self.reverse = None
+        self.ready = self.undoable = False
         self.describe()
-        if (root / projects.CONFIG).exists():
-            self.page = projects.load(Plan(root))["page"]
-            self.describe()
         projects.remember(root)
+
+    @guarded
+    def dispatch_workspace(self, op):
+        if op == "toggle":
+            self.managing = not self.managing
+            if not self.managing:
+                self.describe()
+                return
+        path = STATE / "projects.json"
+        roots = (
+            [Path(r) for r in json.loads(path.read_bytes())] if path.exists() else []
+        )
+        if op == "pin":
+            projects.load(Plan(self.project))
+            if self.project not in roots:
+                roots.append(self.project)
+        elif op == "drop" and self.project in roots:
+            roots.remove(self.project)
+        elif op == "next" or op.startswith("use "):
+            if not roots:
+                raise ValueError("先将工程加入工作区")
+            if op == "next":
+                index = (
+                    (roots.index(self.project) + 1) % len(roots)
+                    if self.project in roots
+                    else 0
+                )
+            else:
+                index = int(op.split()[1]) - 1
+                if not 0 <= index < len(roots):
+                    raise ValueError("项目编号超出范围")
+            self.open_folder(roots[index])
+        if op in ("pin", "drop"):
+            atomic(path, dump(list(map(str, roots))))
+        self.title = "工作区    /    " + self.project.name
+        self.report = (
+            "\n".join(
+                f"{i}    {'●' if root == self.project else '○'}    {root}"
+                for i, root in enumerate(roots, 1)
+            )
+            or "尚未加入项目。打开目录后点「加入当前」。"
+        )
+        self.status = "use 编号 切换项目    移出只更新工作区，不删除项目文件"
+
+    @guarded
+    def dispatch_inventory(self):
+        plan = Plan(self.project)
+        cfg = projects.load(plan)
+        app = json.loads(plan.read("app.json"))
+        rows = projects.assets(plan)["files"]
+        resources = {r["source"] for r in rows}
+        lines = [
+            f"{cfg['kind']}    {cfg['configuration']}    {cfg['target']}    {cfg['page']}",
+            "SDK    " + projects.sdk_directory(cfg),
+            "工具链    " + (cfg.get("toolchain") or "CMake / Ninja · 当前环境"),
+            "模块    " + app.get("module", {}).get("file", "无"),
+            "页面    " + ", ".join(cfg["pages"]),
+            "select sdk installed    select toolchain 文件    select page 页面",
+            "include 相对路径    exclude 相对路径    带空格路径请加双引号",
+            "资源    " + str(len(rows)) + " 项",
+            *(r["path"] + "    ←    " + r["source"] for r in rows),
+            "其他文件",
+        ]
+        for base, folders, files in os.walk(self.project):
+            folders[:] = sorted(
+                d for d in folders if not d.startswith((".", "build-", "__pycache__"))
+            )
+            for file in sorted(files):
+                rel = (Path(base) / file).relative_to(self.project).as_posix()
+                if rel not in resources:
+                    lines.append(rel)
+        self.title = "工程清单    /    " + self.project.name
+        self.report = "\n".join(lines)
+        self.status = "排除仅移出资源清单    通过检查配置核对依赖"
 
     @guarded
     def dispatch_recent(self):
@@ -183,12 +268,7 @@ class Center(Model):
     @guarded
     def dispatch_layout(self, layout):
         self.layout = layout
-        self.style = (
-            "2    模板    "
-            + dict(blank="空白", settings="设置", dashboard="仪表盘", ledger="账本")[
-                layout
-            ]
-        )
+        self.style = "2    模板    " + projects.STYLES[layout]
 
     def preview(self, plan):
         self.plan = plan
@@ -287,21 +367,46 @@ class Center(Model):
 
     @guarded
     def dispatch_inspect(self, text):
+        if text.startswith("use "):
+            return self.dispatch_workspace(text)
         if text.startswith("inspect "):
             self.control_name = text[8:].strip()
             self.dispatch_run()
             return
         if text.startswith("release "):
             _, key, value = text.split(" ", 2)
-            if key not in ("version", "output", "runtime", "python", "plan", "observe"):
+            options = {
+                "target": ("windows-x64",),
+                "data": ("shared", "fresh"),
+                "logs": ("full", "summary"),
+            }
+            if key in options and value not in options[key]:
+                raise ValueError(key + " 仅支持 " + "、".join(options[key]))
+            if key not in options and key not in (
+                "version",
+                "output",
+                "runtime",
+                "python",
+                "plan",
+                "observe",
+                "packages",
+                "imports",
+            ):
                 raise ValueError("未知发布字段 " + key)
             plan, profile, _ = release.settings(self.project)
             if key == "version":
                 release.name(value)
-            profile[key] = value.split(";") if key == "runtime" else value
+            profile[key] = value.split(";") if key in ("runtime", "imports") else value
             plan.put(release.PROFILE, dump(profile))
             return self.preview(plan)
-        op, *args = shlex.split(text)
+        if text.startswith(
+            ("select sdk ", "select toolchain ", "include ", "exclude ")
+        ):
+            count = 2 if text.startswith("select ") else 1
+            op, *args = text.split(" ", count)
+            args[-1] = args[-1].strip('"')
+        else:
+            op, *args = shlex.split(text)
         p = Plan(self.project)
         if op in ("search", "references"):
             pages = pages_of(p)
@@ -326,10 +431,14 @@ class Center(Model):
     def dispatch_apply(self):
         if not self.plan:
             return
+        if self.task:
+            raise ValueError("发布进行中，请先等待或取消")
         self.reverse = self.plan.apply()
         if self.plan.root != self.project:
             self.leave_live()
+            self.last = None
         self.project = self.plan.root
+        self.root = str(self.project)
         if projects.CONFIG in self.plan.after or "app.json" in self.plan.after:
             self.page = projects.load(Plan(self.project))["page"]
         self.title = f"{self.project.name}    /    {self.page}"
@@ -343,6 +452,8 @@ class Center(Model):
 
     @guarded
     def dispatch_undo(self):
+        if self.task:
+            raise ValueError("发布进行中，请先等待或取消")
         if self.reverse:
             self.reverse.apply()
             self.reverse = None

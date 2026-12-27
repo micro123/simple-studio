@@ -1,0 +1,7 @@
+component Main {
+    Panel { Flex: 1; Padding: 24; Gap: 14; Background: "#f3f6fc"; Foreground: "#1a325b";
+        TextBlock { Text: "文本统计"; FontWeight: 600; FontSize: 22; }
+        TextBox Source { Height: 42; Background: "#ffffff"; Foreground: "#192e50"; BorderColor: "#bfd1e6"; on Changed { script.measure(arg0) } }
+        TextBlock Result { Text: script.result; FontSize: 17; }
+    }
+}

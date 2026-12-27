@@ -105,7 +105,7 @@ with tempfile.TemporaryDirectory(dir=args.archive.resolve().parent) as tmp:
     assets["files"] = [f for f in assets["files"] if f["path"] != "rules.py"]
     manifest.write_text(json.dumps(assets))
     failed = expect("missing-rule", "build", "pack", project, profile)
-    assert "资源清单缺少模块 rules" in failed["message"], failed
+    assert "资源清单缺少 rules.py" in failed["message"], failed
     shutil.copyfile(root / "examples/books/assets.json", manifest)
     shutil.copyfile(root / "examples/books/rules.py", rules)
     (project / "Edit.gui").unlink()

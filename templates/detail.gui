@@ -1,0 +1,12 @@
+component Main {
+    Panel { Flex: 1; Padding: 24; Gap: 14; Background: "#f3f6fc"; Foreground: "#1a325b";
+        TextBlock { Text: "设备列表"; FontWeight: 600; FontSize: 22; }
+        Button Input { Height: 40; CornerRadius: 6; Background: "#2357ae"; Foreground: "#ffffff"; BorderWidth: 0; on Click { script.input_device() }
+            TextBlock { Text: "采集卡"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; }
+        }
+        Button Output { Height: 40; CornerRadius: 6; Background: "#2357ae"; Foreground: "#ffffff"; BorderWidth: 0; on Click { script.output_device() }
+            TextBlock { Text: "信号源"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; }
+        }
+        TextBlock Result { Text: script.result; FontSize: 17; }
+    }
+}

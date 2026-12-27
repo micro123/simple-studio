@@ -1,0 +1,19 @@
+{
+  "width": 480,
+  "height": 300,
+  "sample": {},
+  "resources": {
+    "script.result": "选择设备以查看详情"
+  },
+  "bindings": {
+    "fields": {
+      "script.result": {
+        "type": "string"
+      }
+    },
+    "commands": {
+      "input_device": [],
+      "output_device": []
+    }
+  }
+}

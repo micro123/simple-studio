@@ -85,7 +85,8 @@ class NativeBuild:
         }
         return (
             files,
-            cfg["sdk"],
+            projects.sdk_directory(cfg),
+            cfg.get("toolchain", ""),
             cfg["configuration"],
             app.get("module"),
             app["script"].get("services"),
@@ -98,7 +99,7 @@ class NativeBuild:
         self.root = Path(self.folder.name).resolve()
         self.log = self.root / "build.log"
         self.position = None
-        files, sdk, config, _, _ = inputs
+        files, sdk, toolchain, config, _, _ = inputs
         self.binary = self.root / ("build-" + config) / projects.MODULE
         for name, data in files.items():
             target = local(self.root, name)
@@ -107,7 +108,15 @@ class NativeBuild:
         self.started = time.monotonic()
         with self.log.open("wb") as stream:
             self.child = subprocess.Popen(
-                [os.environ["STUDIO_PYTHON"], "-B", __file__, self.root, sdk, config],
+                [
+                    os.environ["STUDIO_PYTHON"],
+                    "-B",
+                    __file__,
+                    self.root,
+                    sdk,
+                    config,
+                    toolchain,
+                ],
                 stdout=stream,
                 stderr=subprocess.STDOUT,
                 env=dict(os.environ, VSLANG="1033"),
@@ -466,5 +475,10 @@ class LiveSession:
 if __name__ == "__main__":
     projects.build(
         Path(sys.argv[1]),
-        dict(sdk=sys.argv[2], configuration=sys.argv[3], kind="mixed"),
+        dict(
+            sdk=sys.argv[2],
+            configuration=sys.argv[3],
+            toolchain=sys.argv[4],
+            kind="mixed",
+        ),
     )

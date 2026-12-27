@@ -95,7 +95,11 @@ def templates(root):
     for kind in projects.KINDS:
         for layout in projects.STYLES:
             project = root / f"{kind} {layout}"
-            if layout == "ledger" and kind == "native":
+            if (
+                (layout == "ledger" and kind == "native")
+                or (layout in projects.SCRIPT_STYLES and kind not in ("python", "lua"))
+                or (layout == "analysis" and kind != "mixed")
+            ):
                 rejected(lambda: projects.change(Plan(project), "new", [kind, layout]))
                 assert not project.exists()
                 continue
@@ -103,6 +107,9 @@ def templates(root):
             parse(pages_of(Plan(project)))
             projects.launch(Plan(project), "check")
             rejected(lambda: projects.change(Plan(project), "new", [kind, layout]))
+            if layout in projects.SCRIPT_STYLES:
+                assert projects.launch(Plan(project), "run", frames=3) == 0
+                continue
             if layout == "ledger":
                 assert projects.load(Plan(project))["pages"] == [
                     "Main.gui",
@@ -185,6 +192,31 @@ def templates(root):
             assert cfg["configuration"] == "Debug" and cfg["page"] == selected
             projects.change(Plan(project), "select", ["host", "/missing/host"]).apply()
             rejected(lambda: projects.launch(Plan(project), "check"))
+
+
+def inventory(root):
+    app = root / "files"
+    projects.change(Plan(app), "new", ["mixed", "dashboard"]).apply()
+    source = app / "Notes.gui"
+    source.write_text("component Main { Panel {} }")
+    projects.change(Plan(app), "include", ["Notes.gui"]).apply()
+    assert "Notes.gui" in projects.load(Plan(app))["pages"]
+    for operation, name in [
+        ("include", "Notes.gui"),
+        ("include", "../outside"),
+        ("exclude", "analysis.lua"),
+        ("exclude", projects.MODULE),
+    ]:
+        rejected(lambda: projects.change(Plan(app), operation, [name]))
+    undo = projects.change(Plan(app), "exclude", ["Notes.gui"]).apply()
+    assert source.exists() and "Notes.gui" not in projects.load(Plan(app))["pages"]
+    undo.apply()
+    assert "Notes.gui" in projects.load(Plan(app))["pages"]
+    for key in ("sdk", "toolchain"):
+        undo = projects.change(Plan(app), "select", [key, str(app / "missing")]).apply()
+        rejected(lambda: projects.launch(Plan(app), "check"))
+        undo.apply()
+    projects.launch(Plan(app), "check")
 
 
 def books(root):
@@ -510,6 +542,7 @@ if __name__ == "__main__":
         os.environ["PATH"] = str(projects.BUILD) + os.pathsep + os.environ["PATH"]
         projects.STATE = root / "state"
         templates(root)
+        inventory(root)
         books(root)
         if os.name == "nt":
             publishing(root / "发布")

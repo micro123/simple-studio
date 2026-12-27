@@ -11,6 +11,7 @@ import subprocess as sp
 import sys
 import tempfile
 import time
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -118,28 +119,20 @@ def package(root, profile, folder):
     cfg = load(plan)
     if profile["target"] != "windows-x64" or cfg["configuration"] != "Release":
         raise ValueError("仅支持 windows-x64 Release")
+    if profile.get("data", "shared") not in ("fresh", "shared") or profile.get(
+        "logs", "full"
+    ) not in ("summary", "full"):
+        raise ValueError("无效的数据或日志策略")
     version = name(profile["version"])
     host = check(plan, cfg)
     binary = build(root, cfg)
     app = json.loads(plan.read("app.json"))
     files = project_assets(plan)["files"]
-    app["windows"][0]["page"] = cfg["page"]
-    required = {"app.json", *(w["page"] for w in app["windows"])}
-    if app.get("assembly"):
-        required.add(app["assembly"])
+    if len(app["windows"]) == 1:
+        app["windows"][0]["page"] = cfg["page"]
     kind = cfg["kind"]
     if kind != "native":
         script = app["script"]["entry"]
-        required.add(script)
-    if ("module" in app) != (kind == "mixed"):
-        raise ValueError("项目类型与应用模块不一致")
-    if kind == "mixed":
-        if app["module"]["file"] != MODULE:
-            raise ValueError("应用模块版本不一致")
-        required.add(MODULE)
-    missing = required - {item["path"] for item in files}
-    if missing:
-        raise ValueError("资源清单缺少 " + ", ".join(sorted(missing)))
     roots = []
     search = [folder, host.parent, BUILD]
     search.extend(
@@ -288,6 +281,8 @@ def package(root, profile, folder):
         "version": version,
         "target": profile["target"],
         "kind": kind,
+        "data": profile.get("data", "shared"),
+        "logs": profile.get("logs", "full"),
         "args": args,
         "files": {
             p.relative_to(folder).as_posix(): digest(p)
@@ -328,15 +323,16 @@ def deploy(archive, version, out, plan, observe, restart, report):
     if actual != meta["files"]:
         raise ValueError("发布文件校验失败")
     report.update(application=meta["application"], version=version, runs=[])
-    data = out / "data"
-    data.mkdir()
-    for folder_name in ("Desktop", "Documents", "Downloads"):
-        (data / folder_name).mkdir()
     for index in range(1, 3 if restart else 2):
         run = out / f"run-{index}"
         run.mkdir()
+        data = (run if meta["data"] == "fresh" else out) / "data"
+        for folder_name in ("Desktop", "Documents", "Downloads"):
+            (data / folder_name).mkdir(exist_ok=True, parents=True)
         report.update(stage="start", attempt=index)
         launch(folder, meta, run, data, plan, observe, report)
+        if meta["logs"] == "summary":
+            (run / "startup.log").unlink()
     report.update(status="pass", stage="complete")
 
 
@@ -348,6 +344,12 @@ def launch(folder, meta, out, data, plan, observe, report):
     args = list(meta["args"])
     exe = local(folder, args[0])
     args[0] = str(exe)
+    semantic = plan and plan.name.endswith(".semantic.json")
+    if semantic:
+        if meta["kind"] == "native":
+            raise ValueError("语义回归需使用支持自动化端点的应用宿主")
+        endpoint = "studio-" + uuid.uuid4().hex
+        args.extend(["--automation", endpoint])
     if observe:
         args += ["--diagnostics", "--observe", observe]
     env = clean_env(folder)
@@ -397,7 +399,71 @@ def launch(folder, meta, out, data, plan, observe, report):
             if "application.assets" in meta["files"]:
                 identity["assets"] = meta["files"]["application.assets"]
             report["runs"].append(identity)
-            if plan:
+            if semantic:
+                report["stage"] = "regression"
+                if INSTALLED:
+                    peer = BUILD / "simple-native-devtools.exe"
+                else:
+                    sys.path.insert(0, str(BUILD))
+                    peer = (
+                        BUILD
+                        / "_deps/libsimple/tools/simple-native-devtools/simple-native-devtools.exe"
+                    )
+                from native_gui_automation import Client
+
+                steps = json.loads(plan.read_bytes())
+                if not isinstance(steps, list) or not steps:
+                    raise ValueError("语义计划需要非空步骤数组")
+                while b'"kind":"automation"' not in log.read_bytes():
+                    if time.monotonic() >= deadline or proc.poll() is not None:
+                        raise RuntimeError("未收到应用自动化就绪信号")
+                    time.sleep(0.05)
+                identity["steps"] = []
+                with Client.connect(
+                    meta["application"], endpoint, devtools=peer
+                ) as client:
+                    for step in steps:
+                        target = step["id"]
+                        operation = step["op"]
+                        result = {"id": target, "op": operation, "status": "error"}
+                        identity["steps"].append(result)
+                        index = step.get("window", 0)
+                        until = time.monotonic() + 10
+                        while len(available := client.windows()) <= index:
+                            if time.monotonic() >= until:
+                                raise RuntimeError(f"等待窗口 {index} 超时")
+                            time.sleep(0.05)
+                        window = available[index]
+                        locator = window.locator(automation_id=target)
+                        try:
+                            if operation == "invoke":
+                                locator.wait("enabled", timeout=10).invoke()
+                            elif operation == "set":
+                                locator.wait("visible", timeout=10).set_value(
+                                    step["value"]
+                                )
+                            elif operation == "wait":
+                                value = step.get("value")
+                                locator.wait(
+                                    lambda n: (
+                                        n["visible"]
+                                        and (value is None or n["value"] == value)
+                                    ),
+                                    timeout=10,
+                                )
+                            else:
+                                raise ValueError("未知语义操作 " + operation)
+                        except (
+                            LookupError,
+                            RuntimeError,
+                            ValueError,
+                            OSError,
+                        ) as error:
+                            raise RuntimeError(
+                                f"{operation} {target} 失败    {error}"
+                            ) from error
+                        result["status"] = "pass"
+            elif plan:
                 report["stage"] = "regression"
                 sp.run(
                     [

@@ -39,12 +39,24 @@ def describe(root):
         projects.check(plan, cfg)
     except ValueError as exc:
         issues.append(str(exc))
-    for item in projects.assets(plan)["files"]:
-        if item["path"] != projects.MODULE and not (root / item["source"]).is_file():
-            issues.append("缺少资源 " + item["source"])
+    if cfg["configuration"] != "Release":
+        issues.append("发布需切换到 Release")
+    for key in ("packages", "plan"):
+        if profile.get(key):
+            path = root / profile[key]
+            if not (path.is_dir() if key == "packages" else path.is_file()):
+                issues.append("缺少 " + key + " " + str(path))
+    for path in profile.get("runtime", []):
+        if not Path(os.path.expandvars(path)).is_dir():
+            issues.append("缺少运行库目录 " + path)
+    rows = projects.assets(plan)["files"]
+    script = app.get("script", {})
+    python = script.get("entry", "").endswith(".py")
     home = Path(
         os.path.expandvars(
-            profile.get("python", str(Path(os.environ["STUDIO_PYTHON"]).parent))
+            profile.get(
+                "python", str(Path(os.environ.get("STUDIO_PYTHON", "python")).parent)
+            )
         )
     )
     if (
@@ -55,14 +67,20 @@ def describe(root):
     return (
         f"""{app["applicationId"]}   /   {cfg["kind"]}   /   {cfg["page"]}   {app.get("script", {}).get("entry", "")}
 {profile["target"]}    v{profile["version"]}    {cfg["configuration"]}
-解释器    {home if cfg["kind"] == "python" else "无需外部 Python"}
+解释器    {home if python else "无需外部 Python"}
 运行库    {", ".join(profile.get("runtime", [])) or "自动收集"}
+模块    {app.get("module", {}).get("file", "无")}    服务    {", ".join(script.get("services", [])) or "无"}
+资源    {len(rows)} 项    数据    {profile.get("data", "shared")}    日志    {profile.get("logs", "full")}
 输出    {out}
 回归计划    {profile.get("plan", "未指定")}
 {chr(10).join(issues) or "文件检查通过。打包前请保存所有编辑器中的更改。"}
 
-输入 release version 1.0.1 或 release output 目录，预览后应用变更。
-可设置 python、runtime（分号分隔）、plan 和 observe。""",
+在上方预览命令，再应用变更。支持 release version 1.0.1、release target windows-x64、release data shared 或 fresh、release logs full 或 summary。
+可设置 output、python、packages、plan、observe，runtime 与 imports 用分号分隔。
+通过 include 文件、exclude 文件管理资源，add-native 添加模块。
+导入    {", ".join(profile.get("imports", [])) or "自动检测"}    包    {profile.get("packages", "默认")}
+资源明细
+{chr(10).join(row["path"] + "    ←    " + row["source"] for row in rows)}""",
         issues,
     )
 
@@ -184,6 +202,10 @@ class Release:
         ]
         for i, run in enumerate(report.get("runs", []), 1):
             lines.append(f"{run['image']}   {run['sha256']}")
+            for step in run.get("steps", []):
+                lines.append(
+                    f"第 {i} 轮    {step['status']}    {step['op']}    {step['id']}"
+                )
             cases = dest / f"run-{i}/results/results.json"
             if cases.exists():
                 for case in json.loads(cases.read_bytes())["cases"]:
