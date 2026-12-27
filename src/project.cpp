@@ -1058,6 +1058,33 @@ namespace StudioProject
                           toggle_tool_panel(false);
                       });
         }
+        for (auto [title, key, operation] : {
+                 std::tuple {"折叠或展开代码", "Ctrl+M",       "fold"       },
+                 {"增加缩进",       "Ctrl+I",       "indent"     },
+                 {"减少缩进",       "Ctrl+Shift+J", "outdent"    },
+                 {"跳到配对括号",   "Ctrl+K",       "match"      },
+                 {"格式化源码",     "Ctrl+Alt+F",   "format"     },
+                 {"静态诊断",       "Ctrl+Alt+N",   "diagnostics"},
+                 {"修复组件导入",   "Ctrl+Alt+M",   "import"     },
+                 {"组件引用",       "Ctrl+Alt+Q",   "references" },
+                 {"跨页重命名",     "Ctrl+Shift+R", "rename"     }
+        })
+        {
+            auto run = [this, operation]
+            {
+                pending.push_back(
+                    [this, operation]
+                    {
+                        edit_source(operation);
+                    });
+            };
+            shortcut(key, run);
+            actions.push_back({
+                {operation, title, key},
+                nullptr,
+                run
+            });
+        }
         auto reset = std::make_unique<MenuItem>();
         take(reset->set_text("还原默认布局"));
         take(links.add(reset->clicked.connect(
@@ -2386,6 +2413,10 @@ namespace StudioProject
         const auto  caret = take(doc.raw_offset(tabs.at(*active).editor->buffer().selection().caret));
         if (!file.page())
         {
+            if (language_service("definition"))
+            {
+                return;
+            }
             auto  &text  = doc.text();
             size_t start = caret, end = caret;
             auto   ident = [](unsigned char c)
@@ -2546,6 +2577,10 @@ namespace StudioProject
             return;
         }
         auto id      = *active;
+        if (language_service("completion"))
+        {
+            return;
+        }
         auto options = index.files[id].page() ? complete(index, id, tabs.at(id).editor->buffer().selection())
                                               : Completion {index.files[id].session.document()->revision()};
         if (!index.files[id].page())
@@ -2567,6 +2602,11 @@ namespace StudioProject
                 }
             }
         }
+        show_completion(id, std::move(options));
+    }
+
+    void Workbench::show_completion(size_t id, Completion options)
+    {
         if (options.candidates.empty())
         {
             note("当前位置没有补全候选");

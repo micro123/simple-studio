@@ -293,13 +293,16 @@ component Main {
                     }
                     Row { Visibility: script.replacing ? "Visible" : "Collapsed"; Height: 32; Gap: 5;
                         Button { Flex: 1; MinWidth: 0; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_source("search") }
-                            Caption { label: "跨语言正则查找"; }
+                            Caption { label: "正则查找"; }
                         }
                         Button { Flex: 1; MinWidth: 0; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_source("jump") }
-                            Caption { label: "定位首个代码结果"; }
+                            Caption { label: "定位代码"; }
                         }
                         Button { Flex: 1; MinWidth: 0; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_source("replace") }
                             Caption { label: "GUI 原文替换"; }
+                        }
+                        Button { Flex: 1; MinWidth: 0; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_source("code") }
+                            Caption { label: "代码正则替换"; }
                         }
                         Button { Flex: 1; MinWidth: 0; Padding: 3; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.dispatch_source("replace-regex") }
                             Caption { label: "GUI 正则替换"; }

@@ -34,7 +34,7 @@ endfunction()
 
 find_package(nlohmann_json 3.12 CONFIG REQUIRED)
 studio_executable(simple-studio src/main.cpp src/frame_panel.cpp src/trace_panel.cpp src/preview.cpp src/record.cpp src/project.cpp src/project_index.cpp
-                  src/workspace.cpp src/documents.cpp src/design.cpp src/design_input.cpp src/toolbox.cpp src/design_component.cpp src/design_model.cpp
+                  src/workspace.cpp src/documents.cpp src/source_edit.cpp src/design.cpp src/design_input.cpp src/toolbox.cpp src/design_component.cpp src/design_model.cpp
                   src/selection_properties.cpp src/selection_panel.cpp src/design_options.cpp
                   src/resources.cpp src/project_preview.cpp src/project_properties.cpp src/property_panel.cpp src/project_run.cpp)
 # profile.hpp returns JSON by value. Every caller in a binary must agree on its layout.

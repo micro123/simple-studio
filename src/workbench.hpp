@@ -317,6 +317,9 @@ namespace StudioProject
         CommandPalette      *palette {};
 
         void suggest();
+        void show_completion(size_t id, Completion options);
+        bool language_service(str method);
+        void edit_source(str action);
         enum class StructureEdit
         {
             Insert,

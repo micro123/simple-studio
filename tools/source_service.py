@@ -4,19 +4,21 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 
-def query(server, root, file, language, source, caret, jump):
+def query(server, root, file, language, source, caret, method):
     def send(**body):
         data = json.dumps(dict(jsonrpc="2.0", **body), ensure_ascii=False).encode()
         server.stdin.write(f"Content-Length: {len(data)}\r\n\r\n".encode() + data)
         server.stdin.flush()
 
-    def request(number, method, **params):
-        send(id=number, method=method, params=params)
+    def request(number=None, method=None, **params):
+        if number is not None:
+            send(id=number, method=method, params=params)
         while True:
             size = 0
             while (line := server.stdout.readline()) not in (b"\r\n", b"\n"):
@@ -26,6 +28,23 @@ def query(server, root, file, language, source, caret, jump):
                 if name.lower() == b"content-length":
                     size = int(value)
             msg = json.loads(server.stdout.read(size))
+            if (
+                number is None
+                and msg.get("method") == "textDocument/publishDiagnostics"
+            ):
+                data = msg["params"]
+                if urlsplit(data["uri"]).path.lower().replace("%3a", ":") == urlsplit(
+                    file.as_uri()
+                ).path.lower().replace("%3a", ":"):
+                    return dict(
+                        issues=[
+                            dict(
+                                line=item["range"]["start"]["line"] + 1,
+                                message=item["message"],
+                            )
+                            for item in data["diagnostics"]
+                        ]
+                    )
             if "id" not in msg:
                 continue
             if "method" in msg:
@@ -56,7 +75,9 @@ def query(server, root, file, language, source, caret, jump):
     position = dict(
         line=before.count("\n"), character=len(tail.encode("utf-16-le")) // 2
     )
-    method = "definition" if jump else "completion"
+    if method == "diagnostics":
+        return request()
+    jump = method == "definition"
     if language in ("cpp", "lua") and not jump:
         # Wait for headers and imported Lua modules to be indexed.
         request(2, "textDocument/documentSymbol", textDocument=doc)
@@ -105,10 +126,24 @@ def run():
         file.suffix,
         ("cpp", "STUDIO_CLANGD", "--background-index=false", "--enable-config=false"),
     )
+    source = sys.stdin.buffer.read()
+    method = sys.argv[3]
+    if method == "format":
+        variable, *args = {
+            "python": ("STUDIO_RUFF", "format", "-"),
+            "lua": ("STUDIO_STYLUA", "-"),
+            "cpp": ("STUDIO_CLANG_FORMAT", "--assume-filename=" + str(file)),
+        }[language]
     program = Path(os.environ[variable])
     if not program.is_absolute() or not program.is_file():
         raise ValueError("Check " + variable)
-    source = sys.stdin.buffer.read()
+    if method == "format":
+        result = subprocess.run(
+            [program, *args], input=source, capture_output=True, cwd=root, timeout=7
+        )
+        if result.returncode:
+            raise ValueError(result.stderr.decode(errors="replace")[:600])
+        return dict(text=result.stdout.decode().replace("\r\n", "\n"))
     with subprocess.Popen(
         [program, *args],
         cwd=root,
@@ -119,6 +154,8 @@ def run():
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
     ) as server:
+        timer = threading.Timer(8, server.kill)
+        timer.start()
         try:
             return query(
                 server,
@@ -127,14 +164,21 @@ def run():
                 language,
                 source,
                 int(sys.argv[2]),
-                sys.argv[3] == "definition",
+                method,
             )
         finally:
+            timer.cancel()
             server.kill()
 
 
 if __name__ == "__main__":
     try:
         print(json.dumps(run()))
-    except (OSError, ValueError, KeyError, IndexError) as error:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        IndexError,
+        subprocess.TimeoutExpired,
+    ) as error:
         print(json.dumps(dict(error=str(error))))

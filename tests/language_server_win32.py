@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import win32con as key
 import win32gui
+import win32process
 from project_navigation_win32 import View, capture, ctrl, launch
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
@@ -60,7 +61,10 @@ def exercise(ext, module, definition, before, after):
             assert hwnd
             try:
                 time.sleep(0.6)
-                target = SimpleNamespace(window=hwnd)
+                target = View(
+                    SimpleNamespace(pid=win32process.GetWindowThreadProcessId(hwnd)[1]),
+                    title,
+                )
                 capture(target).save(build / f"service-{ext}-definition.png")
                 win32gui.PostMessage(hwnd, key.WM_CHAR, ord("_"), 1)
                 time.sleep(0.3)

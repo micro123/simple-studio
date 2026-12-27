@@ -751,6 +751,7 @@ def main():
             "migrate",
             "event",
             "rename",
+            "import",
             "references",
             "search",
             "search-regex",

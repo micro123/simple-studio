@@ -186,3 +186,7 @@ python -B tests/project_properties_win32.py $exe build-m6/simple-i18n.exe
 python -B tests/project_design_win32.py $exe
 python -B tests/templates_win32.py $exe
 ~~~
+
+## 工作台源码编辑
+
+[多语言编辑与代码智能](m46-windows.md)说明多行缩进、折叠、配对括号、脚本和原生代码语言服务、正则批量替换、组件导入与重命名。

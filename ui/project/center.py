@@ -132,7 +132,10 @@ class Center(Model):
         self.replacing = button == "@replace"
         if self.replacing:
             button = ""
-        self.query = "event " + button + " handle_" + button if button else "format"
+        if button and button.startswith("@"):
+            self.query = button[1:]
+        else:
+            self.query = "event " + button + " handle_" + button if button else "format"
         self.describe()
 
     def describe(self):
@@ -219,12 +222,17 @@ class Center(Model):
         for file in sorted(self.project.rglob("*")):
             rel = file.relative_to(self.project)
             if (
-                file.suffix not in (".py", ".lua", ".hpp", ".cpp", ".h", ".gui")
+                file.suffix
+                not in (".py", ".lua", ".hpp", ".cpp", ".h", ".cc", ".c", ".gui")
                 or any(d.startswith((".", "build")) for d in rel.parts[:-1])
                 or not file.is_file()
             ):
                 continue
             text = plan.read(str(rel))
+            if kind == "code":
+                if file.suffix != ".gui":
+                    plan.put(str(rel), pattern.sub(self.replacement, text))
+                continue
             if file.suffix == ".py":
                 try:
                     ast.parse(text)
@@ -247,6 +255,8 @@ class Center(Model):
                     break
             if len(hits) >= 256:
                 break
+        if kind == "code":
+            return self.preview(plan)
         self.report = "\n".join(hits) or "没有匹配的源文件"
         self.status = f"搜索与诊断    {len(hits)} 项    最多显示 256 项"
 

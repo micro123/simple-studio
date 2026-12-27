@@ -33,6 +33,15 @@ def author(root):
         main.read_text().replace("Project overview", "Heading") + "// Heading\n"
     )
     original = main.read_bytes()
+    rejected(lambda: projects.change(Plan(page), "import", ["Heading"]))
+    missing = original.split(b"\n", 1)[1]
+    main.write_bytes(missing)
+    repair = projects.change(Plan(page), "import", ["Heading"])
+    revert = repair.apply()
+    assert len(references(parse(pages_of(Plan(page))), "Heading")) == 3
+    revert.apply()
+    assert main.read_bytes() == missing
+    main.write_bytes(original)
     refs = references(parse(pages_of(Plan(page))), "Heading")
     assert len(refs) == 3
     rejected(lambda: projects.change(Plan(page), "rename", ["Heading", "Main"]))

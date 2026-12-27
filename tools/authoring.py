@@ -78,12 +78,13 @@ class Plan:
 
     def diff(self):
         for name, data in self.after.items():
-            yield from difflib.unified_diff(
+            for line in difflib.unified_diff(
                 (self.before[name] or "").splitlines(True),
                 (data or "").splitlines(True),
                 name,
                 name,
-            )
+            ):
+                yield line if line.endswith("\n") else line + "\n\\ 文件末尾无换行\n"
 
     def apply(self):
         for name, text in self.before.items():
@@ -167,6 +168,22 @@ def pages_of(plan):
     return pages
 
 
+def imported_pages(data, path):
+    todo = [path]
+    seen = set()
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        if current not in data:
+            raise ValueError("缺少导入 " + current)
+        seen.add(current)
+        todo.extend(
+            os.path.normpath(Path(current).parent / p) for p in data[current]["imports"]
+        )
+    return seen
+
+
 def references(data, name):
     definitions = [
         (path, start, end)
@@ -178,20 +195,7 @@ def references(data, name):
         raise ValueError("需要唯一组件定义 " + name)
     found = definitions.copy()
     for path, page in data.items():
-        todo = [path]
-        seen = set()
-        while todo:
-            current = todo.pop()
-            if current in seen:
-                continue
-            if current not in data:
-                raise ValueError("缺少导入 " + current)
-            seen.add(current)
-            todo.extend(
-                os.path.normpath(Path(current).parent / p)
-                for p in data[current]["imports"]
-            )
-        if definitions[0][0] in seen:
+        if definitions[0][0] in imported_pages(data, path):
             found.extend((path, a, b) for n, a, b, _ in page["references"] if n == name)
     return found
 
@@ -282,6 +286,7 @@ def script_method(text, lang, name):
 
 def edit(plan, op, args, page):
     pages = pages_of(plan)
+    page = str(Path(page))
     if op == "event":
         button, name = args
         app = json.loads(plan.read("app.json"))
@@ -303,6 +308,23 @@ def edit(plan, op, args, page):
                 "changed"
             ],
         )
+    elif op == "import":
+        (name,) = args
+        identifier(name)
+        data = parse(pages, rename=name)
+        if not any(n == name for n, *_ in data[page]["references"]):
+            raise ValueError("当前页未使用组件 " + name)
+        owner = references(data, name)[0][0]
+        if owner in imported_pages(data, page):
+            raise ValueError("当前页已能访问组件 " + name)
+        if page in imported_pages(data, owner):
+            raise ValueError("不能引入循环导入")
+        path = Path(os.path.relpath(owner, Path(page).parent)).as_posix()
+        text = pages[page]
+        newline = "\r\n" if "\r\n" in text else "\n"
+        plan.put(
+            page, f"import {json.dumps(path, ensure_ascii=False)};{newline}" + text
+        )
     elif op == "rename":
         old, new = args
         identifier(new)
@@ -321,7 +343,9 @@ def edit(plan, op, args, page):
         if plan.read("app.json"):
             app = json.loads(plan.read("app.json"))
             for window in app["windows"]:
-                if window["component"] == old and window["page"] == ranges[0][0]:
+                if window["component"] == old and Path(window["page"]) == Path(
+                    ranges[0][0]
+                ):
                     window["component"] = new
                     plan.put("app.json", dump(app))
         profile = str(Path(ranges[0][0]).with_suffix(".preview.json"))

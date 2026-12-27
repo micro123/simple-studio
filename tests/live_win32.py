@@ -2,6 +2,7 @@
 
 import ctypes
 import json
+import os
 import sys
 import tempfile
 import time
@@ -50,7 +51,8 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
 
         check("before", (23, 67, 71))
         preview = View(SimpleNamespace(pid=pid), "Simple Studio - Preview / Main")
-        win32gui.SetForegroundWindow(hwnd)
+        if not os.getenv("STUDIO_ISOLATED_DESKTOP"):
+            win32gui.SetForegroundWindow(hwnd)
         preview.click(60, 30)
         time.sleep(0.2)
         preview.press(key.VK_END)
@@ -74,11 +76,18 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as tmp:
         assert ImageChops.difference(before.crop(box), typed.crop(box)).getbbox()
         diff = ImageChops.difference(after.crop(box), typed.crop(box)).getbbox()
         assert not diff or diff[2] - diff[0] <= 4
-        win32gui.SetForegroundWindow(v.window)
+        if not os.getenv("STUDIO_ISOLATED_DESKTOP"):
+            win32gui.SetForegroundWindow(v.window)
         time.sleep(0.4)
         capture(v).save(exe.parent / "live-work.png")
         v.click(500, 220)
         time.sleep(0.2)
+        v.press(key.VK_HOME)
+        win32gui.PostMessage(v.window, key.WM_CHAR, ord("}"), 1)
+        wait("保留画面")
+        check("syntax-error", (52, 48, 104))
+        v.command("undo")
+        wait("已保留控件")
         v.press(key.VK_HOME)
         win32gui.PostMessage(v.window, key.WM_CHAR, 32, 1)
         wait("已保留控件")
