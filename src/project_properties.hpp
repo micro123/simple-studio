@@ -31,6 +31,14 @@ namespace StudioProject
 
     Fields inspect(const Index &index);
 
+    struct ResourceUse
+    {
+        str           key;
+        UiSourceRange call, literal;
+    };
+
+    std::vector<ResourceUse> resource_uses(const UiSourceBuffer &doc);
+
     struct Value
     {
         str                                       location, text;

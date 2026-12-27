@@ -126,3 +126,33 @@ python -B tests/isolated_win32.py tests/project_resources_win32.py $exe build-m6
 - [报表示例](../examples/collections/Main.gui)的选区属性可追加选项或系列，按编号搜索名称、稳定键、数值、颜色、类型、上移和删除。实测追加上周、重复键拒绝和原位修正、上移、删除、撤销。给支出折线追加收入柱形，设置 4、5、3。首次图例同色，调整后实看橙线和蓝柱，能辨认两条图例。示例的标题引用 Caption 并覆盖字号。选中 Border 可应用横向或纵向渐变画刷。
 - 为树追加 RecordRow 行模板，为列表追加 NoRecords 空态模板，实看树缩进、滚动定位、属性、源码选区、焦点与重开画布。列表滚出首屏后使用方向键进入。复跑表格、页签和菜单三类子项。模板使用同文件已有组件，覆盖声明、保存及撤销，不证明业务数据源逐行实例化。静态选项用字符串键，图表使用从零开始等距的直角坐标系列，绑定表达式不改写。图表较宽时在纯画布看整图，拆分视图按视口裁切。
 - Studio CTest 12/12。框架 native_gui_source、native_gui_designer_document、native_gui_runtime_ui 通过，MSVC 编译与 Clang 公开头检查通过，仍有既有 DLL 声明警告。第一次框架运行缺少 DLL，补入同批运行库目录后复验。未运行物理缩放矩阵或其他平台。
+
+## M44.3 主题与资源目录
+
+Studio 222b9a5 加本节改动，libsimple 17d9ef52。Windows 11 x64、MSVC Release、144 DPI。设计或拆分视图中，单选控件，点击属性面板的“主题”。搜索颜色、字体、图标、图片、主题文件、译文、共享组件或预览配置。选择“引用”可定位文件和行。组件定位到声明，预览配置打开 JSON，翻译项目仍用已有的资源与译文入口编译和定位。图片及图标选中后在值框右侧预览。用带引号的项目相对路径替换资产，点“应用”保存主题值。
+
+“重命名资源”针对共享主题键。复用 UiSourceBuffer 的词法单元和源码事务，覆盖入口、主题 pages 所列页面及其导入，匹配样式与控件中的字面量调用。保留注释和无关文本。生成的主题与页面分别出现在文档标签中，逐文件撤销、核对及保存。关闭前应核对全部草稿，部分保存会暂时留下不匹配的引用。动态键、清单外页面、脚本以及翻译项目里的标识不自动改名。文件改路径使用资产替换，不移动磁盘文件。
+
+### 复跑
+
+从 Studio 根目录运行。安装到独立目录，使用 Windows 独立桌面上的实窗与 PrintWindow。自编辑用例的输出目录每次使用新名称。
+
+```powershell
+cmake --build build-m6 --target simple-studio studio-project-tests
+ctest --test-dir build-m6 --output-on-failure
+$out = 'build-m6/m44check'
+cmake --install build-m6 --prefix "$out/install"
+$exe = "$out/install/bin/simple-studio.exe"
+python -B tests/isolated_win32.py tests/resource_catalog_win32.py $exe "$out/catalog-install"
+python -B tests/isolated_win32.py tests/project_properties_win32.py $exe "$out/install/bin/simple-i18n.exe"
+python -B tests/isolated_win32.py tests/project_resources_win32.py $exe -
+python -B tests/isolated_win32.py tests/self_host_win32.py $exe "$out/self-install"
+python -B tests/isolated_win32.py tests/project_theme_win32.py build-m6/simple-studio.exe
+```
+
+### 实窗与限制
+
+- 深浅主题分别检索字体、英文译文、共享组件、预览配置、缺失文件和颜色引用。实看筛选焦点、候选高亮、样式及属性引用行号，Esc 返回画布，Enter 打开值框或配置。PNG 横图和 ICO 方图等比显示，焦点与输入值清楚，缩略图未遮挡下方应用按钮。用鼠标点击应用，将青绿色图块换成橙色，保存重开后核对画布颜色与树选区。
+- 测试先重现另一页的本地资源已占用新键时仍生成草稿。将同名检查从入口扩展到每个列出的页面。再测主题键重复、引用页语法错误、另一页本地键遮蔽和导入缺失，均提示原因且未写盘。修复导入后，将 accent 改成 primary，核对深浅两组定义、命名样式、带注释的调用、另一页和导入组件。主题撤销重做后逐文件保存，原注释保留。
+- 缩略图实测 PNG 和 ICO，未逐种验证其他格式。资源目录按当前预览语言和主题展示。窄标签组横向滚动时首个标签可能只显示尾部，可通过快速打开定位。独立桌面未测系统指针悬停。安装回归只覆盖本次受影响的工作流。
+- Studio CTest 12/12。构建树复跑主题、属性与资源。安装版通过资源目录、属性编辑、翻译定位和自编辑撤销、重做、保存、重建与重开。原四边对齐用例仍按上下两排取样，曾把右侧标签测成偏离中心。按当前单排布局分别检查左、上、右、下，沿用原容差，深浅主题实看四个标签与数值均可辨认。

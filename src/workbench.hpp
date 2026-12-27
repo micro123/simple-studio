@@ -308,6 +308,8 @@ namespace StudioProject
         std::optional<bool>  preview_dark;
         std::optional<str>   preview_language;
         std::optional<Value> theme_edit;
+        ImageView           *resource_thumbnail {};
+        void                 rename_resource(std::filesystem::path theme, str key, str replacement);
         void                 compile_translations();
         void                 start_tool(str title, std::function<Result<str>(StopToken)> job,
                                         std::function<void(Result<str>)> complete = {});

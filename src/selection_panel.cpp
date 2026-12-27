@@ -132,6 +132,8 @@ namespace StudioProject
     void Workbench::show_attribute()
     {
         theme_edit.reset();
+        take(resource_thumbnail->set_visibility(Visibility::Collapsed));
+        take(resource_thumbnail->set_source(""));
         origin.reset();
         attribute_color->close_palette();
         attribute_color->cancel_edit();

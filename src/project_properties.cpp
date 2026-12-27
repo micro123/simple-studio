@@ -7,6 +7,41 @@ namespace StudioProject
 {
     using namespace StudioProfile;
 
+    std::vector<ResourceUse> resource_uses(const UiSourceBuffer &doc)
+    {
+        std::vector<ResourceUse> uses;
+        auto                     tokens = doc.tokens();
+        std::erase_if(tokens,
+                      [](const auto &token)
+                      {
+                          return token.kind == UiSourceTokenKind::Comment;
+                      });
+        auto text = [&](const UiSourceToken &token)
+        {
+            auto range = token.range;
+            return std::string_view(doc.text()).substr(range.begin, range.end - range.begin);
+        };
+        for (auto it = tokens.begin(); tokens.end() - it >= 4; ++it)
+        {
+            if (text(*it).compare("resource") != 0 || (it != tokens.begin() && text(it[-1]).compare(".") == 0) ||
+                text(it[1]).compare("(") != 0 || it[2].kind != UiSourceTokenKind::String ||
+                text(it[3]).compare(")") != 0)
+            {
+                continue;
+            }
+            auto literal = Json::parse(text(it[2]), nullptr, false);
+            if (literal.is_string())
+            {
+                uses.push_back({
+                    literal.get<str>(),
+                    {it->range.begin, it[3].range.end},
+                    it[2].range
+                });
+            }
+        }
+        return uses;
+    }
+
     Fields inspect(const Index &index)
     {
         Fields result;
@@ -34,12 +69,7 @@ namespace StudioProject
             {
                 result.incomplete = true;
             }
-            auto tokens = doc.tokens();
-            std::erase_if(tokens,
-                          [](const auto &token)
-                          {
-                              return token.kind == UiSourceTokenKind::Comment;
-                          });
+            auto resources = resource_uses(doc);
             auto slice = [&](UiSourceRange range)
             {
                 return std::string_view(doc.text()).substr(range.begin, range.end - range.begin);
@@ -104,35 +134,20 @@ namespace StudioProject
                             });
                         }
                     }
-                    // Use the public lexer so strings, comments and member calls never count as resource reads.
-                    auto first = std::ranges::lower_bound(tokens,
-                                                          range.begin,
-                                                          {},
-                                                          [](auto &t)
-                                                          {
-                                                              return t.range.begin;
-                                                          });
-                    for (auto it = first; tokens.end() - it >= 4 && it[3].range.end <= range.end; ++it)
+                    for (auto it = std::ranges::lower_bound(resources, range.begin, {},
+                                                            [](const auto &use)
+                                                            {
+                                                                return use.call.begin;
+                                                            });
+                         it != resources.end() && it->call.end <= range.end;
+                         ++it)
                     {
-                        if (slice(it->range).compare("resource") != 0 ||
-                            (it != first && slice(it[-1].range).compare(".") == 0) ||
-                            slice(it[1].range).compare("(") != 0 || it[2].kind != UiSourceTokenKind::String ||
-                            slice(it[3].range).compare(")") != 0)
-                        {
-                            continue;
-                        }
-                        auto literal = Json::parse(slice(it[2].range), nullptr, false);
-                        if (!literal.is_string())
-                        {
-                            continue;
-                        }
-                        auto key = literal.get<str>();
                         rows.push_back({
                             Kind::Resource,
-                            {id, {it->range.begin, it[3].range.end}},
+                            {id, it->call},
                             node.id,
-                            key,
-                            key
+                            it->key,
+                            it->key
                         });
                     }
                 }

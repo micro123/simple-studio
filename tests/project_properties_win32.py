@@ -25,7 +25,7 @@ def check_row_alignment(view, cells, *, max_spread_px=None):
         background = frame.getpixel((x, y))
         ink = (
             frame.crop((x, y, end, bottom))
-            .point(lambda value: 255 if abs(value - background) > 45 else 0)
+            .point(lambda value, bg=background: 255 if abs(value - bg) > 45 else 0)
             .getbbox()
         )
         assert ink, label
@@ -99,13 +99,16 @@ def exercise(exe, root, light):
         view.click(758, 335)
         wait("panel=Panel.Padding")
         time.sleep(0.25)
+        capture(view).save(exe.parent / f"property-insets-{light}.png")
         check_row_alignment(
             view,
             [
                 ("Gap", 762, 806, 309),
                 ("14", 886, 961, 309),
-                ("Left", 770, 803, 376),
-                ("Right", 923, 952, 376),
+                ("Left", 766, 782, 362),
+                ("Top", 844, 860, 362),
+                ("Right", 922, 938, 362),
+                ("Bottom", 1000, 1016, 362),
             ],
         )
         replace(920, 309, "8")

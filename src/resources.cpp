@@ -153,6 +153,235 @@ namespace StudioProject
             });
     }
 
+    void Workbench::rename_resource(fs::path theme, str key, str replacement)
+    {
+        using namespace StudioProfile;
+        auto catalog = read_theme(root, theme);
+        if (!catalog)
+        {
+            note(catalog.error().message);
+            return;
+        }
+        std::set<fs::path> pages {entry};
+        if (catalog->contains("pages"))
+        {
+            const auto &listed = catalog->at("pages");
+            if (!listed.is_array() || !std::ranges::all_of(listed,
+                                                           [](const Json &page)
+                                                           {
+                                                               return page.is_string();
+                                                           }))
+            {
+                note("主题页索引无效");
+                return;
+            }
+            for (const auto &page : listed)
+            {
+                pages.insert(page.get<fs::path>());
+            }
+        }
+        auto shadows = [&](const Json &dict)
+        {
+            return dict.contains(key) || dict.contains(replacement);
+        };
+        std::map<str, size_t> indexed;
+        for (size_t id = 0; id < index.files.size(); ++id)
+        {
+            indexed.emplace(index.files[id].name, id);
+        }
+        str               theme_name = Path {theme.native()}.path();
+        std::set<str>     targets {theme_name};
+        std::vector<File> additional;
+        for (const auto &page : pages)
+        {
+            auto other = StudioProject::read(root, page);
+            if (!other)
+            {
+                note("无法核对引用页    " + Path {page.native()}.path());
+                return;
+            }
+            auto config = StudioProfile::read(root, page);
+            if (!config || (config->contains("theme") && config->at("theme").get<fs::path>() != theme))
+            {
+                note("请核对页面主题配置    " + other->files.front().name);
+                return;
+            }
+            if ((config->contains("resources") && shadows(config->at("resources"))) ||
+                (config->contains("languages") && std::ranges::any_of(config->at("languages"), shadows)))
+            {
+                note("页面资源或译文存在同名键    " + other->files.front().name);
+                return;
+            }
+            // Imported symbol positions are local to this page's index.
+            auto                first = additional.size();
+            std::vector<size_t> ids;
+            for (auto &file : other->files)
+            {
+                for (const auto &[path, symbol] : file.imports)
+                {
+                    if (!symbol.target)
+                    {
+                        note("无法核对导入    " + file.name + "    " + path);
+                        return;
+                    }
+                }
+                targets.insert(file.name);
+                auto [it, inserted] = indexed.emplace(file.name, index.files.size() + additional.size());
+                ids.push_back(it->second);
+                if (inserted)
+                {
+                    additional.push_back(std::move(file));
+                }
+            }
+            for (size_t id = first; id < additional.size(); ++id)
+            {
+                for (auto &[_, symbol] : additional[id].imports)
+                {
+                    symbol.target->file = ids.at(symbol.target->file);
+                }
+            }
+        }
+        std::map<str, std::vector<UiSourceReplacement>> edits;
+        for (const auto &name : targets)
+        {
+            auto path = local(root, fs::u8path(name));
+            if (!path)
+            {
+                note(path.error().message);
+                return;
+            }
+            auto source = NativeDesigner::SourceFile::open(*path);
+            if (!source)
+            {
+                note(source.error().message);
+                return;
+            }
+            const auto &doc   = *source->document();
+            auto        found = std::ranges::find(index.files, name, &File::name);
+            if (found != index.files.end() && !found->reopen &&
+                (found->session.document()->dirty() || found->session.document()->text() != doc.text()))
+            {
+                note("请先保存或重载    " + name);
+                return;
+            }
+            auto replace_key = [&](UiSourceRange range)
+            {
+                edits[name].push_back(
+                    {range, doc.text().substr(range.begin, range.end - range.begin), Json(replacement).dump()});
+            };
+            if (name == theme_name)
+            {
+                auto current = parse_object(doc.text());
+                if (!current || *current != *catalog)
+                {
+                    note("主题已变化");
+                    return;
+                }
+                const auto tokens = doc.tokens();
+                for (auto group : {"light", "dark", "assets"})
+                {
+                    auto &dict = current->at(group);
+                    if (dict.contains(replacement))
+                    {
+                        note("资源键已存在");
+                        return;
+                    }
+                    if (!dict.contains(key))
+                    {
+                        continue;
+                    }
+                    auto count = edits[name].size();
+                    for (const auto &token : tokens)
+                    {
+                        if (token.kind != UiSourceTokenKind::String || token.range.begin < dict.start_pos() ||
+                            token.range.end > dict.end_pos())
+                        {
+                            continue;
+                        }
+                        auto pos = doc.text().find_first_not_of(" \t\r\n", token.range.end);
+                        if (pos != str::npos && doc.text()[pos] == ':' &&
+                            Json::parse(doc.text().substr(token.range.begin, token.range.end - token.range.begin),
+                                        nullptr,
+                                        false) == key)
+                        {
+                            replace_key(token.range);
+                            break;
+                        }
+                    }
+                    if (edits[name].size() == count)
+                    {
+                        note("无法定位主题键");
+                        return;
+                    }
+                }
+            }
+            else
+            {
+                if (!doc.snapshot())
+                {
+                    note("请先修复页面    " + name);
+                    return;
+                }
+                for (auto &use : resource_uses(doc))
+                {
+                    if (use.key == key)
+                    {
+                        replace_key(use.literal);
+                    }
+                }
+            }
+        }
+        if (!edits.contains(theme_name))
+        {
+            note("无法定位主题键");
+            return;
+        }
+        if (!additional.empty())
+        {
+            for (auto &file : additional)
+            {
+                index.files.push_back(std::move(file));
+            }
+            index.rebuild();
+            refresh_files();
+        }
+        select_view(false, false);
+        std::vector<size_t> opened;
+        for (auto &[name, changes] : edits)
+        {
+            open_local(name);
+            if (!active || index.files[*active].name != name)
+            {
+                note("未打开目标    " + name);
+                return;
+            }
+            opened.push_back(*active);
+        }
+        size_t applied = 0;
+        for (auto id : opened)
+        {
+            auto &file = index.files[id];
+            auto &doc  = *file.session.document();
+            if (auto status = doc.apply(doc.revision(), edits.at(file.name)); !status)
+            {
+                for (size_t n = 0; n < applied; ++n)
+                {
+                    (void)index.files[opened[n]].session.document()->undo();
+                }
+                note(status.error().message);
+                return;
+            }
+            ++applied;
+        }
+        for (auto id : opened)
+        {
+            take(tabs.at(id).editor->synchronize_document());
+        }
+        edited = true;
+        window.invalidate_close_approval();
+        note(std::format("已生成 {} 份资源草稿，请逐一核对保存", edits.size()));
+    }
+
     void Workbench::browse_resources()
     {
         if (!active || window.has_text_composition())

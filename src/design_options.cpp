@@ -1368,6 +1368,96 @@ namespace StudioProject
                         });
                 }
             }
+            auto profile = Path {fs::path(entry).replace_extension(".preview.json").native()}.path();
+            if (StudioProfile::local(root, fs::u8path(profile)))
+            {
+                add("预览配置", profile,
+                    [this, profile]
+                    {
+                        open_local(profile);
+                    });
+            }
+            for (size_t id = 0; id < index.files.size(); ++id)
+            {
+                const auto &file = index.files[id];
+                if (!file.page())
+                {
+                    continue;
+                }
+                if (auto parsed = file.session.document()->snapshot())
+                {
+                    for (const auto &component : parsed->components)
+                    {
+                        add("共享组件    " + component.name, file.name + " · 定位定义",
+                            [this, id, range = component.name_range]
+                            {
+                                toggle_design();
+                                open(id, range, true);
+                            });
+                    }
+                }
+            }
+            for (const auto &field : inspect(index).rows)
+            {
+                if (field.kind != Kind::Translation)
+                {
+                    continue;
+                }
+                auto result = lookup(index, field, root, preview_dark, preview_language, dark);
+                add("译文    " + field.title, result ? result->caption : result.error().message,
+                    [this, site = field.site]
+                    {
+                        toggle_design();
+                        open(site.file, site.range, true);
+                        sync_properties(true);
+                    });
+            }
+            if (config.contains("languages"))
+            {
+                for (auto &[language, dict] : config.at("languages").items())
+                {
+                    for (auto &[key, value] : dict.items())
+                    {
+                        add("译文    " + language + "    " + key, value.dump(),
+                            [this, profile]
+                            {
+                                open_local(profile);
+                            });
+                    }
+                }
+            }
+            if (config.contains("resources"))
+            {
+                for (auto &[key, value] : config.at("resources").items())
+                {
+                    add("页面资源    " + key, value.dump(),
+                        [this, profile]
+                        {
+                            open_local(profile);
+                        });
+                }
+            }
+            auto resolved = StudioProfile::resources(
+                root, config, preview_language.value_or(config.value("language", str("en"))), night);
+            for (size_t id = 0; id < index.files.size(); ++id)
+            {
+                const auto &file = index.files[id];
+                if (!file.page())
+                {
+                    continue;
+                }
+                for (auto &use : resource_uses(*file.session.document()))
+                {
+                    auto prefix = std::string_view(file.session.document()->text()).substr(0, use.call.begin);
+                    add((resolved && resolved->contains(use.key) ? "引用    " : "缺失引用    ") + use.key,
+                        std::format("{}    第 {} 行", file.name, 1 + std::ranges::count(prefix, '\n')),
+                        [this, id, range = use.call]
+                        {
+                            toggle_design();
+                            open(id, range, true);
+                        });
+                }
+            }
             if (config.contains("theme"))
             {
                 auto path    = config.at("theme").get<fs::path>();
@@ -1377,34 +1467,26 @@ namespace StudioProject
                     note(catalog.error().message);
                     return;
                 }
+                add("主题文件", Path {path.native()}.path(),
+                    [this, path]
+                    {
+                        open_local(Path {path.native()}.path());
+                    });
                 std::map<str, std::set<str>> pages;
                 auto                         collect = [&](const Index &source, const str &page)
                 {
-                    for (const auto &field : inspect(source).rows)
+                    for (const auto &file : source.files)
                     {
-                        if (field.kind == Kind::Resource)
+                        if (file.page())
                         {
-                            pages[field.key].insert(page);
+                            for (const auto &use : resource_uses(*file.session.document()))
+                            {
+                                pages[use.key].insert(page);
+                            }
                         }
                     }
                 };
                 collect(index, index.files.front().name);
-                for (const auto &field : inspect(index).rows)
-                {
-                    if (field.kind != Kind::Resource)
-                    {
-                        continue;
-                    }
-                    const auto &file = index.files[field.site.file];
-                    auto prefix = std::string_view(file.session.document()->text()).substr(0, field.site.range.begin);
-                    add("引用    " + field.key,
-                        std::format("{}    第 {} 行", file.name, 1 + std::ranges::count(prefix, '\n')),
-                        [this, site = field.site]
-                        {
-                            toggle_design();
-                            open(site.file, site.range, true);
-                        });
-                }
                 bool incomplete = false;
                 if (catalog->contains("pages") && catalog->at("pages").is_array())
                 {
@@ -1443,6 +1525,14 @@ namespace StudioProject
                             affected += " · 索引不完整";
                         }
                         auto label = "主题    " + key;
+                        if (item.is_string() && item.get_ref<const str &>().starts_with("#"))
+                        {
+                            label += "    颜色";
+                        }
+                        if (key == "family" || key == "font")
+                        {
+                            label += "    字体";
+                        }
                         if (group == "assets")
                         {
                             const auto ext = item.get<fs::path>().extension();
@@ -1474,7 +1564,24 @@ namespace StudioProject
                                 take(attribute_input->set_visibility(color ? Visibility::Collapsed
                                                                            : Visibility::Visible));
                                 auto layout        = attribute_input->layout();
-                                layout.column_span = 2;
+                                auto ext = group == "assets" ? token.get<fs::path>().extension() : fs::path {};
+                                bool thumbnail =
+                                    std::set<fs::path> {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".webp"}
+                                        .contains(ext);
+                                str image;
+                                if (thumbnail)
+                                {
+                                    auto asset = StudioProfile::local(root, token.get<fs::path>());
+                                    if (asset)
+                                    {
+                                        image = asset->path();
+                                    }
+                                }
+                                thumbnail = !image.empty();
+                                take(resource_thumbnail->set_source(std::move(image)));
+                                take(resource_thumbnail->set_visibility(thumbnail ? Visibility::Visible
+                                                                                  : Visibility::Collapsed));
+                                layout.column_span = thumbnail ? 1 : 2;
                                 take(attribute_input->set_layout(layout));
                                 take(attribute_input->set_read_only(false));
                                 take(attribute_input->set_text(theme_edit->text));
@@ -1487,6 +1594,37 @@ namespace StudioProject
                                 take(attribute_input->select({0, theme_edit->text.size()}));
                                 note("编辑 " + group + "." + key + "    JSON 值 · 应用保存，重置取消    " + affected);
                             });
+                        if (group == "assets" && !label.starts_with("字体") &&
+                            StudioProfile::local(root, item.get<fs::path>()))
+                        {
+                            auto relative = Path {item.get<fs::path>().native()}.path();
+                            add("打开资源    " + key, relative,
+                                [this, relative]
+                                {
+                                    open_local(relative);
+                                });
+                        }
+                        if (selected.size() == 1)
+                        {
+                            add("重命名资源    " + key, "打开主题与引用页草稿，逐文件撤销和保存",
+                                [this, path, key]
+                                {
+                                    request_text("新资源键 · 生成草稿", key,
+                                                 [this, path, key](UiSourceBuffer &, const str &name) -> Status
+                                                 {
+                                                     if (name.empty() || name == key)
+                                                     {
+                                                         return StudioProfile::invalid("请输入不同的非空名称");
+                                                     }
+                                                     pending.push_back(
+                                                         [this, path, key, name]
+                                                         {
+                                                             rename_resource(path, key, name);
+                                                         });
+                                                     return {};
+                                                 });
+                                });
+                        }
                     }
                 }
             }

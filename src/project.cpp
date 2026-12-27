@@ -281,6 +281,7 @@ namespace StudioProject
         named(search_attribute, "AttributeSearch");
         named(attribute_input, "AttributeInput");
         named(attribute_color, "AttributeColor");
+        named(resource_thumbnail, "ResourceThumbnail");
         named(attribute_label, "AttributeLabel");
         named(attribute_status, "AttributeStatus");
         named(selection_label, "SelectionLabel");
