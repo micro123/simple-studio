@@ -50,17 +50,48 @@ class Provider(BaseHTTPRequestHandler):
         if last.get("content") == "后台问题":
             started.set()
             assert finish.wait(12)
-        if last.get("content") == "事件来源":
-            assert "project_query" in [t["name"] for t in body["tools"]]
+        if last.get("content") == "诊断构建":
+            names = {t["name"] for t in body["tools"]}
+            assert "studio_diagnose" in names and "project_query" not in names
             output = [
-                dict(
-                    type="function_call",
-                    name="project_query",
-                    arguments=json.dumps(
-                        dict(view="nodes", file="Main.gui", query="Increment", start=1)
+                {
+                    "type": "function_call",
+                    "name": "studio_diagnose",
+                    "arguments": json.dumps({"topic": "build"}),
+                    "call_id": "diag",
+                }
+            ]
+        elif last.get("call_id") == "diag":
+            assert not json.loads(last["output"])["connected"]
+            output = [
+                {
+                    "type": "message",
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": "工作台不可用，无法确认构建状态。",
+                        }
+                    ],
+                }
+            ]
+        elif last.get("content") == "事件来源":
+            assert "studio_diagnose" not in [t["name"] for t in body["tools"]]
+            assert "project_query" in [t["name"] for t in body["tools"]]
+            assert "仅可查询磁盘" in body["input"][0]["content"]
+            output = [
+                {
+                    "type": "function_call",
+                    "name": "project_query",
+                    "arguments": json.dumps(
+                        {
+                            "view": "nodes",
+                            "file": "Main.gui",
+                            "query": "Increment",
+                            "start": 1,
+                        }
                     ),
-                    call_id="event",
-                )
+                    "call_id": "event",
+                }
             ]
         elif last.get("call_id") == "event":
             event = json.loads(last["output"])["rows"][0]
@@ -72,7 +103,7 @@ class Provider(BaseHTTPRequestHandler):
                 + event["value"]["events"][0]
             )
             output = [
-                dict(type="message", content=[dict(type="output_text", text=text)])
+                {"type": "message", "content": [{"type": "output_text", "text": text}]}
             ]
         elif last.get("content") == "长回答":
             output = [
@@ -371,6 +402,18 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         )
         expect(p.locator("#inspect")).not_to_be_checked()
         shot("event")
+        expect(p.locator("#diagnose")).to_be_hidden()
+        click("project")
+        click("diagnose")
+        click("preview")
+        expect(p.locator("#content")).to_contain_text("调试栈与变量")
+        shot("consent")
+        click("ok")
+        send("诊断构建")
+        answered()
+        expect(p.locator("#diagnose")).not_to_be_checked()
+        expect(p.locator("article")).to_contain_text("工作台不可用")
+        shot("diagnostics")
     browser.close()
     server.shutdown()
 print("Agent sessions and Web UI passed", len(requests), "local requests")

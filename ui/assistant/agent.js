@@ -159,6 +159,9 @@ function render(data) {
   $("preview").replaceChildren(icon("context"), node("span", target));
   $("preview").title = "查看上下文 · " + target;
   if (changed || done) $("inspect").checked = false;
+  if (changed || done) $("diagnose").checked = false;
+  $("reportAccess").hidden = !!scope;
+  $("diagnose").disabled = busy;
   $("inspect").disabled = busy;
   $("access").textContent = scope ? "查询本页（含未保存）" : "查询项目（含未保存）";
   $("attach").hidden = !scope;
@@ -205,6 +208,9 @@ function render(data) {
           .map(
             (t) =>
               ({
+                workbench_snapshot: "工作台快照",
+                studio_diagnose: "项目诊断",
+                project_query: "源码查询",
                 studio_control: "选区控件",
                 studio_help: "工作台指南",
                 gui_list_controls: "SDK 目录",
@@ -286,6 +292,7 @@ $("send").onclick = async () => {
     : act("send", {
         chat,
         inspect: $("inspect").checked,
+        diagnose: $("diagnose").checked,
         question: $("question").value,
         files: attachments.get(chat) || [],
       }));
@@ -375,6 +382,14 @@ $("preview").onclick = async () => {
               : "本轮工具可读取项目的 GUI、脚本、C++ 源码、清单、工作台选区及未保存修改。"
             : "本轮未开放源码查询。",
         ),
+        ...($("diagnose").checked
+          ? [
+              node(
+                "p",
+                "本轮可发送项目的运行控件、日志、异常、调试栈与变量、构建和发布状态。发送前请确认不含敏感数据。",
+              ),
+            ]
+          : []),
         node("pre", JSON.stringify(summary, null, 2)),
         node("p", files.length ? "额外发送完整源码：" + files.join("、") : "未附带源码。"),
       ],

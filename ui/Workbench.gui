@@ -333,6 +333,12 @@ component Main {
                 DockLayout Documents { Grid.Row: 3; Grid.Column: 0; Style: "Paper"; }
             }
         }
+        ContextMenu InspectorAsk { Style: "Side"; }
+        ContextMenu BindAsk { Style: "Side"; }
+        ContextMenu EventAsk { Style: "Side"; }
+        ContextMenu ThemeAsk { Style: "Side"; }
+        ContextMenu OutputAsk { Style: "Side"; }
+        ContextMenu RunAsk { Style: "Side"; }
         ContextMenu SourceAsk { Style: "Side"; }
         ContextMenu FileAsk { Style: "Side"; }
         ContextMenu PropertyAsk { Style: "Side"; }

@@ -350,6 +350,7 @@ if(WIN32 AND TARGET studio-script-examples)
     VERBATIM)
   add_custom_target(studio-knowledge DEPENDS "${studio_knowledge}")
   add_dependencies(simple-studio studio-knowledge)
+  install(FILES docs/assistant.md DESTINATION "${CMAKE_INSTALL_DATADIR}/simple-studio")
   install(FILES "${studio_knowledge}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
   install(TARGETS studio-author studio-script-editor RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(FILES "${STUDIO_LIBSIMPLE_SOURCE_DIR}/tools/automation/native_gui_automation.py"

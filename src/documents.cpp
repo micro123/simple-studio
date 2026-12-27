@@ -363,16 +363,16 @@ namespace StudioProject
         note(issue.message.substr(0, issue.message.find('\n')));
     }
 
-    void Workbench::show_issues()
+    std::vector<Workbench::Issue> Workbench::current_issues() const
     {
-        std::erase_if(issues,
+        auto items = issues;
+        std::erase_if(items,
                       [&](auto &item)
                       {
                           auto file = std::ranges::find(index.files, item.name, &File::name);
                           return file == index.files.end() || file->session.document() != item.document ||
                                  item.document->revision() != item.version;
                       });
-        auto items = issues;
         for (auto &file : index.files)
         {
             if (!file.page())
@@ -395,6 +395,12 @@ namespace StudioProject
                 }
             }
         }
+        return items;
+    }
+
+    void Workbench::show_issues()
+    {
+        auto items = current_issues();
         if (items.empty())
         {
             note("没有当前版本的问题");
@@ -479,6 +485,7 @@ namespace StudioProject
                 "检查或构建已保存的工程。Python / Lua 同步动作，例如 add 36,38 [] | "
                 "self.draft。0 停在入口。单步进入，Ctrl+F11 越过。\n输入控件名后按 Ctrl+Shift+F10 运行取样。"));
             take(workspace->register_item(std::move(pane)));
+            take(output_ask->attach_to(*console.output));
             auto moved = workspace->move("main", {"console"}, "main",
                                          {.group = "editors", .side = Docking::Side::Bottom}, workspace->revision());
             if (!moved)

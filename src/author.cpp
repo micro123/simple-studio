@@ -28,7 +28,13 @@ try
         take(channel.client_handshake(
             {protocol, 1, 1, desc.endpoint_id, Process::identity().value_or(ProcessIdentity {}), {}, limit}, deadline));
         auto session = take(IpcRequestSession::create_client(std::move(channel)));
-        auto scope   = request.at("scope").get<str>();
+        auto scope =
+            Json {
+                {"scope", request.at("scope")},
+                {"inspect", request.value("inspect", true)},
+                {"diagnose", request.value("diagnose", false)}
+        }
+                .dump();
         auto reply   = take(session.request({scope.begin(), scope.end()}, deadline));
         if (reply.status != IpcRequestStatus::Success)
         {

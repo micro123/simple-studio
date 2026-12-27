@@ -25,15 +25,19 @@ class Provider(BaseHTTPRequestHandler):
         assert self.path == "/v1/responses"
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert all(t["strict"] for t in body["tools"])
+        if self.server.diagnostics_only:
+            assert not {"project_query", "workbench_snapshot"}.intersection(
+                t["name"] for t in body["tools"]
+            )
         last = body["input"][-1]
         if last.get("role") == "user":
             output = [
-                dict(
-                    type="function_call",
-                    name=name,
-                    arguments=json.dumps(args),
-                    call_id=str(i),
-                )
+                {
+                    "type": "function_call",
+                    "name": name,
+                    "arguments": json.dumps(args),
+                    "call_id": str(i),
+                }
                 for i, (name, args) in enumerate(self.server.calls)
             ]
         else:
@@ -55,35 +59,36 @@ class Provider(BaseHTTPRequestHandler):
                 else:
                     lines.append(text)
             output = [
-                dict(
-                    type="message",
-                    content=[
-                        dict(type="output_text", text="\n".join(lines) or "无匹配")
+                {
+                    "type": "message",
+                    "content": [
+                        {"type": "output_text", "text": "\n".join(lines) or "无匹配"}
                     ],
-                )
+                }
             ]
-        data = json.dumps(dict(status="completed", output=output)).encode()
+        data = json.dumps({"status": "completed", "output": output}).encode()
         self.send_response(200)
         self.end_headers()
         self.wfile.write(data)
 
 
 def project(view, query="", file="", start=1):
-    return "project_query", dict(view=view, file=file, query=query, start=start)
+    return "project_query", {"view": view, "file": file, "query": query, "start": start}
 
 
 def ask(root, question, calls, scope="", **grant):
+    server.diagnostics_only = not grant.get("inspect", True)
     server.calls = calls
     server.results = []
     result = subprocess.run(
         [python, "-I", "-B", kit / "tools/studio_assistant.py"],
         input=json.dumps(
-            dict(
-                model="fixture",
-                base=f"http://127.0.0.1:{server.server_port}/v1",
-                context="{}",
-                messages=[dict(role="user", content=question)],
-            )
+            {
+                "model": "fixture",
+                "base": f"http://127.0.0.1:{server.server_port}/v1",
+                "context": "{}",
+                "messages": [{"role": "user", "content": question}],
+            }
         ).encode(),
         env=dict(
             os.environ,
@@ -112,6 +117,23 @@ if __name__ == "__main__":
         threading.Thread(target=server.serve_forever, daemon=True).start()
         root = Path(temp).resolve()
         books = shutil.copytree(kit / "examples/books", root / "books")
+        for label, control, member in [
+            ("账本切换账户", "Button", "Click"),
+            ("播放器输出设备", "ComboBox", ""),
+            ("分析页分列", "Grid", "ColumnSpec"),
+            ("工作台属性表", "PropertyGrid", ""),
+        ]:
+            (result,) = ask(
+                books,
+                label + " 用到的 " + control + " " + member + " 如何声明？",
+                [("gui_describe_control", {"control": control, "member": member})],
+                inspect=False,
+            )
+            assert not result.get("error") and (
+                result.get("property")
+                or result.get("event")
+                or result.get("description")
+            ), result
         gui, code, component, window = ask(
             books,
             "切换账户调用哪个动作？提示组件在哪里？",
@@ -126,6 +148,25 @@ if __name__ == "__main__":
         assert code["rows"][0]["kind"] == "action" and window["rows"]
         assert "Notice.gui" in str(component) and "reference" in str(component), (
             component
+        )
+        (books / "rules.py").unlink()
+        cfg = json.loads((books / "studio.json").read_bytes())
+        cfg["configuration"] = "Debug"
+        (books / "studio.json").write_text(json.dumps(cfg))
+        release, offline = ask(
+            books,
+            "为什么不能发布？",
+            [
+                ("studio_diagnose", {"topic": "release"}),
+                ("studio_diagnose", {"topic": "console"}),
+            ],
+            inspect=False,
+            diagnose=True,
+        )
+        assert (
+            "rules.py" in str(release["issues"])
+            and "Release" in str(release["issues"])
+            and not offline["connected"]
         )
         page, other, escape, sibling = ask(
             books,

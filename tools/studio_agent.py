@@ -192,7 +192,7 @@ class Agent:
             "provider": self.provider,
         }
 
-    def send(self, chat, question, files, inspect):
+    def send(self, chat, question, files, inspect, diagnose):
         scope = self.scope(chat)
         if scope and scope not in self.pages:
             raise ValueError("关联文件已移除")
@@ -248,10 +248,19 @@ class Agent:
             ),
         )
         env["STUDIO_ASSISTANT_SCOPE"] = "null"
-        if inspect:
-            label += " · 只读查询"
+        if diagnose and scope:
+            raise ValueError("诊断只允许在项目会话使用")
+        if inspect or diagnose:
+            label += (" · 源码查询" if inspect else "") + (
+                " · 项目诊断" if diagnose else ""
+            )
             env["STUDIO_ASSISTANT_SCOPE"] = json.dumps(
-                dict(root=str(self.root), scope=scope)
+                {
+                    "root": str(self.root),
+                    "scope": scope,
+                    "inspect": inspect,
+                    "diagnose": diagnose,
+                }
             )
         worker = subprocess.Popen(
             [sys.executable, "-I", "-B", WORKER],
@@ -334,7 +343,11 @@ class Agent:
             self.select(scope if scope in self.pages else "")
         elif op == "send":
             self.send(
-                chat, req["question"].strip(), req["files"], req.get("inspect") is True
+                chat,
+                req["question"].strip(),
+                req["files"],
+                req.get("inspect") is True,
+                req.get("diagnose") is True,
             )
         elif op == "stop":
             if chat in self.jobs:

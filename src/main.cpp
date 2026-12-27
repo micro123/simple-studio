@@ -1169,6 +1169,60 @@ namespace
         }
 
     public:
+        nlohmann::json assistant_sample() const
+        {
+            if (!pinned || !current.tree)
+            {
+                return nullptr;
+            }
+            const auto    &sample = *current.tree;
+            nlohmann::json result = {
+                {"source",         "runtime:inspector"   },
+                {"scene",          sample.scene          },
+                {"sequence",       sample.sequence       },
+                {"submitted",      sample.submitted      },
+                {"window",         u64(sample.window)    },
+                {"windowCount",    current.windows.size()},
+                {"nodeCount",      sample.nodes.size()   },
+                {"truncated",      sample.truncated      },
+                {"refreshPending", bool(task)            }
+            };
+            auto chosen = selected();
+            for (const auto &node : sample.nodes)
+            {
+                if (&node != chosen && (node.name.empty() || result["controls"].size() >= 80))
+                {
+                    continue;
+                }
+                nlohmann::json item = {
+                    {"id",      node.id                                                              },
+                    {"parent",  node.parent                                                          },
+                    {"control", StudioLayout::identity(node)                                         },
+                    {"layout",  StudioLayout::geometry(node).summary                                 },
+                    {"bounds",  {node.bounds.x, node.bounds.y, node.bounds.width, node.bounds.height}},
+                    {"clip",    {node.clip.x, node.clip.y, node.clip.width, node.clip.height}        },
+                    {"file",    Path {node.source.file}.filename()                                   },
+                    {"line",    node.source.line                                                     }
+                };
+                for (const auto &binding : node.bindings)
+                {
+                    item["bindings"].push_back({
+                        {"property",    binding.property              },
+                        {"line",        binding.source.line           },
+                        {"evaluations", binding.state.evaluations     },
+                        {"error",       binding.last_error.has_value()},
+                        {"draft",       binding.edit_blocked          }
+                    });
+                }
+                if (&node == chosen)
+                {
+                    result["selected"] = item;
+                }
+                result["controls"].push_back(std::move(item));
+            }
+            return result;
+        }
+
         void bind_candidate(str id, str name, std::shared_ptr<InspectionClient> client,
                             std::optional<AutomationNode> failure)
         {
@@ -1686,6 +1740,10 @@ try
             {
                 embedded = std::make_unique<Studio>(*app, app->window(), &workbench, "", "native-gui", verbose, light,
                                                     subtree, directory, workbench.inspector_pane);
+                workbench.inspect_snapshot = [&]
+                {
+                    return embedded->assistant_sample();
+                };
             };
             if (auto_preview && !entry.empty())
             {

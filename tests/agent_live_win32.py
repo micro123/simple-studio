@@ -6,13 +6,13 @@ import shutil
 import sys
 import threading
 import time
-from pathlib import Path
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
+import agent_project as qa
 import win32con as key
 import win32gui
-import agent_project as qa
-from project_navigation_win32 import View, capture, launch, ctrl
+from project_navigation_win32 import View, capture, ctrl, launch
 
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 build, out = (Path(arg).resolve() for arg in sys.argv[1:3])
@@ -124,6 +124,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), qa.Provider) as qa.server:
         for x, y, name in [
             (100, 120, "tools"),
             (840, 577, "property"),
+            (951, 424, "bind"),
+            (1001, 424, "event"),
+            (1054, 424, "theme"),
             (624, 173, "canvas"),
             (141, 420, "file"),
         ]:
@@ -162,6 +165,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), qa.Provider) as qa.server:
                 assert (
                     shot["active"] == page and "component " in shot["selection"]["text"]
                 ), str(shot)[:250]
+                (reports,) = qa.ask(
+                    folder,
+                    "当前工作台有哪些问题？",
+                    [("studio_diagnose", {"topic": "problems"})],
+                    inspect=False,
+                    diagnose=True,
+                )
+                assert reports["connected"] and isinstance(reports["report"], list)
                 capture(v).save(out / (name + ".png"))
                 v.close()
                 assert proc.wait(6) == 0

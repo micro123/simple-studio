@@ -675,12 +675,8 @@ def required_files(app, cfg):
     return required
 
 
-def check(plan, cfg):
-    root = plan.root
+def manifest_errors(root, cfg, app, rows):
     errors = []
-    host = Path(cfg["host"] or HOST)
-    app = json.loads(plan.read("app.json"))
-    rows = assets(plan)["files"]
     keys = set()
     for row in rows:
         key = row["path"]
@@ -700,6 +696,14 @@ def check(plan, cfg):
         "counter.math"
     }:
         errors.append("服务依赖与 counter.math 模块不符")
+    return errors
+
+
+def check(plan, cfg):
+    root = plan.root
+    host = Path(cfg["host"] or HOST)
+    app = json.loads(plan.read("app.json"))
+    errors = manifest_errors(root, cfg, app, assets(plan)["files"])
     if cfg["kind"] != "native":
         if not host.is_file() or not os.access(host, os.X_OK):
             errors.append(f"studio.json host 不可执行 {host}")

@@ -45,15 +45,15 @@ def scripts(name, text):
 
 
 class Project:
-    def __init__(self, root, scope):
+    def __init__(self, root, scope, diagnose=False, inspect=True):
         self.root = Path(root)
         self.scope = scope
         self.files = {
             p.as_posix()
-            for p in gui_files(self.root)
+            for p in (gui_files(self.root) if inspect else ())
             if not scope or p.as_posix() == scope
         }
-        if not scope:
+        if inspect and not scope:
             for p in self.root.rglob("*"):
                 rel = p.relative_to(self.root)
                 if any(
@@ -72,9 +72,12 @@ class Project:
         self.pages = {}
         self.live = {}
         try:
-            snapshot = parse({}, workbench=str(root), scope=scope)
+            snapshot = parse(
+                {}, workbench=str(root), scope=scope, diagnose=diagnose, inspect=inspect
+            )
         except (OSError, ValueError):
             snapshot = {"connected": False, "source": "工作台不可用，仅磁盘"}
+        self.reports = snapshot.pop("reports", {})
         self.snapshot = snapshot
         for name, item in list(snapshot.get("documents", {}).items()):
             if name not in self.files:
@@ -91,6 +94,58 @@ class Project:
                 snapshot.pop(key, None)
         elif len(snapshot["selection"]["text"]) > 4000:
             snapshot["selection"]["text"] = snapshot["selection"]["text"][:4000] + "…"
+
+    def diagnose(self, topic):
+        if topic == "release":
+            import studio_project as projects
+            from release_panel import PROFILE, settings
+
+            try:
+                plan, profile, _ = settings(self.root)
+                cfg = projects.load(plan)
+                app = json.loads(plan.read("app.json"))
+                rows = projects.assets(plan)["files"]
+                errors = projects.manifest_errors(self.root, cfg, app, rows)
+                if cfg["configuration"] != "Release":
+                    errors.append("发布需切换到 Release")
+                for key in ("plan", "packages"):
+                    if profile.get(key):
+                        path = local(self.root, profile[key])
+                        if not (path.is_file() if key == "plan" else path.is_dir()):
+                            errors.append("缺少 " + key)
+                return {
+                    "source": "disk",
+                    "profile": PROFILE if plan.before[PROFILE] else "内置默认",
+                    "target": profile["target"],
+                    "version": profile["version"],
+                    "data": profile.get("data", "shared"),
+                    "logs": profile.get("logs", "full"),
+                    "configuration": cfg["configuration"],
+                    "kind": cfg["kind"],
+                    "entry": cfg["page"],
+                    "resources": len(rows),
+                    "issues": errors,
+                    "limits": "仅检查清单、资源、配置与计划，不验证外部环境或执行构建",
+                }
+            except (OSError, KeyError, TypeError, AttributeError, ValueError) as exc:
+                return {
+                    "source": "disk",
+                    "error": str(exc)
+                    if isinstance(exc, ValueError)
+                    else "工程或发布清单缺失或无效",
+                }
+        if not self.snapshot["connected"]:
+            return {"connected": False, "reason": "工作台不可用，无实时数据"}
+        data = self.reports.get(topic)
+        if data is None:
+            return {
+                "connected": True,
+                "available": False,
+                "reason": "本轮没有此取样，不能推断当前状态",
+            }
+        if topic == "console":
+            data["lastOutput"] = data["lastOutput"][-12000:]
+        return {"connected": True, "source": "workbench", "report": data}
 
     def read(self, name):
         if name not in self.versions:
@@ -176,9 +231,11 @@ class Project:
                                 (
                                     raw.count(b"\n", 0, b) + 1,
                                     "reference",
-                                    dict(
-                                        type=n, name=instance, definitions=definitions
-                                    ),
+                                    {
+                                        "type": n,
+                                        "name": instance,
+                                        "definitions": definitions,
+                                    },
                                 )
                             )
                 else:
@@ -212,15 +269,15 @@ class Project:
                 if count < start:
                     continue
                 if size >= 12000 or len(rows) >= 80:
-                    return dict(rows=rows, next=count, skipped=skipped)
+                    return {"rows": rows, "next": count, "skipped": skipped}
                 size += len(text)
                 rows.append(
-                    dict(
-                        file=name,
-                        line=line,
-                        version=self.versions.get(name),
-                        kind=kind,
-                        value=value if len(text) <= 1800 else text[:1800] + "…",
-                    )
+                    {
+                        "file": name,
+                        "line": line,
+                        "version": self.versions.get(name),
+                        "kind": kind,
+                        "value": value if len(text) <= 1800 else text[:1800] + "…",
+                    }
                 )
-        return dict(rows=rows, next=None, skipped=skipped)
+        return {"rows": rows, "next": None, "skipped": skipped}

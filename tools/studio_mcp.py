@@ -13,6 +13,8 @@ HELP = {
     "designer": "在设计器的控件树选择目标，右侧属性表按名称过滤。F2 重命名，右键可包裹、移动或转到定义。Ctrl+Z 撤销，Ctrl+S 保存。F7 预览。",
     "project": "Ctrl+Alt+P 打开项目中心。选择目录、语言和模板，预览新项目并应用。在工程管理中检查文件、SDK 和依赖，发布配置中检查版本、架构、数据、日志与回归计划。",
     "navigation": "Ctrl+P 快速打开，Ctrl+Shift+P 搜索命令，Ctrl+Shift+F 项目查找。Ctrl+Alt+G 停靠或归还工具箱和控件树。",
+    "assistant": "在控件树、源码、属性、绑定、事件、画布或调试输出右键询问。勾选查询可读未保存版本。项目会话另可单独授权诊断，含日志和调试变量。",
+    "debug": "命令面板打开动作调试，输入动作、断点行和 JSON 参数，可在竖线后加监视项。暂停时可单步、越过或继续。Ctrl+Shift+F10 取样具名控件。",
     "inspection": "Ctrl+Shift+I 打开控件检查与追踪。配置候选后 F11 启动、F4 定位拾取控件的源码、F2 回放步骤。注意 F2 在设计树里是重命名。",
 }
 
@@ -73,7 +75,21 @@ grant = json.loads(os.environ.get("STUDIO_ASSISTANT_SCOPE", "null"))
 if grant:
     from agent_project import Project
 
-    project = Project(grant["root"], grant["scope"])
+    project = Project(**grant)
+    if grant.get("diagnose") and not project.scope:
+        TOOLS.append(
+            tool(
+                "studio_diagnose",
+                "只读查看 Studio 最近的观测。runtime 为候选检查器控件、布局、绑定和帧，console 为控制台最近输出、暂停栈、异常、变量和运行取样，problems 为当前版本问题，build 为构建预览及回归状态，release 静态检查磁盘发布清单。",
+                {
+                    "topic": {
+                        "type": "string",
+                        "enum": ["runtime", "console", "problems", "build", "release"],
+                    }
+                },
+            )
+        )
+if grant and grant.get("inspect", True):
     TOOLS.append(
         tool(
             "workbench_snapshot",
@@ -99,6 +115,8 @@ if grant:
 
 
 def call(name, args, catalog):
+    if name == "studio_diagnose":
+        return project.diagnose(**args)
     if name == "workbench_snapshot":
         return project.snapshot
     if name == "project_query":

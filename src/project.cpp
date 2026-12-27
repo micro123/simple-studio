@@ -335,21 +335,21 @@ namespace StudioProject
                                    });
                            });
         };
-        design_action("BindAttribute",
-                      [this]
-                      {
-                          design_options(Options::Bind);
-                      });
-        design_action("EventAttribute",
-                      [this]
-                      {
-                          design_options(Options::Event);
-                      });
-        design_action("ThemeAttribute",
-                      [this]
-                      {
-                          design_options(Options::Theme);
-                      });
+        auto *bind_command  = design_action("BindAttribute",
+                                            [this]
+                                            {
+                                               design_options(Options::Bind);
+                                            });
+        auto *event_command = design_action("EventAttribute",
+                                            [this]
+                                            {
+                                                design_options(Options::Event);
+                                            });
+        auto *theme_command = design_action("ThemeAttribute",
+                                            [this]
+                                            {
+                                                design_options(Options::Theme);
+                                            });
         reset_attribute = design_action("ResetAttribute",
                                         [this]
                                         {
@@ -819,19 +819,19 @@ namespace StudioProject
         auto *shell = page.get();
         window.set_root(std::move(page));
         take(dynamic_cast<ContextMenu *>(shell->named("StructureMenu"))->attach_to(*structure));
-        auto ask_menu = [&](const char *name, Control *control, str prompt)
+        auto ask_menu = [&](const char *name, Control *control, str prompt, bool project = false)
         {
             auto *menu = dynamic_cast<ContextMenu *>(shell->named(name));
             auto  item = std::make_unique<MenuItem>();
             take(item->set_text("询问 Studio 助手"));
             take(item->header().set_style({.foreground = colors.text, .background = colors.surface}));
             take(links.add(item->clicked.connect(
-                [this, prompt]
+                [this, prompt, project]
                 {
                     pending.push_back(
-                        [this, prompt]
+                        [this, prompt, project]
                         {
-                            ask_assistant(prompt);
+                            ask_assistant(prompt, project);
                         });
                 })));
             take(menu->append_item(std::move(item)));
@@ -841,6 +841,17 @@ namespace StudioProject
             }
             return menu;
         };
+        inspector_ask =
+            ask_menu("InspectorAsk", nullptr, "请结合项目诊断检查运行时选中的控件、布局与绑定，解释可能的异常。", true);
+        ask_menu("BindAsk", bind_command, "选中控件的绑定从哪里读取数据？");
+        ask_menu("EventAsk", event_command, "选中控件有哪些事件？当前事件调用了什么动作？");
+        ask_menu("ThemeAsk", theme_command, "当前样式使用哪些主题资源？它们在哪里声明？");
+        output_ask =
+            ask_menu("OutputAsk", nullptr, "请结合项目诊断分析当前输出、异常和调用栈，指出出错位置和修复步骤。", true);
+        if (run_session)
+        {
+            ask_menu("RunAsk", run_session->status, "请结合项目诊断分析构建候选、测试结果和运行时控件。", true);
+        }
         source_ask = ask_menu("SourceAsk", nullptr, "请解释当前源码选区，指出相关定义和绑定。");
         take(links.add(files->input.connect(
             [this](const InputEvent &event)
@@ -1767,6 +1778,7 @@ namespace StudioProject
             inspector_pane = pane.get();
             build_inspector();
             take(workspace->register_item(std::move(pane)));
+            take(inspector_ask->attach_to(*inspector_pane));
         }
         if (workspace->snapshot()->hidden.contains("inspector"))
         {
@@ -1980,11 +1992,11 @@ namespace StudioProject
         note("项目中心    打开、创建与最近项目");
     }
 
-    void Workbench::ask_assistant(str prompt)
+    void Workbench::ask_assistant(str prompt, bool project)
     {
 #ifdef STUDIO_PROJECT_TOOL
         nlohmann::json context = nlohmann::json::object();
-        if (active)
+        if (active && !project)
         {
             const auto &file = index.files[*active];
             if (file.page())

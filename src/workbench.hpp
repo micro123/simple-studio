@@ -20,6 +20,7 @@
 #include <atomic>
 #include <deque>
 #include <thread>
+#include <nlohmann/json_fwd.hpp>
 
 namespace StudioProject
 {
@@ -278,6 +279,7 @@ namespace StudioProject
         };
 
         std::vector<Issue> issues;
+        std::vector<Issue> current_issues() const;
         void               show_issues();
         void               report_issue(str category, str source, size_t line, str message);
         void               locate_issue(const Issue &issue);
@@ -486,9 +488,11 @@ namespace StudioProject
         void                  show_inspector();
         DockItem             *inspector_pane {};
         std::function<void()> build_inspector;
+        std::function<nlohmann::json()> inspect_snapshot;
+        ContextMenu                    *output_ask {}, *inspector_ask {};
         Control              *inspector_focus {};
         ContextMenu          *source_ask {}, *canvas_ask {};
-        void                  ask_assistant(str prompt = {});
+        void                            ask_assistant(str prompt = {}, bool project = false);
         SubProcessOptions     project_command(std::vector<str> args);
         void                  open_project_at(str directory);
 

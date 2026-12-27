@@ -61,20 +61,31 @@ namespace StudioProject
                             {
                                 return {IpcRequestStatus::Closing};
                             }
-                            str  scope(request.payload.begin(), request.payload.end());
+                            const auto query = Json::parse(request.payload, nullptr, false);
+                            if (!query.is_object() || !query.contains("scope") || !query["scope"].is_string())
+                            {
+                                return {IpcRequestStatus::InvalidRequest};
+                            }
+                            const auto scope    = query["scope"].get<str>();
                             Json snapshot = {
                                 {"connected", true          },
                                 {"documents", Json::object()}
                             };
                             for (auto &[key, tab] : tabs)
                             {
+                                if (!query.contains("inspect") || query["inspect"] != true)
+                                {
+                                    break;
+                                }
                                 const auto &file = index.files[key];
-                                if (file.image || (!scope.empty() && file.name != scope))
+                                auto        name = file.name;
+                                std::replace(name.begin(), name.end(), '\\', '/');
+                                if (file.image || (!scope.empty() && name != scope))
                                 {
                                     continue;
                                 }
                                 auto &doc  = *file.session.document();
-                                auto &item = snapshot["documents"][file.name];
+                                auto &item = snapshot["documents"][name];
                                 item       = {
                                     {"revision", doc.revision()},
                                     {"dirty",    doc.dirty()   },
@@ -84,7 +95,7 @@ namespace StudioProject
                                 {
                                     continue;
                                 }
-                                snapshot["active"]    = file.name;
+                                snapshot["active"]    = name;
                                 auto       range      = tab.editor->buffer().selection();
                                 const auto begin      = take(doc.raw_offset(std::min(range.anchor, range.caret)));
                                 const auto end        = take(doc.raw_offset(std::max(range.anchor, range.caret)));
@@ -129,6 +140,55 @@ namespace StudioProject
                                             {"origin",     attribute_status->text()}
                                         };
                                     }
+                                }
+                            }
+                            if (scope.empty() && query.contains("diagnose") && query["diagnose"] == true)
+                            {
+                                auto &reports  = snapshot["reports"];
+                                auto &problems = reports["problems"] = Json::array();
+                                for (const auto &issue : current_issues())
+                                {
+                                    if (problems.size() == 80)
+                                    {
+                                        break;
+                                    }
+                                    problems.push_back({
+                                        {"category", issue.category},
+                                        {"file",     issue.name    },
+                                        {"line",     issue.line    },
+                                        {"revision", issue.version },
+                                        {"message",  issue.message }
+                                    });
+                                }
+                                auto &build = reports["build"];
+                                build       = {
+                                    {"workbench",   status->text()        },
+                                    {"preview",     preview_status->text()},
+                                    {"toolPending", bool(tool_job.task)   }
+                                };
+                                if (run_session)
+                                {
+                                    auto &run          = *run_session;
+                                    build["candidate"] = {
+                                        {"status",   run.status->text()  },
+                                        {"versions", run.versions->text()},
+                                        {"running",  bool(run.process)   },
+                                        {"pending",  bool(run.task)      },
+                                        {"semantic", run.semantic->text()},
+                                        {"visual",   run.visual->text()  }
+                                    };
+                                    if (run.process && inspect_snapshot)
+                                    {
+                                        reports["runtime"] = inspect_snapshot();
+                                    }
+                                }
+                                if (console.output)
+                                {
+                                    reports["console"] = {
+                                        {"paused",     console.paused                 },
+                                        {"debugging",  bool(console.process)          },
+                                        {"lastOutput", console.output->buffer().text()}
+                                    };
                                 }
                             }
                             auto result = snapshot.dump();
