@@ -965,6 +965,7 @@ def main():
             "diagnose",
             "debug-native",
             "center",
+            "assistant",
             "pack",
             "new",
             "wizard",
@@ -1023,6 +1024,10 @@ def main():
             raise ValueError(status + " " + report)
         print(status, job.folder)
         return
+    if op == "assistant":
+        from studio_agent import run
+
+        return run(plan.root, a.page)
     if op == "center":
         env = dict(
             os.environ,

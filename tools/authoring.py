@@ -156,13 +156,15 @@ def format_page(text, tokens):
     return splice(text, edits)
 
 
+def gui_files(root):
+    for file in sorted(root.rglob("*.gui")):
+        rel = file.relative_to(root)
+        if not any(d.startswith((".", "build")) for d in rel.parts[:-1]):
+            yield rel
+
+
 def pages_of(plan):
-    pages = {}
-    for file in sorted(plan.root.rglob("*.gui")):
-        rel = file.relative_to(plan.root)
-        if any(d.startswith((".", "build")) for d in rel.parts[:-1]):
-            continue
-        pages[str(rel)] = plan.read(str(rel))
+    pages = {str(rel): plan.read(str(rel)) for rel in gui_files(plan.root)}
     if not pages:
         raise ValueError("没有 .gui 页面")
     return pages

@@ -4,6 +4,7 @@
 #include "script_language.hpp"
 #include <libsimple/extras/crypto/crypto.hpp>
 #include <libsimple/native_gui/menu.hpp>
+#include <libsimple/native_gui/ui_catalog.hpp>
 #include <libsimple/native_gui/image.hpp>
 #include <libsimple/platform/system_font.hpp>
 #include <libsimple/reflection/data/sequence_view.hpp>
@@ -1112,6 +1113,11 @@ namespace StudioProject
             })));
         take(view_menu->append_item(std::move(reset)));
 #ifdef STUDIO_PROJECT_TOOL
+        tool_item(view_menu, "询问 Studio 助手", "Ctrl+Alt+H",
+                  [this]
+                  {
+                      ask_assistant();
+                  });
         auto center = std::make_unique<MenuItem>();
         take(center->set_text("高级源码工具"));
         take(center->set_shortcut("Ctrl+Shift+E"));
@@ -1928,6 +1934,59 @@ namespace StudioProject
         }
         take(dock->select("home"));
         note("项目中心    打开、创建与最近项目");
+    }
+
+    void Workbench::ask_assistant()
+    {
+#ifdef STUDIO_PROJECT_TOOL
+        nlohmann::json context = nlohmann::json::object();
+        if (active)
+        {
+            const auto &file = index.files[*active];
+            if (file.page())
+            {
+                context["file"] = file.name;
+            }
+            if (current_design() && design_node)
+            {
+                auto        source = file.session.document()->snapshot();
+                const auto &node   = source->nodes.at(design_node - 1);
+                context["type"]    = node.type;
+                context["name"]    = node.name;
+                for (const auto &property : node.properties)
+                {
+                    context["properties"].push_back(property.name);
+                }
+                for (const auto &event : node.events)
+                {
+                    context["events"].push_back(event.name);
+                }
+                if (auto info = describe_ui_control(TypeDB::instance().snapshot(), node.type))
+                {
+                    auto &catalog     = context["catalog"];
+                    catalog["events"] = info->events;
+                    for (auto &property : info->properties)
+                    {
+                        if (property.writable)
+                        {
+                            catalog["properties"][property.name] =
+                                property.value_type ? str(property.value_type->name()) : "";
+                        }
+                    }
+                }
+            }
+        }
+        auto options = project_command({"assistant", Path {root.native()}.path()});
+        options.environment.emplace_back("STUDIO_ASSISTANT_CONTEXT", context.dump());
+        SubProcess child;
+        if (auto result = child.start(std::move(options)); !result)
+        {
+            note(result.error().message);
+            return;
+        }
+        take(child.detach_checked());
+        note("Studio 助手    检查关联范围后发送问题");
+#endif
     }
 
     void Workbench::project_center(str button)

@@ -335,7 +335,7 @@ if(WIN32 AND TARGET studio-script-examples)
                 "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_python/simple.py"
                 "${STUDIO_LIBSIMPLE_SOURCE_DIR}/extras/script_lua/simple.lua"
           DESTINATION "${CMAKE_INSTALL_BINDIR}/tools")
-  install(DIRECTORY ui/project DESTINATION "${CMAKE_INSTALL_BINDIR}/ui" PATTERN "__pycache__" EXCLUDE)
+  install(DIRECTORY ui/project ui/assistant DESTINATION "${CMAKE_INSTALL_BINDIR}/ui" PATTERN "__pycache__" EXCLUDE)
   install(DIRECTORY tools templates examples DESTINATION "${CMAKE_INSTALL_BINDIR}"
           PATTERN "__pycache__" EXCLUDE PATTERN "*.workspace" EXCLUDE)
   if(BUILD_TESTING)

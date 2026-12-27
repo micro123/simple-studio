@@ -12,7 +12,9 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("build", type=Path)
 parser.add_argument("output", type=Path)
 parser.add_argument(
-    "modules", type=Path, help="pefile, Pillow and pywin32 installed with --target"
+    "modules",
+    type=Path,
+    help="pefile, Pillow, markdown-it-py and pywin32 installed with --target",
 )
 args = parser.parse_args()
 out = args.output.resolve()
@@ -60,7 +62,13 @@ shutil.copytree(
     ignore=shutil.ignore_patterns("__pycache__", ".lock"),
 )
 subprocess.run(
-    [bin_dir / "python.exe", "-I", "-B", "-c", "import win32gui, pefile, PIL.Image"],
+    [
+        bin_dir / "python.exe",
+        "-I",
+        "-B",
+        "-c",
+        "import win32gui, pefile, PIL.Image, markdown_it",
+    ],
     check=True,
 )
 for lang in ("lua", "python"):

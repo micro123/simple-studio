@@ -1,0 +1,93 @@
+"""Studio's read-only MCP stdio server. Only exposes the launch snapshot."""
+
+import json
+import os
+import sys
+
+HELP = {
+    "designer": "在设计器的控件树选择目标，右侧属性表按名称过滤。F2 重命名，右键可包裹、移动或转到定义。Ctrl+Z 撤销，Ctrl+S 保存。F7 预览。",
+    "project": "Ctrl+Alt+P 打开项目中心。选择目录、语言和模板，预览新项目并应用。在工程管理中检查文件、SDK 和依赖，发布配置中检查版本、架构、数据、日志与回归计划。",
+    "navigation": "Ctrl+P 快速打开，Ctrl+Shift+P 搜索命令，Ctrl+Shift+F 项目查找。Ctrl+Alt+G 停靠或归还工具箱和控件树。",
+    "inspection": "Ctrl+Shift+I 打开控件检查与追踪。配置候选后 F11 启动、F4 定位拾取控件的源码、F2 回放步骤。注意 F2 在设计树里是重命名。",
+}
+
+
+def tool(name, description, properties):
+    return {
+        "name": name,
+        "description": description,
+        "inputSchema": {
+            "type": "object",
+            "properties": properties,
+            "required": list(properties),
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True},
+    }
+
+
+TOOLS = [
+    tool(
+        "studio_control",
+        "读取当前控件的 SDK 可写属性、类型和事件。回答控件用法时先查此工具。",
+        {},
+    ),
+    tool(
+        "studio_help",
+        "查询工作台的操作入口和快捷键。",
+        {"topic": {"type": "string", "enum": list(HELP)}},
+    ),
+]
+
+
+def respond(request, catalog):
+    if "id" not in request:
+        return
+    reply = {"jsonrpc": "2.0", "id": request["id"]}
+    method = request.get("method")
+    if method == "initialize":
+        result = {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "simple-studio", "version": "1.0"},
+        }
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": TOOLS}
+    elif method == "tools/call":
+        params = request.get("params", {})
+        args = params.get("arguments", {})
+        if params.get("name") == "studio_control" and args == {}:
+            text = (
+                json.dumps(catalog, ensure_ascii=False)
+                if catalog
+                else "当前没有可用的 SDK 控件目录。不要推测属性和事件。"
+            )
+        elif params.get("name") == "studio_help" and any(
+            args == {"topic": key} for key in HELP
+        ):
+            text = HELP[args["topic"]]
+        else:
+            return dict(reply, error={"code": -32602, "message": "未知工具或参数"})
+        result = {"content": [{"type": "text", "text": text}]}
+    else:
+        return dict(reply, error={"code": -32601, "message": "未知方法"})
+    return dict(reply, result=result)
+
+
+if __name__ == "__main__":
+    catalog = json.loads(os.environ.get("STUDIO_ASSISTANT_CONTEXT", "{}")).get(
+        "catalog"
+    )
+    for line in sys.stdin.buffer:
+        try:
+            response = respond(json.loads(line), catalog)
+        except ValueError:
+            response = {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32700, "message": "无效 JSON"},
+            }
+        if response is not None:
+            print(json.dumps(response), flush=True)

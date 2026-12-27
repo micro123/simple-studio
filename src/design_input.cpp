@@ -140,6 +140,9 @@ namespace StudioProject
         entry("转到定义", E::Definition);
         entry("删除", E::Remove, "Delete");
         entry("查看组件实例", E::Instances);
+#ifdef STUDIO_PROJECT_TOOL
+        entry("询问 Studio 助手", E::Ask);
+#endif
         take(links.add(control_name->input.connect(
             [this](InputEvent &e)
             {
@@ -257,9 +260,9 @@ namespace StudioProject
                             pending.push_back(
                                 [this, id]
                                 {
-                                    if (std::ranges::find(selected, id) == selected.end())
+                                    if (id != design_node)
                                     {
-                                        pick_design(id);
+                                        pick_design(id, false, std::ranges::find(selected, id) != selected.end());
                                     }
                                 });
                         }

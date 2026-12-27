@@ -1,0 +1,331 @@
+"""Exercise Agent processes and Web UI against a loopback Responses fixture."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+build, out = (Path(arg).resolve() for arg in sys.argv[1:])
+installed = (build / "simple-app-host.exe").exists()
+root = build if installed else Path(__file__).resolve().parents[1]
+python = build / "python.exe" if installed else sys.executable
+out.mkdir(parents=True)
+requests = []
+slow = threading.Event()
+release = threading.Event()
+started = threading.Event()
+finish = threading.Event()
+
+
+class Provider(BaseHTTPRequestHandler):
+    def do_POST(self):
+        assert (
+            self.path == "/v1/responses"
+            and self.headers.get("Authorization") == "Bearer local-fixture"
+        )
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert body["store"] is False and body["model"] == "demo"
+        assert {t["name"] for t in body["tools"]} == {"studio_control", "studio_help"}
+        requests.append(body)
+        last = body["input"][-1]
+        if last.get("content") == "失败":
+            self.send_error(401)
+            return
+        if last.get("content") == "停止":
+            slow.set()
+            release.wait(8)
+            return
+        if last.get("content") == "后台问题":
+            started.set()
+            assert finish.wait(12)
+        if last.get("content") == "长回答":
+            output = [
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": "\n".join(
+                                f"第{i}步  在设计器中查看属性与事件。"
+                                for i in range(1, 51)
+                            ),
+                        }
+                    ],
+                }
+            ]
+        elif last.get("content") == "未开放工具":
+            output = [
+                {
+                    "type": "function_call",
+                    "name": "unknown_tool",
+                    "arguments": "{}",
+                    "call_id": "x",
+                }
+            ]
+        elif last.get("role") == "user":
+            output = [
+                {
+                    "type": "function_call",
+                    "name": "studio_control",
+                    "arguments": "{}",
+                    "call_id": "a",
+                },
+                {
+                    "type": "function_call",
+                    "name": "studio_help",
+                    "arguments": '{"topic":"designer"}',
+                    "call_id": "b",
+                },
+            ]
+        else:
+            assert [v["call_id"] for v in body["input"][-2:]] == ["a", "b"]
+            assert "F2" in last["output"]
+            output = [
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": "## 绑定按钮事件\n在 **控件树** 中选择 `Increment`，检查 `Click` 事件。\n\n```gui\nButton Increment {\n    on Click { script.increment() }\n}\n```\n\n|属性|含义|\n|---|---|\n|Height|控件高度|\n\n<script>void 0</script>",
+                        }
+                    ],
+                }
+            ]
+        data = json.dumps({"output": output, "status": "completed"}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+@contextmanager
+def app(project, light=False):
+    env = dict(
+        os.environ,
+        OPENAI_API_KEY="local-fixture",
+        OPENAI_MODEL="demo",
+        OPENAI_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1",
+        STUDIO_LIGHT="1" if light else "0",
+        XDG_STATE_HOME=str(out / "state"),
+        STUDIO_BUILD=str(build),
+        PYTHONUTF8="1",
+        STUDIO_ASSISTANT_CONTEXT=json.dumps(
+            {
+                "file": "Main.gui",
+                "type": "Button",
+                "name": "Increment",
+                "events": ["Click"],
+                "catalog": {"properties": {"Height": "float"}, "events": ["Click"]},
+            }
+        ),
+    )
+    cmd = [
+        python,
+        "-B",
+        "-X",
+        "utf8",
+        "-c",
+        "from studio_agent import run;from pathlib import Path;import sys;run(Path(sys.argv[1]),serve=True)",
+        project,
+    ]
+    with subprocess.Popen(
+        cmd, cwd=root / "tools", env=env, stdout=subprocess.PIPE
+    ) as process:
+        url = process.stdout.readline().decode().strip()
+        assert url.startswith("http://127.0.0.1:")
+        page = browser.new_page(viewport={"width": 1060, "height": 780})
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        try:
+            page.goto(url)
+            page.locator("#project + #pages button").first.wait_for()
+            yield page
+            assert not errors, errors
+        finally:
+            page.close()
+            process.terminate()
+            process.wait(6)
+
+
+def shot(name):
+    p.screenshot(path=out / (name + ".png"))
+
+
+def send(text):
+    p.locator("#question").fill(text)
+    p.locator("#question").press("Enter")
+
+
+def click(key):
+    p.locator("#" + key).click()
+
+
+def answered(n=1):
+    expect(p.locator("article")).to_have_count(n, timeout=9000)
+    expect(p.locator("#question")).to_have_value("")
+
+
+with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright() as pw:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    browser = pw.chromium.launch(
+        channel="msedge",
+        headless=True,
+        env={k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY"},
+    )
+    project = shutil.copytree(root / "examples/counter", out / "计数器")
+    (project / "views").mkdir()
+    (project / "views/Main.gui").write_text(
+        "component Other { Panel OtherPanel { } }", encoding="utf8"
+    )
+    (project / "theme.gui").write_text(
+        "component Theme { Panel ThemePanel { } }", encoding="utf8"
+    )
+    other = shutil.copytree(project, out / "另一个计数器")
+    with app(project) as p:
+        expect(p.locator("#question")).to_have_value(
+            "Button Increment 怎么用？请给一个简短示例。"
+        )
+        shot("dark")
+        click("preview")
+        expect(p.locator("#content")).to_contain_text("Panel Root")
+        shot("preview")
+        click("ok")
+        assert requests == []
+        click("send")
+        answered()
+        assert "script.increment" not in requests[0]["input"][0]["content"]
+        assert "OtherPanel" not in str(requests[0])
+        assert json.loads(requests[1]["input"][-2]["output"])["events"] == ["Click"]
+        assert (
+            p.locator("article h2").count()
+            == p.locator("article table").count()
+            == p.locator("article pre").count()
+            == 1
+        )
+        assert p.locator("article script").count() == 0
+        shot("markdown")
+        p.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        p.locator("article button").first.click()
+        expect(p.locator("article button").first).to_contain_text("已复制")
+        click("rename")
+        p.locator("#content input").fill("按钮事件")
+        click("ok")
+        expect(p.locator("#path")).to_contain_text("按钮事件")
+        (project / "Main.gui").write_text(
+            (project / "Main.gui")
+            .read_text(encoding="utf8")
+            .replace("Panel Root", "Panel Updated"),
+            encoding="utf8",
+        )
+        click("include")
+        send("如何调试？")
+        answered(2)
+        assert "Panel Updated" in requests[-2]["input"][0]["content"]
+        assert "script.increment" in requests[-2]["input"][0]["content"]
+        assert requests[-2]["input"][-2]["role"] == "assistant"
+        expect(p.locator("#include")).not_to_be_checked()
+        click("new")
+        expect(p.locator("article")).to_have_count(0)
+        p.locator("#question").fill("另一会话的草稿")
+        p.locator("#chats button", has_text="按钮事件").click()
+        answered(2)
+        p.locator("#chats button", has_text="新会话").click()
+        expect(p.locator("#question")).to_have_value("另一会话的草稿")
+        expect(p.locator("article")).to_have_count(0)
+        send("未开放工具")
+        expect(p.locator("#notice")).to_contain_text("拒绝")
+        send("失败")
+        expect(p.locator("#notice")).to_contain_text("401")
+        expect(p.locator("#question")).to_have_value("失败")
+        shot("failure")
+        send("停止")
+        expect(p.locator("#notice")).to_contain_text("等待")
+        assert slow.wait(3)
+        click("send")
+        expect(p.locator("#notice")).to_contain_text("已停止")
+        release.set()
+        click("delete")
+        click("ok")
+        answered(2)
+        p.locator("#pages button", has_text="views/Main.gui").click()
+        expect(p.locator("#path")).to_contain_text("views/Main.gui")
+        send("第二个同名页面")
+        answered()
+        assert (
+            "OtherPanel" in requests[-2]["input"][0]["content"]
+            and len(requests[-2]["input"]) == 2
+        )
+        assert "Increment" not in str(requests[-2])
+        click("project")
+        expect(p.locator("#path")).to_contain_text("整个项目")
+        click("choose")
+        p.locator("#content input").first.check()
+        p.locator("#content input").last.check()
+        click("ok")
+        expect(p.locator("#choose")).to_contain_text("已选 2 个页面")
+        send("分析页面之间的关系")
+        answered()
+        assert (
+            len(requests[-2]["input"]) == 2
+            and "OtherPanel" in str(requests[-2])
+            and "script.increment" in str(requests[-2])
+        )
+        assert "counter.lua" in str(requests[-2]) and "Studio Counter" not in str(
+            requests[-2]
+        )
+        p.locator("#pages button", has_text="theme.gui").click()
+        expect(p.locator("#path")).to_contain_text("theme.gui")
+        send("后台问题")
+        assert started.wait(4)
+        click("project")
+        expect(p.locator("#path")).to_contain_text("整个项目")
+        p.locator("#question").fill("工程草稿")
+        finish.set()
+        p.locator("#pages button", has_text="theme.gui").click()
+        expect(p.locator("#path")).to_contain_text("theme.gui")
+        answered()
+        expect(p.locator(".question")).to_contain_text("后台问题")
+        click("project")
+        expect(p.locator("#path")).to_contain_text("整个项目")
+        expect(p.locator("#question")).to_have_value("工程草稿")
+        expect(p.locator("article")).to_have_count(1)
+        shot("project")
+        p.set_viewport_size({"width": 390, "height": 720})
+        shot("small")
+        click("toggle")
+        shot("drawer")
+    with app(project, True) as p:
+        expect(p.locator("#path")).to_contain_text("按钮事件")
+        expect(p.locator("article")).to_have_count(2)
+        shot("light")
+        click("project")
+        expect(p.locator("#path")).to_contain_text("整个项目")
+        expect(p.locator(".question")).to_contain_text("分析页面之间的关系")
+        send("长回答")
+        answered(2)
+        expect(p.locator("article").last).to_contain_text("第50步")
+        assert p.locator("#send").bounding_box()["y"] < 740
+        shot("long")
+        (project / "theme.gui").unlink()
+        click("refresh")
+        p.locator("#pages button", has_text="theme.gui").click()
+        expect(p.locator("#notice")).to_contain_text("文件已移除")
+        expect(p.locator(".question")).to_contain_text("后台问题")
+        expect(p.locator("#send")).to_be_disabled()
+    with app(other) as p:
+        assert p.locator("article").count() == 0
+        send("独立项目")
+        answered()
+        assert len(requests[-2]["input"]) == 2
+    browser.close()
+    server.shutdown()
+print("Agent sessions and Web UI passed", len(requests), "local requests")

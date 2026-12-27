@@ -6,7 +6,7 @@
 $env:PYTHONUTF8 = '1'
 $python = Join-Path $env:STUDIO_PYTHON_HOME python.exe
 cmake --build build-m6 --target studio-level-preview studio-source-target studio-frame-target studio-trace-panel-tests
-uv pip install --python $python --target build-m6/modules pefile pywin32 pillow
+uv pip install --python $python --target build-m6/modules pefile pywin32 pillow markdown-it-py==4.3.0
 & $python -B tools/portable.py build-m6 build-m6/M8 build-m6/modules
 ctest --test-dir build-m6 --output-on-failure
 python -B tests/installed_win32.py build-m6/M8.zip $env:SDK_PREFIX build-m6/studio-frame-target.exe build-m6/M8-accept

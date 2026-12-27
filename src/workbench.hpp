@@ -351,7 +351,8 @@ namespace StudioProject
             Extract,
             ApplyInput,
             Definition,
-            Instances
+            Instances,
+            Ask
         };
         Container *design_surface {}, *source_header {}, *source_footer {}, *selection_header {}, *selection_footer {},
             *theme_value_row {};
@@ -484,6 +485,7 @@ namespace StudioProject
         DockItem             *inspector_pane {};
         std::function<void()> build_inspector;
         Control              *inspector_focus {};
+        void                  ask_assistant();
         SubProcessOptions     project_command(std::vector<str> args);
         void                  open_project_at(str directory);
 

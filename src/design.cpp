@@ -960,7 +960,12 @@ namespace StudioProject
         {
             return;
         }
-        using E    = StructureEdit;
+        using E = StructureEdit;
+        if (action == E::Ask)
+        {
+            ask_assistant();
+            return;
+        }
         auto &file = index.files[*active];
         auto  doc  = take(projection->candidate(file));
         auto  src  = doc->snapshot();
