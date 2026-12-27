@@ -1,7 +1,7 @@
 component Notice {
-    TextBlock { Text: script.message; Height: 24; Wrap: false; ScrollOnOverflow: true; }
+    TextBlock Message { Text: script.message; Height: 24; Wrap: false; ScrollOnOverflow: true; }
 }
 
 component Dismiss {
-    Button { Height: 38; CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; on Click { script.dismiss() } TextBlock { Text: "取消"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+    Button DismissButton { Height: 38; CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; on Click { script.dismiss() } TextBlock { Text: "取消"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
 }

@@ -8,7 +8,7 @@ component Main {
         Notice { }
         Grid { Height: 38; Gap: 10; ColumnSpec: "*,*"; RowSpec: "38";
             Panel { Grid.Column: 0; Dismiss { } }
-            Button { Grid.Column: 1; CornerRadius: 7; BorderWidth: 0; Background: "#2360ba"; Foreground: "#ffffff"; on Click { script.save() } TextBlock { Text: "保存"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            Button Save { Grid.Column: 1; CornerRadius: 7; BorderWidth: 0; Background: "#2360ba"; Foreground: "#ffffff"; on Click { script.save() } TextBlock { Text: "保存"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         }
     }
 }

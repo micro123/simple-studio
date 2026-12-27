@@ -249,6 +249,8 @@ def books(root):
     assert len(values["rows"]) == 2
     assert (values["income"], values["expense"]) == (3200, 78)
     model.edit("2")
+    model.switch_account()
+    assert model.account == "日常" and model.mode == "edit"
     model.draft = "Food, bad"
     model.save()
     assert model.mode == "edit" and changes.count("rows") == 1
@@ -285,6 +287,16 @@ def books(root):
     assert len(values["rows"]) == 5
     export.write_text("category,amount\nA,1\nB,broken\n")
     asyncio.run(select(model.load_csv, export))
+    model.switch_account()
+    assert model.account == "储蓄" and not model.committed()
+    model.add()
+    model.draft = "Deposit, 250"
+    model.save()
+    assert model.income == 250 and model.expense == 0
+    model.transfer("save", root / "savings.csv")
+    assert (root / "savings.csv").read_text(
+        encoding="utf-8-sig"
+    ) == "category,amount\nDeposit,250\n"
     model.on_stop()
     model = module.Books(host, None)
     model.on_start()

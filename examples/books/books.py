@@ -12,6 +12,7 @@ from .rules import validated, totals
 
 
 class Books(Model):
+    account = "日常"
     preferences = ""
     window = ""
     fileDialog = ""
@@ -42,13 +43,15 @@ class Books(Model):
             / "studio.books"
         )
         folder.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(
-            folder / "books.sqlite", timeout=1, check_same_thread=False
-        )
-        with self.db:
-            self.db.execute(
+        self.accounts = {}
+        for label, file in (("日常", "books.sqlite"), ("储蓄", "savings.sqlite")):
+            conn = sqlite3.connect(folder / file, timeout=1, check_same_thread=False)
+            conn.execute(
                 "create table if not exists records(id integer primary key,category text not null,amount integer not null)"
             )
+            self.accounts[label] = conn
+        self.db = self.accounts[self.account]
+        with self.db:
             self.db.execute(
                 "create table if not exists preferences(key text primary key,value text not null)"
             )
@@ -78,9 +81,19 @@ class Books(Model):
         self.ink = "#f1f6ff" if self.dark else "#18304a"
 
     @action
+    def switch_account(self):
+        if self.mode or self.files.pending:
+            self.message = "请先完成当前操作"
+            return
+        with self.update():
+            self.account = "储蓄" if self.account == "日常" else "日常"
+            self.db = self.accounts[self.account]
+            self.publish("当前账户    " + self.account)
+
+    @action
     def theme(self):
-        with self.db:
-            self.db.execute(
+        with self.accounts["日常"] as settings:
+            settings.execute(
                 "update preferences set value=? where key='theme'",
                 ("light" if self.dark else "dark",),
             )
@@ -264,4 +277,5 @@ class Books(Model):
             )
 
     def on_stop(self, *args):
-        self.db.close()
+        for db in self.accounts.values():
+            db.close()

@@ -1,5 +1,7 @@
 # S30 Windows 持续回归
 
+当前脚本的安装包、SDK 与输出目录要求见 [M50 复跑说明](m50-windows.md)。
+
 [工作流](../.github/workflows/windows.yml) 在 main 推送时运行普通检查。手动在 main 选择 build 或物理桌面缩放 100、150、200。普通检查和交互检查都使用 [同一入口](../tools/windows_regression.py)。实窗任务先核对主显示器的系统 DPI，档位不匹配时直接失败，不改变显示设置。使用单显示器、已解锁的交互式桌面，每次只运行一套实窗测试。
 
 ## 执行器准备
@@ -98,7 +100,7 @@ foreach ($name in 'documents','property_keys','canvas_visibility','component_nav
 }
 python -B tests/isolated_win32.py tests/self_host_win32.py $exe "$out/self"
 python -B tests/isolated_win32.py tests/project_music_preview_win32.py $exe $env:MUSIC_GUI $env:MUSIC_PREVIEW "$out/music"
-python -B tests/isolated_win32.py tests/project_music_win32.py $exe $env:MUSIC_PROFILE
+python -B tests/isolated_win32.py tests/project_music_win32.py $exe $env:MUSIC_PROFILE "$out/music"
 python -B tests/isolated_win32.py tests/analysis_win32.py $exe "$env:LAB_BUILD/bin/libsimple_native_gui_analysis_workbench.exe" "$out/lab"
 ctest --test-dir $env:LAB_BUILD --no-tests=error -R '^(image_service_contracts|native_gui_(source|analysis_workbench|runtime_ui))$' --output-on-failure
 ```

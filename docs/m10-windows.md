@@ -1,5 +1,7 @@
 # M10 Windows x64 交付验收
 
+当前脚本的安装包、SDK 与输出目录要求见 [M50 复跑说明](m50-windows.md)。
+
 Studio 基线 `266fd17` 后的 M10 工作树，libsimple `1a46a9d5`。Studio 和 SDK 版本 0.1.0，五个示例应用版本 1.0.0。环境为 Windows x64、MSVC Release、CPython 3.14、软件渲染、150% 桌面缩放。沿用 [M8 安装](m8-windows.md)、[M9 发布](m9-windows.md) 和 [M6 部署](m6-windows.md)。本机通过，S29 与 S30 仍有外部环境待验收。
 
 ## 构建与普通 CI
@@ -31,7 +33,7 @@ python -B tests/relocated_win32.py "$studio.zip"
 python -B tests/recovery_win32.py $exe
 python -B tests/self_host_win32.py $exe build-m6/self
 python -B tests/project_music_preview_win32.py $exe $env:MUSIC_GUI $env:MUSIC_PREVIEW build-m6/music
-python -B tests/project_music_win32.py $exe $env:MUSIC_PROFILE
+python -B tests/project_music_win32.py $exe $env:MUSIC_PROFILE build-m6/music-run
 python -B tests/release_panel_win32.py "$studio/bin" build-m6/samples
 python -B tools/windows_delivery.py build-m6 "$studio.zip" build-m6/sdk build-m6/delivery --samples build-m6/samples
 & ./build-m6/delivery/clean_windows.ps1 -Output 'build-m6/隔离 启动'

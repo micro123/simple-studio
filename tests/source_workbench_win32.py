@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import time
+import uuid
 
 import win32con as key
 from project_navigation_win32 import View, capture, ctrl, launch
@@ -19,6 +20,8 @@ out.mkdir(parents=True, exist_ok=True)
 repo = Path(__file__).resolve().parents[1]
 home = Path(os.environ["STUDIO_PYTHON_HOME"])
 build = exe.parent
+sys.path.insert(0, str(build))
+from native_gui_automation import Client
 
 
 def shot(v, name):
@@ -56,9 +59,24 @@ for theme in ("dark", "light"):
             XDG_STATE_HOME=tmp,
             STUDIO_BUTTON="@rename Heading ",
         )
-        with launch_center(
-            root, "lua" if theme == "light" else "python", build, env, project
-        ) as (p, _, trace, expect):
+        endpoint = "source-" + uuid.uuid4().hex
+        with (
+            launch_center(
+                root,
+                "lua" if theme == "light" else "python",
+                build,
+                env,
+                project,
+                endpoint=endpoint,
+            ) as (p, _, trace, expect),
+            Client.connect(
+                "studio.project.center",
+                endpoint,
+                devtools=build
+                / "_deps/libsimple/tools/simple-native-devtools/simple-native-devtools.exe",
+            ) as client,
+        ):
+            (window,) = client.windows()
             v = View(p, "Simple Studio - Projects")
             time.sleep(0.35)
             v.click(553, 173)
@@ -83,14 +101,10 @@ for theme in ("dark", "light"):
             main.write_bytes(original.split(b"\n", 1)[1])
 
             def query(value):
-                time.sleep(0.28)
-                v.click(553, 173)
-                time.sleep(0.16)
-                ctrl(v, "A")
-                type_text(v, value)
-                time.sleep(0.24)
-                v.press(key.VK_RETURN)
-                time.sleep(0.35)
+                field = window.locator(automation_id="Query")
+                field.wait("visible").set_value(value)
+                field.wait(lambda n: n["value"] == value)
+                window.locator(automation_id="Inspect").wait("enabled").invoke()
 
             query("import Heading")
             expect(ready=True, report="Parts.gui")
@@ -102,7 +116,7 @@ for theme in ("dark", "light"):
             expect(status="匹配 3 处")
             for suffix in ("lua", "py", "cpp"):
                 (project / ("math." + suffix)).write_bytes(b"sample42")
-            v.click(120, 420)
+            window.locator(automation_id="SwitchTools").wait("enabled").invoke()
             time.sleep(0.32)
             shot(v, "replace")
             v.click(414, 337)
@@ -159,7 +173,7 @@ for theme in ("dark", "light"):
             wait("源码补全    amplitude")
             shot(v, "completion")
             v.press(key.VK_RETURN)
-            time.sleep(0.32)
+            wait("file=sample.py range=35-35")
             v.press(key.VK_LEFT)
             time.sleep(0.25)
             v.press(key.VK_F12)

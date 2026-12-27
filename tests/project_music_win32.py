@@ -1,11 +1,12 @@
 """Drive an opt-in simple-music build through the Windows Studio workbench."""
 
 import ctypes
+import os
 import json
 import re
 import sqlite3
+import shutil
 import sys
-import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -62,12 +63,13 @@ def exercise(studio, profile, output):
         _, _, width, height = win32gui.GetClientRect(app.window)
         app.click(width / app.scale - 158, 22)
         time.sleep(0.45)
-        capture(view).save(studio.parent / "pick-panel.png")
+        capture(view).save(output / "pick-panel.png")
         view.click(850, 218)
         wait("请在目标窗口点击控件")
         time.sleep(0.22)
         app.click(width / app.scale / 2, height / app.scale / 2 + 63)
         wait("当前子树")
+        capture(view).save(output / "picked.png")
         view.press(key.VK_F4)
         wait(f"file=Settings.gui range={start}-{start + 8}")
         wait("已定位  Settings.gui")
@@ -188,7 +190,52 @@ def volume_regression(studio, profile, output):
 
 if __name__ == "__main__":
     ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-    studio, profile = (Path(a).resolve() for a in sys.argv[1:])
-    with tempfile.TemporaryDirectory(dir=studio.parent, prefix="s5-") as temp:
-        exercise(studio, profile, Path(temp))
-        volume_regression(studio, profile, Path(temp))
+    studio, profile, output = (Path(a).resolve() for a in sys.argv[1:])
+    output.mkdir(parents=True)
+    config = json.loads(profile.read_bytes())
+    env = config["environment"]
+    pages = Path(env["SIMPLE_MUSIC_TEST_GUI_ROOT"])
+    copy = shutil.copytree(pages, output / "pages")
+    env["SIMPLE_MUSIC_TEST_GUI_ROOT"] = str(copy)
+    isolated = output / "isolated.json"
+    isolated.write_text(json.dumps(config), encoding="utf8")
+    start = time.monotonic()
+    exercise(studio, isolated, output)
+    print("pick and repair", time.monotonic() - start)
+    volume_regression(studio, isolated, output)
+    print("through volume restore", time.monotonic() - start)
+    from PIL import Image
+
+    sys.path.insert(0, str(studio.parent / "tools"))
+    from native_gui_automation import Client
+
+    env["SIMPLE_MUSIC_TEST_DATA"] = str(output / "capture-profile")
+    with launch(
+        output / "capture.log",
+        [config["executable"], *config["args"]],
+        env=dict(os.environ, **env),
+    ) as (process, wait):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                player = View(process, "simple-music · NativeGui")
+                break
+            except ValueError:
+                time.sleep(0.1)
+        time.sleep(0.65)
+        with Client.connect(
+            config["application"],
+            config["endpoint"],
+            devtools=studio.parent / "simple-native-devtools.exe",
+        ) as client:
+            (window,) = client.windows()
+            window.locator(automation_id="settings").wait("enabled").invoke()
+            window.locator(automation_id="Output").wait("visible")
+            info, raw = window.capture()
+            frame = Image.frombytes("RGBA", (info["width"], info["height"]), raw)
+            frame.save(output / "settings.png")
+        player.close()
+        assert process.wait(8) == 0
+    for file in pages.glob("*.gui"):
+        assert (copy / file.name).read_bytes() == file.read_bytes()
+    print("total", time.monotonic() - start)

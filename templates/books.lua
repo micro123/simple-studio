@@ -1,7 +1,7 @@
 -- Session-only ledger. Use the Python template for SQLite and CSV support.
 local initial = require("rules")
 local Books = simple.model {
-  window = "", editKey = "", preferences = "light", fileDialog = "", draft = "", message = "",
+  account = "日常", window = "", editKey = "", preferences = "light", fileDialog = "", draft = "", message = "",
   summary = "", income = 0, expense = 0, prompt = "", revision = "0",
   paper = "#f4f7fb", card = "#ffffff", ink = "#18304a",
   rows = { {key = "1", title = "工资"} },
@@ -16,6 +16,7 @@ end
 function Books:on_start()
   self.rules, self.nextId = initial, 3
   self.records = {{"工资", 3200, id="1"}, {"日用品", -78, id="2"}}
+  self.other = {}
   self:publish("仅本次会话有效")
 end
 
@@ -59,6 +60,16 @@ function Books:publish(message, income, expense)
     self.revision = tostring(tonumber(self.revision) + 1)
     self.message = message
   end)
+end
+
+function Books.actions:switch_account()
+  if self.window ~= "" then
+    self.message = "请先完成当前操作"
+    return
+  end
+  self.account = self.account == "日常" and "储蓄" or "日常"
+  self.other, self.records = self.records, self.other
+  self:publish("当前账户    " .. self.account)
 end
 
 function Books.actions:theme()

@@ -1,5 +1,7 @@
 # M24 Windows 实际项目验收
 
+当前脚本的安装包、SDK 与输出目录要求见 [M50 复跑说明](m50-windows.md)。
+
 Studio 4a684d6 加本阶段草稿恢复及验收脚本，libsimple 753ccb9d，simple-music 8a7c3f5 工作区已有联调构建。Windows 11 x64，150% 物理桌面，MSVC Release。使用 [M23](m23-windows.md) 的构建和发布步骤，最终工作台名为 Studio24Final，交付目录为 build-m6/delivery24final。恢复提示修复后重新打包工作台，复用同一 SDK 和五个已完成两轮回归的独立应用包。交付清单由工具生成，保留在构建目录。
 
 ## 复跑
@@ -11,7 +13,7 @@ $exe = 'build-m6/Studio24Final/bin/simple-studio.exe'
 python -B tests/recovery_win32.py $exe
 python -B tests/self_host_win32.py $exe build-m6/self24final
 python -B tests/project_music_preview_win32.py $exe $env:MUSIC_GUI $env:MUSIC_PREVIEW build-m6/music24final
-python -B tests/project_music_win32.py $exe $env:MUSIC_PROFILE
+python -B tests/project_music_win32.py $exe $env:MUSIC_PROFILE build-m6/music24-run
 python -B tests/analysis_win32.py $exe "$env:LAB_BUILD/bin/libsimple_native_gui_analysis_workbench.exe" build-m6/lab24b
 ctest --test-dir $env:LAB_BUILD -R '^native_gui_(analysis_workbench|source|runtime_ui)$' --output-on-failure
 python -B tools/windows_delivery.py build-m6 build-m6/Studio24Final.zip build-m6/sdk23 build-m6/delivery24final --samples build-m6/samples24

@@ -36,8 +36,8 @@ def launch(command, output, env):
         child.wait(timeout=5)
 
 
-def wait_for(process, predicate, log):
-    deadline = time.monotonic() + 8
+def wait_for(process, predicate, log, *, timeout=8):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and process.poll() is None:
         value = predicate()
         if value:

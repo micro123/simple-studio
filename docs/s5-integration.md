@@ -1,5 +1,7 @@
 # S5 真实项目集成
 
+当前脚本的安装包、SDK 与输出目录要求见 [M50 复跑说明](m50-windows.md)。
+
 ## S5.1 在播放器设置页验证运行时定位
 
 验收以 Studio `5c6e394`、simple-music `215e3ff` 加本轮变更为基线。Windows x64、150% 缩放、Release。Studio 用 MSVC 联编 libsimple `113b7bc0`，播放器用 WinLibs GCC 和本地已安装的 NativeGui SDK。两者通过 IPC 连接，各自使用独立的构建目录与运行库。
@@ -27,7 +29,7 @@ $candidate = "$build/simple-music-Release.studio.json"
 
 ```powershell
 ctest --test-dir build-s1 --output-on-failure
-python -B tests/project_music_win32.py build-s1/simple-studio.exe $candidate
+python -B tests/project_music_win32.py build-s1/simple-studio.exe $candidate build-s1/music-pick
 ```
 
 [播放器联调用例](../tests/project_music_win32.py) 使用复制的候选和脚本，先按 PID 找到启动的目标，再向该窗口投递鼠标消息。对照用例把第 3 步换成对选择框执行不支持的 toggle。预期在分派前拒绝，显示步骤和原因，自动选中失败控件并定位声明。随后在编辑器产生未保存修改，再次定位要提示版本不一致。撤销后核对磁盘文件未变。
@@ -105,7 +107,7 @@ $root = "$music/assets/native"
 $out = "$music/build-validation/s5"
 python -B tests/project_music_preview_win32.py $studio $root $hostExe "$out/preview"
 python -B "$music/tests/studio_layout_win32.py" "$build/simple-music.exe" --output "$out/layout"
-python -B tests/project_music_win32.py $studio $candidate
+python -B tests/project_music_win32.py $studio $candidate build-s1/music-volume
 ```
 
 ### 最终复验结果

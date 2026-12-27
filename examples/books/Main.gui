@@ -6,11 +6,18 @@ component Main {
         Flex: 1; Padding: 24; Gap: 14; Background: script.paper; Foreground: script.ink;
         Row { Grid.Row: 0; Grid.Column: 0; Height: 40; Gap: 10;
             TextBlock { Text: "收支账本"; Flex: 1; FontWeight: 600; FontSize: 24; }
+            Button SwitchAccount { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Width: 134; on Click { script.switch_account() }
+                Row { HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Gap: 8; IsHitTestVisible: false;
+                    TextBlock Account { Text: script.account; FontWeight: 600; Wrap: false; }
+                    TextBlock { Text: "切换账户"; Wrap: false; }
+                }
+            }
             Button Theme { CornerRadius: 7; BorderWidth: 0; Background: "#dce9fb"; Foreground: "#204881"; Width: 78; on Click { script.theme() } TextBlock { Text: "明暗"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
             Button Add { CornerRadius: 7; BorderWidth: 0; Width: 112; Background: "#2360ba"; Foreground: "#ffffff"; on Click { script.add() } TextBlock { Text: "新增记录"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         }
         TextBlock Summary { Grid.Row: 1; Grid.Column: 0; Text: script.summary; FontSize: 18; Wrap: false; }
-        Row Ratio { Grid.Row: 2; Grid.Column: 0; Height: 20; Gap: 8;
+        TextBlock Empty { Grid.Row: 2; Grid.Column: 0; Height: 20; Text: "暂无收支，点击新增记录开始记账"; Visibility: script.income == 0 && script.expense == 0 ? "Visible" : "Collapsed"; }
+        Row Ratio { Visibility: script.income == 0 && script.expense == 0 ? "Collapsed" : "Visible"; Grid.Row: 2; Grid.Column: 0; Height: 20; Gap: 8;
             TextBlock { Text: "收入"; VerticalAlignment: "Center"; }
             Border Income { Height: 9; VerticalAlignment: "Center"; CornerRadius: 4; Background: "#3986d5"; Flex: resource("script.income"); }
             Border Expense { Height: 9; VerticalAlignment: "Center"; CornerRadius: 4; Background: "#df8753"; Flex: resource("script.expense"); }

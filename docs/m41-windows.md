@@ -1,5 +1,7 @@
 # M41 控件树与安装版回归
 
+当前脚本的安装包、SDK 与输出目录要求见 [M50 复跑说明](m50-windows.md)。
+
 基线为 Studio 405cb8a 加本次改动、libsimple d37b4360 工作区，Windows 11 x64，MSVC Release。框架工作区另有并行改动，本阶段只使用已公开的 ListBox 行工厂、Icon、TextBlock、ToolTip、CommandPalette 和工作区状态接口。没有修改第三方代码。
 
 ## 使用与复跑

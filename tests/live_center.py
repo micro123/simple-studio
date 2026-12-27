@@ -30,7 +30,7 @@ def counter(root, lang):
 
 
 @contextmanager
-def launch_center(root, lang, build, base_env, project=None):
+def launch_center(root, lang, build, base_env, project=None, *, endpoint=None):
     project = project or counter(root, lang)
     log = root / "center.log"
     env = dict(
@@ -53,6 +53,7 @@ def launch_center(root, lang, build, base_env, project=None):
             "--diagnostics",
             "--observe",
             observed,
+            *(["--automation", endpoint] if endpoint else []),
         ],
         log,
         env,
@@ -86,7 +87,16 @@ def launch_center(root, lang, build, base_env, project=None):
                 )
 
             try:
-                wait_for(p, ok, log)
+                wait_for(
+                    p,
+                    ok,
+                    log,
+                    timeout=45
+                    if "nativeStatus" in values
+                    or values.get("liveState") == "构建失败"
+                    or values.get("report") == "on_start    完成"
+                    else 8,
+                )
             except RuntimeError:
                 print("Expected", values, "got", trace.values, flush=True)
                 raise

@@ -6,7 +6,7 @@ component Main {
         TextBlock { Text: "删除后无法恢复"; }
         Grid { Height: 38; Gap: 10; ColumnSpec: "*,*"; RowSpec: "38";
             Panel { Grid.Column: 0; Dismiss { } }
-            Button { Grid.Column: 1; CornerRadius: 7; BorderWidth: 0; Background: "#ae3441"; Foreground: "#ffffff"; on Click { script.confirm() } TextBlock { Text: "确认删除"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
+            Button ConfirmDelete { Grid.Column: 1; CornerRadius: 7; BorderWidth: 0; Background: "#ae3441"; Foreground: "#ffffff"; on Click { script.confirm() } TextBlock { Text: "确认删除"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         }
     }
 }

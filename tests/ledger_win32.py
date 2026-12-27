@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from contextlib import closing
@@ -22,6 +23,9 @@ from picker_win32 import choose_file
 ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 build = Path(sys.argv[1]).resolve()
 python = Path(sys.argv[2]).resolve()
+sys.path.insert(0, str(build))
+from native_gui_automation import Client
+
 out = build / "ledger-test"
 out.mkdir(exist_ok=True)
 
@@ -94,7 +98,26 @@ def exercise(root, language):
         TMP=str(root),
     )
     log = root / "center.log"
-    with launch_center(root, language, build, env, project) as (p, _, trace, expect):
+    endpoint = "ledger-" + uuid.uuid4().hex
+    with (
+        launch_center(root, language, build, env, project, endpoint=endpoint) as (
+            p,
+            _,
+            trace,
+            expect,
+        ),
+        Client.connect(
+            "studio.project.center",
+            endpoint,
+            devtools=build
+            / "_deps/libsimple/tools/simple-native-devtools/simple-native-devtools.exe",
+        ) as client,
+    ):
+        (window_ui,) = client.windows()
+
+        def invoke(name):
+            window_ui.locator(automation_id=name).wait("enabled").invoke()
+
         center = View(p, "Simple Studio - Projects")
 
         def check(**values):
@@ -112,10 +135,10 @@ def exercise(root, language):
                 title,
             )
 
-        def apply(x, y):
-            center.click(x, y)
+        def apply(name):
+            invoke(name)
             check(ready=True)
-            center.click(883, 575)
+            invoke("Apply")
             check(ready=False, status="已保存")
 
         start = time.monotonic()
@@ -123,16 +146,13 @@ def exercise(root, language):
             time.sleep(0.35)
             assert not win32gui.FindWindow(None, "Books Main")
             shot(center, language + "-new")
-            if language == "lua":
-                center.click(197, 202)
-                time.sleep(0.3)
-            center.click(227, 316)
-            time.sleep(0.3)
-            apply(135, 360)
+            invoke("Kind" + language.title())
+            invoke("LayoutLedger")
+            apply("New")
             if language == "python":
                 assert (project / "books.py").exists()
                 design(project)
-                apply(72, 488)
+                apply("SplitBalance")
                 assert (project / "balance.py").exists()
             else:
                 assert (project / "books.lua").exists()
@@ -280,7 +300,7 @@ def exercise(root, language):
                 check(liveRunning=False, liveState="已停止")
                 center.click(882, 139)
                 check(livePanel=False)
-                apply(194, 490)
+                apply("AddNative")
                 assert "call_service" in (project / "balance.py").read_text()
                 center.click(760, 41)
                 check(liveState="已生效", liveRunning=True, nativeStatus="C++ #1")
@@ -319,7 +339,7 @@ def exercise(root, language):
                 check(liveRunning=False, liveState="已退出")
                 center.click(880, 139)
                 check(livePanel=False)
-                center.click(764, 91)
+                invoke("Open")
                 time.sleep(0.45)
                 center.click(875, 41)
                 check(report="on_start    完成")

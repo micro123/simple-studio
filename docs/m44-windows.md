@@ -1,5 +1,7 @@
 # M44 属性表与工作区
 
+当前脚本的安装包、SDK 与输出目录要求见 [M50 复跑说明](m50-windows.md)。
+
 Studio e7a2523 加本次改动，libsimple 570b833d、d207b5d5。Windows 11 x64，MSVC Release，144 DPI。工作台使用同一 PropertyGrid，工作区分别保存控件收藏、属性收藏、折叠分类和名称列比例。
 
 ## 使用

@@ -1,5 +1,7 @@
 # M42 混合文档与停靠式调试实测
 
+当前脚本的安装包、SDK 与输出目录要求见 [M50 复跑说明](m50-windows.md)。
+
 基线为 Studio d4b01e3 加本次改动，libsimple d37b4360 工作区。Windows 11 x64、144 DPI、MSVC Release。沿用 SourceFile、TextArea、ImageView、DockWorkspace、CommandPalette、TaskScope 和 SubProcess。复用现有脚本着色、动作调试器和工程构建，两个构建入口共享编译位置解析。未修改框架和第三方文件。
 
 ## 操作
@@ -105,7 +107,7 @@ python -B tests/isolated_win32.py tests/project_results_win32.py $exe $profile "
 python -B tests/isolated_win32.py tests/project_navigation_win32.py $exe
 python -B tests/isolated_win32.py tests/project_workspace_win32.py $exe $profile
 python -B tests/isolated_win32.py tests/project_resources_win32.py $exe build-m6/simple-i18n.exe
-python -B tests/isolated_win32.py tests/project_music_win32.py $exe $env:STUDIO_MUSIC_TEST_PROFILE
+python -B tests/isolated_win32.py tests/project_music_win32.py $exe $env:STUDIO_MUSIC_TEST_PROFILE build-m6/music42-run
 ```
 
 - 最初放在文件组内时树被压缩，移到编辑器左侧后曾因外层滚动裁掉按钮。去掉多余滚动层，实看深浅主题的按钮行、选区边缘、树滚动、空白和画布。按下键从 Increment 进入文字，拖工具标签并入文档组，核对停靠指示、实际分组、重开和归还。项目中心和检查器起初右侧操作不可见，调整面板最小尺寸、滚动和按钮间距后复查。窄分组标题和长源码仍可能横向截断，需要拉宽或滚动。
