@@ -175,7 +175,7 @@ class Provider(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def app(project, light=False):
+def app(project, light=False, **settings):
     env = dict(
         os.environ,
         OPENAI_API_KEY="local-fixture",
@@ -183,6 +183,8 @@ def app(project, light=False):
         OPENAI_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1",
         STUDIO_LIGHT="1" if light else "0",
         XDG_STATE_HOME=str(out / "state"),
+        XDG_CONFIG_HOME=str(out / "config"),
+        STUDIO_AGENT_CONFIG="",
         STUDIO_BUILD=str(build),
         PYTHONUTF8="1",
         STUDIO_ASSISTANT_CONTEXT=json.dumps(
@@ -195,6 +197,7 @@ def app(project, light=False):
             }
         ),
     )
+    env.update(settings)
     cmd = [
         python,
         "-B",
@@ -257,6 +260,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         "component Theme { Panel ThemePanel { } }", encoding="utf8"
     )
     other = shutil.copytree(project, out / "另一个计数器")
+    (project / "agent.json").write_text("{}", encoding="utf8")
     with app(project) as p:
         expect(p.locator("#question")).to_have_value(
             "Button Increment 怎么用？请给一个简短示例。"
@@ -269,6 +273,12 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         assert requests == []
         click("send")
         answered()
+        click("logs")
+        expect(p.locator("#logView")).to_be_visible()
+        expect(p.locator("#logList")).to_contain_text("MCP 工具调用")
+        shot("logs")
+        click("logs")
+        expect(p.locator("#feed")).to_be_visible()
         assert "project_query" not in [t["name"] for t in requests[0]["tools"]]
         assert "script.increment" not in requests[0]["input"][0]["content"]
         assert "OtherPanel" not in str(requests[0])
@@ -414,6 +424,51 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         expect(p.locator("#diagnose")).not_to_be_checked()
         expect(p.locator("article")).to_contain_text("工作台不可用")
         shot("diagnostics")
+    config = out / "config/simple-studio/agent.json"
+    config.parent.mkdir(parents=True)
+    upstream = json.loads((root / "examples/agent.example.json").read_bytes())
+    upstream.update(
+        base_url=f"http://127.0.0.1:{server.server_port}/v1/responses", model="demo"
+    )
+    config.write_text(json.dumps(upstream), encoding="utf-8-sig")
+    configured = shutil.copytree(root / "examples/counter", out / "配置测试")
+    with app(
+        configured,
+        OPENAI_BASE_URL="http://127.0.0.1:1",
+        OPENAI_MODEL="wrong",
+        OPENAI_API_KEY="wrong",
+        STUDIO_AGENT_API_KEY="local-fixture",
+    ) as p:
+        expect(p.locator("#model")).to_have_text("demo")
+        send("配置文件测试")
+        answered()
+        assert "local-fixture" not in p.content()
+        assert "local-fixture" not in str(requests[-1])
+    override = out / "指定配置.json"
+    del upstream["api_key_env"]
+    upstream["api_key"] = "local-fixture"
+    override.write_text(json.dumps(upstream), encoding="utf8")
+    with app(
+        configured, STUDIO_AGENT_CONFIG=str(override), OPENAI_API_KEY="wrong"
+    ) as p:
+        send("独立配置测试")
+        answered(2)
+    count = len(requests)
+    for content, hint in [
+        ("{", "JSON"),
+        (json.dumps(dict(upstream, api_key="test\ninvalid")), "无效字符"),
+        ('{"base_url":"http://example.invalid/v1", "model":"demo"}', "HTTPS"),
+        ('{"model":"demo"}', "base_url"),
+        ('{"base_url":"https://example.invalid/v1","model":"demo"}', "密钥"),
+    ]:
+        config.write_text(content, encoding="utf8")
+        with app(configured) as p:
+            expect(p.locator("#notice")).to_contain_text(hint)
+            expect(p.locator("#send")).to_be_disabled()
+            assert len(requests) == count
+    with app(configured, STUDIO_AGENT_CONFIG=str(out / "missing.json")) as p:
+        expect(p.locator("#notice")).to_contain_text("STUDIO_AGENT_CONFIG")
+        shot("config-error")
     browser.close()
     server.shutdown()
 print("Agent sessions and Web UI passed", len(requests), "local requests")

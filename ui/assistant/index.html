@@ -44,6 +44,7 @@
       <header class="toolbar">
         <button id="toggle" data-i="rail" aria-label="切换侧栏" title="切换侧栏"></button>
         <div id="path"></div>
+        <button data-i="log" id="logs" title="查看 Agent 与 MCP 日志" aria-label="查看日志"></button>
         <button data-i="edit" id="rename" title="重命名会话" aria-label="重命名会话"></button
         ><button data-i="delete" id="delete" title="删除会话" aria-label="删除会话"></button>
       </header>
@@ -92,6 +93,11 @@
         </div>
         <div id="messages" role="log"></div>
       </div>
+      <section id="logView" hidden aria-label="Agent 与 MCP 日志">
+        <div class="logHeader"><h1>Agent 与 MCP 日志</h1><button id="logRefresh">刷新</button></div>
+        <p class="logHint">这里只显示事件、工具名、轮次和错误摘要，不保存问题正文、源码或密钥。</p>
+        <div id="logList" role="log"></div>
+      </section>
       <div id="bottom">
         <div id="notice" role="status"></div>
         <div id="composer">

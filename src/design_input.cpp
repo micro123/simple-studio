@@ -377,8 +377,7 @@ namespace StudioProject
                         pointer({e, window.preview_hit(e.position), window.preview_stamp()}, true);
                     });
             })));
-        take(links.add(structure->input.connect(
-            [this](InputEvent &event)
+        auto design_shortcut = [this](InputEvent &event)
             {
                 if (event.kind == InputEvent::Kind::Blur)
                 {
@@ -423,6 +422,21 @@ namespace StudioProject
                         [this, event]
                         {
                             design_key(event);
+                        });
+                }
+        };
+        take(links.add(structure->input.connect(design_shortcut)));
+        take(links.add(viewport->input.connect(design_shortcut)));
+        take(links.add(viewport->input.connect(
+            [this](InputEvent &event)
+            {
+                if (event.kind == InputEvent::Kind::Context && event.source == InputSource::Keyboard)
+                {
+                    event.handle();
+                    pending.push_back(
+                        [this, event]
+                        {
+                            pointer({event, 0, window.preview_stamp()});
                         });
                 }
             })));
@@ -683,7 +697,7 @@ namespace StudioProject
             }
             return;
         }
-        if (e.kind != K::Down && e.kind != K::Up && e.kind != K::Move)
+        if (e.kind != K::Down && e.kind != K::Up && e.kind != K::Move && e.kind != K::Context)
         {
             return;
         }
@@ -724,6 +738,24 @@ namespace StudioProject
             auto it = std::ranges::find(scene->nodes, id, &DiagnosticNode::id);
             return it == scene->nodes.end() ? nullptr : &*it;
         };
+        if (e.kind == K::Context)
+        {
+            auto mounted_node = mounted.find(design_node);
+            auto item         = mounted_node == mounted.end() ? nullptr : find(mounted_node->second);
+            if (item && item->has_layout)
+            {
+                const auto view = scene->nodes.front().bounds;
+                const auto box  = item->bounds;
+                const auto clip = item->clip;
+                const auto x    = std::max(box.x, clip.x);
+                const auto y    = std::min(box.y + box.height, clip.y + clip.height);
+                if (x < std::min(box.x + box.width, clip.x + clip.width) && y > std::max(box.y, clip.y))
+                {
+                    take(canvas_ask->open_at(*viewport, {x - view.x, y - view.y}));
+                }
+            }
+            return;
+        }
         auto src    = index.files[*active].session.document()->snapshot();
         auto locate = [&](NodeId id) -> size_t
         {
@@ -739,19 +771,22 @@ namespace StudioProject
         };
         if (e.kind == K::Down)
         {
+            // Keep shortcuts outside the preview, with the canvas as the context target.
+            if (!palette)
+            {
+                window.focus(viewport->id());
+            }
             auto id  = palette ? 0 : locate(input.hit);
             if (!palette && e.button == 1 && id)
             {
+                // Preview input and the viewport bounds are both in client dp.
+                // Only the content inside the viewport is zoomed and scrolled.
+                const auto view = scene->nodes.front().bounds;
                 pick_design(id, false);
-                take(canvas_ask->open_from(*viewport));
+                take(canvas_ask->open_at(*viewport, {p.x - view.x, p.y - view.y}));
                 return;
             }
             bool box = !palette && Platform::has_flag(e.modifiers, Platform::ModifierFlags::Alt);
-            // Route shortcuts through the tree. A focused preview consumes even workbench shortcuts.
-            if (!palette)
-            {
-                window.focus(structure->id());
-            }
             const bool pan  = e.button == 2 || (!palette && space_pan);
             const bool copy = ctrl && !palette && !pan && !box && id && input.handle == PreviewHandle::None;
             if (!palette && !box && !pan && !ctrl && !e.button && selected.size() == 1 &&

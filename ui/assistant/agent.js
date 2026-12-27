@@ -15,6 +15,7 @@ const paths = {
   arrow: "M5 17 17 5M6 5h11v11",
   copy: "M8 8h12v13H8zM4 16V4h12",
   assistant: "M20 7l-8-5-9 6 17 9-8 5-8-5M7 11l-4 3 9 7m5-8 4-3-9-7",
+  log: "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5",
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -52,6 +53,7 @@ sessionStorage.setItem("agent", key);
 history.replaceState(null, "", "/");
 let state,
   sending = false;
+let logsVisible = false;
 const drafts = new Map(),
   attachments = new Map();
 const small = matchMedia("(max-width:780px)");
@@ -92,6 +94,53 @@ async function poll() {
   await act("poll", { version: state?.version });
   setTimeout(poll, state && Object.keys(state.jobs).length ? 300 : 1100);
 }
+function setLogView(visible) {
+  logsVisible = visible;
+  $("feed").hidden = visible;
+  $("bottom").hidden = visible;
+  $("logView").hidden = !visible;
+  $("logs").title = visible ? "返回对话" : "查看 Agent 与 MCP 日志";
+  if (visible) loadLogs();
+  else if (state) render(state);
+}
+async function loadLogs() {
+  try {
+    const data = await request("logs");
+    const list = $("logList");
+    list.replaceChildren();
+    const names = {
+      agent_started: "Agent 启动",
+      request_started: "请求开始",
+      responses_started: "Responses 开始",
+      responses_round: "Responses 轮次",
+      mcp_call: "MCP 工具调用",
+      responses_completed: "Responses 完成",
+      request_completed: "请求完成",
+      request_failed: "请求失败",
+      request_stopped: "请求停止",
+      responses_limit: "达到工具轮次上限",
+      responses_failed: "Responses 失败",
+      studio_snapshot: "Studio 工作台快照",
+    };
+    for (const item of data.logs) {
+      const row = node("div", "", "logEntry");
+      const timeText = new Date(Number(item.time) / 1e6).toLocaleString();
+      const detail = Object.entries(item)
+        .filter(([key]) => key !== "time" && key !== "event")
+        .map(([key, value]) => `${key}=${typeof value === "string" ? value : JSON.stringify(value)}`)
+        .join("  ");
+      row.append(
+        node("time", timeText),
+        node("span", names[item.event] || item.event, "event"),
+        node("span", detail, "detail"),
+      );
+      list.append(row);
+    }
+    if (!data.logs.length) list.append(node("p", "暂无 Agent 或 MCP 日志。"));
+  } catch (e) {
+    error(e.message);
+  }
+}
 function switchScope(scope) {
   if (small.matches) collapse(true);
   act("scope", { scope });
@@ -111,6 +160,7 @@ function adjust() {
   box.style.height = box.scrollHeight + "px";
   $("send").disabled =
     sending ||
+    !state.configured ||
     (!state.jobs[state.active] &&
       (!box.value.trim() || (!!state.scope && !state.pages.includes(state.scope))));
 }
@@ -126,6 +176,7 @@ function render(data) {
       }
     }
   state = data;
+  if (logsVisible) return;
   document.documentElement.classList.toggle("dark", data.dark);
   document.title = data.project + " · Studio 助手";
   $("model").textContent = data.model;
@@ -306,6 +357,8 @@ $("new").onclick = () => {
   act("new", { scope: state.scope });
 };
 $("refresh").onclick = () => act("refresh");
+$("logs").onclick = () => setLogView(!logsVisible);
+$("logRefresh").onclick = loadLogs;
 function modal(title, contents, label, submit) {
   const dialog = $("modal");
   $("caption").textContent = title;
@@ -400,4 +453,14 @@ $("preview").onclick = async () => {
     error(e.message);
   }
 };
-poll();
+async function start() {
+  const id = crypto.randomUUID().slice(0, 8);
+  document.title = "Studio 助手 · " + id;
+  try {
+    await request("window", { id });
+  } catch (e) {
+    error(e.message);
+  }
+  poll();
+}
+start();

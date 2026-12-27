@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import secrets
 import site
 import sqlite3
@@ -14,9 +15,9 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from authoring import BUILD, INSTALLED, ROOT, STATE, Plan, atomic, gui_files, parse
+from studio_assistant import endpoint
 
 if not INSTALLED:
     site.addsitedir(str(BUILD / "modules"))
@@ -32,9 +33,51 @@ MARKDOWN = (
 WORKER = Path(__file__).with_name("studio_assistant.py")
 
 
+def upstream():
+    directory = Path(
+        os.getenv("XDG_CONFIG_HOME") or os.getenv("APPDATA") or Path.home() / ".config"
+    )
+    custom = os.getenv("STUDIO_AGENT_CONFIG")
+    path = Path(custom) if custom else directory / "simple-studio/agent.json"
+    if not path.is_absolute():
+        raise ValueError("请为 Agent 配置文件指定绝对路径")
+    try:
+        config = json.loads(path.read_bytes().decode("utf-8-sig"))
+    except FileNotFoundError:
+        if custom:
+            raise ValueError("找不到 STUDIO_AGENT_CONFIG 指定的配置文件")
+        return (
+            os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1",
+            os.getenv("OPENAI_MODEL") or "gpt-4.1-mini",
+            "OPENAI_API_KEY",
+            "",
+        )
+    except (UnicodeError, json.JSONDecodeError):
+        raise ValueError("请检查 Agent 配置文件的 UTF-8 编码和 JSON 格式")
+    if (
+        not isinstance(config, dict)
+        or config.keys() - {"base_url", "model", "api_key_env", "api_key"}
+        or not {"base_url", "model"} <= config.keys()
+        or not all(isinstance(v, str) and v.strip() for v in config.values())
+        or ("api_key_env" in config and "api_key" in config)
+    ):
+        raise ValueError("请核对 Agent 配置中的 base_url、model 和密钥字段")
+    key_env = config.get("api_key_env", "")
+    if key_env and not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", key_env):
+        raise ValueError("api_key_env 应填写环境变量名")
+    return (
+        config["base_url"].strip(),
+        config["model"].strip(),
+        key_env.upper() if os.name == "nt" else key_env,
+        config.get("api_key", ""),
+    )
+
+
 class Agent:
     def __init__(self, root, folder):
         self.root = root
+        self.log_file = folder / "agent.jsonl"
+        self.log_lock = threading.Lock()
         self.db = sqlite3.connect(folder / "history.sqlite", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -47,12 +90,20 @@ class Agent:
                 question TEXT NOT NULL, answer TEXT NOT NULL, label TEXT, tools TEXT);
             CREATE INDEX IF NOT EXISTS by_chat ON turns(chat,id);
         """)
-        self.model = os.getenv("OPENAI_MODEL") or "gpt-4.1-mini"
-        self.base = os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1"
+        self.config_error = ""
+        self.key_env = ""
         try:
-            self.provider = urlsplit(self.base).hostname or "请检查供应商地址"
-        except ValueError:
-            self.provider = "请检查供应商地址"
+            self.base, self.model, self.key_env, inline = upstream()
+            self.api_key = (
+                os.getenv(self.key_env, "").strip() if self.key_env else inline.strip()
+            )
+            self.provider = endpoint(self.base, self.api_key).hostname
+        except OSError:
+            self.config_error = "无法读取 Agent 配置文件，请检查访问权限"
+        except ValueError as error:
+            self.config_error = str(error)
+        if self.config_error:
+            self.model, self.provider = "配置错误", "请检查上游设置"
         self.lock = threading.Lock()
         self.version = 0
         self.active = 0
@@ -62,6 +113,28 @@ class Agent:
         self.selection = {}
         self.pages = []
         self.dark = os.getenv("STUDIO_LIGHT") != "1"
+        self.log("agent_started", provider=self.provider, model=self.model)
+
+    def log(self, event, **fields):
+        record = {"time": time.time_ns(), "event": event, **fields}
+        with self.log_lock:
+            with self.log_file.open("a", encoding="utf8") as stream:
+                stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    def logs(self, limit=300):
+        if not self.log_file.is_file():
+            return []
+        records = []
+        for line in self.log_file.read_text(
+            encoding="utf8", errors="replace"
+        ).splitlines()[-limit:]:
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(item, dict) and isinstance(item.get("event"), str):
+                records.append(item)
+        return records
 
     def scope(self, chat):
         row = self.db.execute("SELECT scope FROM chats WHERE id=?", (chat,)).fetchone()
@@ -186,13 +259,16 @@ class Agent:
             "scope": scope,
             "jobs": {key: value[1] for key, value in self.jobs.items()},
             "finished": self.finished,
-            "error": self.errors.get(self.active, ""),
+            "error": self.config_error or self.errors.get(self.active, ""),
+            "configured": not self.config_error,
             "dark": self.dark,
             "model": self.model,
             "provider": self.provider,
         }
 
     def send(self, chat, question, files, inspect, diagnose):
+        if self.config_error:
+            raise ValueError(self.config_error)
         scope = self.scope(chat)
         if scope and scope not in self.pages:
             raise ValueError("关联文件已移除")
@@ -247,6 +323,9 @@ class Agent:
                 self.selection.get(chat, {}), ensure_ascii=False
             ),
         )
+        env.pop(self.key_env, None)
+        env["OPENAI_API_KEY"] = self.api_key
+        env["STUDIO_AGENT_LOG"] = str(self.log_file)
         env["STUDIO_ASSISTANT_SCOPE"] = "null"
         if diagnose and scope:
             raise ValueError("诊断只允许在项目会话使用")
@@ -269,6 +348,14 @@ class Agent:
             env=env,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
+        self.log(
+            "request_started",
+            chat=chat,
+            scope=scope or "project",
+            inspect=bool(inspect),
+            diagnose=bool(diagnose),
+            model=self.model,
+        )
         self.db.execute("UPDATE chats SET touched=? WHERE id=?", (time.time_ns(), chat))
         self.jobs[chat] = (worker, question)
         self.errors.pop(chat, None)
@@ -287,7 +374,9 @@ class Agent:
                 )
                 if "error" in result:
                     self.errors[chat] = result["error"]
+                    self.log("request_failed", chat=chat, error=result["error"][:240])
                     return
+                self.log("request_completed", chat=chat, tools=len(result["tools"]))
                 self.finished[chat] = self.version
                 with self.db:
                     self.db.execute(
@@ -313,6 +402,8 @@ class Agent:
             if req.get("version") == self.version:
                 return {"version": self.version}
             return self.state()
+        if op == "logs":
+            return {"logs": self.logs()}
         chat = req.get("chat", self.active)
         scope = self.scope(chat)
         if op == "preview":
@@ -353,6 +444,7 @@ class Agent:
             if chat in self.jobs:
                 self.jobs.pop(chat)[0].kill()
                 self.errors[chat] = "已停止本地请求，问题已保留"
+                self.log("request_stopped", chat=chat)
         else:
             raise ValueError("未知操作")
         self.version += 1
@@ -412,6 +504,11 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if (req["op"] == "open") != (token == server.launch):
                 return self.send_error(403)
+            if req["op"] == "window":
+                server.last_seen = time.monotonic()
+                if server.identify:
+                    server.identify(req["id"])
+                return self.reply({"ok": True})
             with agent.lock, agent.db:
                 data = agent.command(req)
             if req["op"] == "open":
@@ -464,7 +561,8 @@ def run(root, page="", *, serve=False):
         server.focus = lambda: None
         server.last_seen = time.monotonic()
         server.timeout = 0.5
-        browser = None
+        server.identify = None
+        server.window = None
         try:
             atomic(
                 marker,
@@ -483,8 +581,12 @@ def run(root, page="", *, serve=False):
             if serve:
                 print(url, flush=True)
             elif os.name == "nt" and edge.is_file():
-                env = {k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY"}
-                browser = subprocess.Popen(
+                env = {
+                    k: v
+                    for k, v in os.environ.items()
+                    if k not in ("OPENAI_API_KEY", agent.key_env)
+                }
+                subprocess.Popen(
                     [
                         edge,
                         "--app=" + url,
@@ -497,30 +599,50 @@ def run(root, page="", *, serve=False):
                     env=env,
                 )
 
+                import win32gui
+
+                # Edge may relaunch or transfer the app to an existing process.
+                # Associate this page with its actual top-level HWND, not the launcher PID.
+                def identify(page_id):
+                    title = "Studio 助手 · " + page_id
+                    for _ in range(25):
+                        hwnd = win32gui.FindWindow("Chrome_WidgetWin_1", title)
+                        if not hwnd:
+                            matches = []
+
+                            def read(candidate, _):
+                                if (
+                                    win32gui.IsWindowVisible(candidate)
+                                    and page_id in win32gui.GetWindowText(candidate)
+                                ):
+                                    matches.append(candidate)
+
+                            win32gui.EnumWindows(read, None)
+                            hwnd = matches[0] if matches else 0
+                        if hwnd:
+                            server.window = hwnd
+                            return
+                        time.sleep(0.04)
+
                 def focus():
-                    import win32gui
-                    import win32process
+                    hwnd = server.window
+                    if hwnd and win32gui.IsWindow(hwnd):
+                        if win32gui.IsIconic(hwnd):
+                            win32gui.ShowWindow(hwnd, 9)
+                        win32gui.BringWindowToTop(hwnd)
 
-                    def restore(hwnd, _):
-                        if (
-                            win32gui.IsWindowVisible(hwnd)
-                            and win32process.GetWindowThreadProcessId(hwnd)[1]
-                            == browser.pid
-                        ):
-                            if win32gui.IsIconic(hwnd):
-                                win32gui.ShowWindow(hwnd, 9)
-                            win32gui.BringWindowToTop(hwnd)
-
-                    win32gui.EnumWindows(restore, None)
-
+                server.identify = identify
                 server.focus = focus
             else:
                 webbrowser.open(url)
-            while (
-                browser.poll() is None
-                if browser
-                else time.monotonic() - server.last_seen < 180
-            ):
+            while True:
+                if server.window:
+                    if not win32gui.IsWindow(server.window) or not win32gui.IsWindowVisible(
+                        server.window
+                    ):
+                        break
+                elif time.monotonic() - server.last_seen >= 180:
+                    break
                 server.handle_request()
         finally:
             marker.unlink(missing_ok=True)

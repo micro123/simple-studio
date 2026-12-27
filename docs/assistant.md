@@ -10,7 +10,7 @@ Windows 开发包还可从终端独立启动。将 KIT 指向开发包的 bin �
 & "$env:KIT/python.exe" -X utf8 -B "$env:KIT/tools/studio_project.py" assistant "$env:PROJECT" --page Main.gui
 ```
 
-同一项目再次调用会通知运行中的 Agent 更新选区和活动会话。Windows 使用本机 Edge 的独立应用窗口。关闭 Studio，仍可继续对话。关闭应用窗口会结束 Agent 和尚未完成的本地请求。没有找到 Edge 时尝试用默认浏览器，页面停止访问约三分钟后服务退出。
+同一项目再次调用会通知运行中的 Agent 更新选区和活动会话。Windows 使用本机 Edge 的独立应用窗口。关闭 Studio，仍可继续对话。Agent 跟踪实际窗口，Edge 启动器退出或将窗口交给其他进程不影响连接。已识别窗口关闭后，Agent 结束并停止未完成的本地请求。未能识别窗口或改用默认浏览器时，页面停止访问约三分钟后服务退出。若旧版窗口提示 ERR_CONNECTION_REFUSED，请关闭旧窗口，从修复版 Studio 重新打开助手，旧地址无法复用。
 
 左栏按相对路径区分 GUI 文件。点「整个项目」切换到项目对话，点文件名继续对应页面的对话。每个范围可新建多个会话，点击标题重用旧会话。顶部铅笔重命名，垃圾桶经确认后删除本机会话，不操作工程文件。输入 Enter 发送，Shift + Enter 换行。草稿仅在当前窗口保留。等待时可以停止请求，也可切换会话，完成的回答仍写回原会话。
 
@@ -27,9 +27,33 @@ Windows 开发包还可从终端独立启动。将 KIT 指向开发包的 bin �
 
 历史按规范化项目根目录分库，位于 `$XDG_STATE_HOME/simple-studio/agent/<项目标识>/history.sqlite`。未配置时使用用户目录下的 `.local/state` 作为状态根目录。数据库以明文保存标题、关联路径、成功的问答、工具名称和附件标记，不单独保存附件正文或 API 密钥。工程移动或改名后使用新的位置标识，未实现跨目录迁移。会话删除只作用于本机，不会请求供应商删除数据。
 
+## 脚本和修改权限
+
+脚本可以作为 MCP 客户端查询当前授权的内容。服务没有修改文件或配置、提交变更申请、应用差异或执行工程命令的工具。即使打开项目源码和诊断授权，也只扩大可读范围。需要自动化编辑时，可信本地脚本可独立调用 `tools/studio_project.py` 的 `replace`、`include` 等命令，先查看差异，再按需带 `--apply` 执行。脚本本身的系统权限由运行环境决定。
+
 ## 配置供应商
 
-在启动 Studio 或独立 Agent 的环境内配置。修改后先关闭对应的 Agent 窗口，再从新环境启动。复用已运行进程时保留其原有配置。
+### 使用 agent.json
+
+Windows 开发包在 `bin/examples/agent.example.json` 提供模板。用户配置默认位于 `%APPDATA%/simple-studio/agent.json`，设置了 XDG_CONFIG_HOME 时使用该目录下的 `simple-studio/agent.json`。两者都没有设置时使用用户目录下的 `.config/simple-studio/agent.json`。也可把 STUDIO_AGENT_CONFIG 设为单个配置文件的绝对路径，优先级最高。助手不从项目目录搜索配置。
+
+```json
+{
+  "base_url": "https://api.example.com/v1",
+  "model": "your-model",
+  "api_key_env": "STUDIO_AGENT_API_KEY"
+}
+```
+
+把 base_url 和 model 换成上游提供的地址、模型名。地址可包含服务路径或以 `/responses` 结尾。上游须支持 Responses 和函数调用。仅回环地址可以使用 HTTP 和省略密钥。
+
+- 推荐将密钥保存在启动 Studio 的环境中，api_key_env 填变量名。也可用 `api_key` 字符串代替 api_key_env，密钥将明文存放在文件中。两种字段只能填一种。请将配置留在用户目录，避免随工程、日志或发布包外发。
+- 文件是完整配置，使用 UTF-8 JSON。指定路径不可读、格式错误或字段缺失时，助手显示错误并停止发送。不会自动把其他上游的 OPENAI_API_KEY 发到文件指定的地址。
+- 修改配置文件后，关闭该项目的助手窗口再重新打开。改动环境变量后还需从新环境启动 Studio。重用会话会携带先前问答，切换上游时可新建会话。左下角显示模型和主机名。
+
+### 仅用环境变量
+
+未指定文件且默认文件不存在时使用以下环境变量。
 
 | 变量 | 约定 |
 | --- | --- |
@@ -67,7 +91,7 @@ python -B tests/agent_knowledge.py $env:KIT
 python -B tests/agent_web.py $env:KIT build-m6/agent/replay-web
 ```
 
-Windows x64、150% 桌面缩放。隔离桌面实窗检查右键目标、快捷键重复唤起、窗口与进程复用、工作台关闭后继续运行、关闭助手后退出。Web 自动化覆盖深浅主题、窄窗口侧栏、中文提问、代码块和表格、长回答、预览、附件、同名页面与项目隔离、重启恢复、后台完成、删除页面后保留历史。初测选择附件后立即发送时可能先于对话框关闭事件，改在表单确认时同步保存选择，复测两页内容均到达本机服务。另测未开放工具、HTTP 401、停止慢请求及错误恢复。只使用测试密钥和回环模拟服务，未测真实供应商、物理键鼠、非 Edge 浏览器或其他平台。
+Windows x64、150% 桌面缩放。隔离桌面实窗检查右键目标、快捷键重复唤起、窗口与进程复用、Edge 启动器交接后恢复最小化窗口、工作台关闭后继续运行、关闭助手后退出。Web 自动化覆盖深浅主题、窄窗口侧栏、中文提问、代码块和表格、长回答、预览、附件、同名页面与项目隔离、重启恢复、后台完成、删除页面后保留历史。初测选择附件后立即发送时可能先于对话框关闭事件，改在表单确认时同步保存选择，复测两页内容均到达本机服务。另测未开放工具、HTTP 401、停止慢请求及错误恢复。只使用测试密钥和回环模拟服务，未测真实供应商、物理键鼠、非 Edge 浏览器或其他平台。
 
 ## A2 源码与工程关系
 
@@ -90,7 +114,7 @@ A2 在 Windows 构建树通过 14 项 CTest，安装版 Web 完成 18 次回环�
 - `workbench_snapshot` 在请求开始时取样，返回活动页、打开文件的版本与未保存标志、选区、设计器选择、属性来源和可用的 Grid 轨道尺寸。切换工作台页面不会扩大文件会话范围。选区最多返回 4000 字符。
 - `project_query` 对已打开文档优先读取 editor 版本，diff 比较磁盘和当前编辑内容。节点编号仅在该版有效。下一轮重新连接和取样。工作台退出、连接失败或快照超出 8 MiB 时，connected 为 false，仅查询磁盘。重开同一工程后下轮自动恢复。
 
-Windows 复跑 `python -B tests/isolated_win32.py tests/agent_live_win32.py $env:KIT build-m6/agent/replay-live $env:PLAYER_GUI $env:ANALYSIS_GUI`。安装版实窗对四个工程全选并读取当前范围，账本另外核对跨页和跨项目隔离、编辑器版本递增、未保存结构与差异、强制结束后仅磁盘、重开恢复、Grid 列宽及属性来源。查看了右键菜单、选中项、中文与滚动位置。画布初测仅选中控件，改用画板下沿锚定菜单，复验选中 SwitchAccount 并显示入口。构建回归 14 项通过，另复跑安装版 Web、工作台与助手窗口生命周期。
+Windows 复跑 `python -B tests/isolated_win32.py tests/agent_live_win32.py $env:KIT build-m6/agent/replay-live $env:PLAYER_GUI $env:ANALYSIS_GUI`。安装版实窗对四个工程全选并读取当前范围，账本另外核对跨页和跨项目隔离、编辑器版本递增、未保存结构与差异、强制结束后仅磁盘、重开恢复、Grid 列宽及属性来源。查看了右键菜单、选中项、中文与滚动位置。画布右键按鼠标位置打开，焦点在画布时 Shift+F10 在选中控件的可见下沿打开。实窗复验 Counter、缩放并滚动后的 Increment、账本 SwitchAccount，以及点击菜单后传递的控件与问题。构建回归 14 项通过，另复跑安装版 Web、工作台与助手窗口生命周期。
 
 ## A4 从运行状态诊断问题
 

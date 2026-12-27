@@ -498,9 +498,14 @@ namespace StudioProject
 
         void                 serve_assistant();
         std::jthread         assistant;
+        std::unique_ptr<SubProcess> assistant_process;
         std::shared_ptr<int> assistant_life = std::make_shared<int>();
         ~Workbench()
         {
+            if (assistant_process)
+            {
+                (void)assistant_process->kill();
+            }
             console.timer.cancel();
             checkpoint.cancel();
         }

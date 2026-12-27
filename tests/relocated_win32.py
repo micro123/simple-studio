@@ -3,6 +3,7 @@
 import ctypes
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess as sp
 import sys
@@ -33,6 +34,33 @@ with tempfile.TemporaryDirectory(prefix="独立 工作台 ") as tmp:
     def invoke(*args):
         sp.run([*tool, *args, "--apply"], check=True, stdout=sp.DEVNULL)
 
+    books = shutil.copytree(binary / "examples/books", parent / "账本 工程")
+    invoke("pack", books)
+    releases = books / "build-release-windows"
+    package = (
+        releases
+        / (releases / "latest.txt").read_text(encoding="utf8")
+        / "application.zip"
+    )
+    with zipfile.ZipFile(package) as app:
+        assert app.read("python314.zip") == (binary / "python314.zip").read_bytes()
+        assert not any(name.startswith("Lib/site-packages/") for name in app.namelist())
+    sp.run(
+        [
+            binary / "python.exe",
+            "-B",
+            binary / "tools/studio_release.py",
+            "deploy",
+            package,
+            "--version",
+            "1.0.0",
+            "--restart",
+            "--out",
+            parent / "账本 运行",
+        ],
+        check=True,
+        timeout=60,
+    )
     invoke("new", project, "lua", "dashboard")
     invoke("replace", project, "Increment", "Add one")
     assert '"Add one"' in (project / "Main.gui").read_text(encoding="utf8")
@@ -135,5 +163,5 @@ with tempfile.TemporaryDirectory(prefix="独立 工作台 ") as tmp:
         assert not marker.exists() and not (compact / "Main.preview.json").exists()
     os.chdir(archive.parent)
 print(
-    "Relocated Lua create, edit, preview, increment twice and reopen plus both three-file previews passed"
+    "Embedded Python books release and restart passed. Relocated Lua create, edit, preview, increment twice and reopen plus both three-file previews passed"
 )

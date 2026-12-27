@@ -2049,13 +2049,29 @@ namespace StudioProject
         context["prompt"] = prompt;
         auto options = project_command({"assistant", Path {root.native()}.path()});
         options.environment.emplace_back("STUDIO_ASSISTANT_CONTEXT", context.dump());
-        SubProcess child;
-        if (auto result = child.start(std::move(options)); !result)
+        bool own_assistant = !assistant_process;
+        if (assistant_process)
+        {
+            if (auto status = assistant_process->poll(); status && status->has_value())
+            {
+                assistant_process.reset();
+                own_assistant = true;
+            }
+        }
+        auto child = std::make_unique<SubProcess>();
+        if (auto result = child->start(std::move(options)); !result)
         {
             note(result.error().message);
             return;
         }
-        take(child.detach_checked());
+        if (own_assistant)
+        {
+            assistant_process = std::move(child);
+        }
+        else
+        {
+            (void)child->detach_checked();
+        }
         note("Studio 助手    检查关联范围后发送问题");
 #endif
     }

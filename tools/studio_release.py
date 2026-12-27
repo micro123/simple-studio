@@ -200,19 +200,23 @@ def package(root, profile, folder):
             )
             if language == "python":
                 home = Path(os.path.expandvars(profile.get("python", sys.base_prefix)))
-                shutil.copytree(
-                    home / "Lib",
-                    folder / "Lib",
-                    ignore=shutil.ignore_patterns(
-                        "__pycache__",
-                        "site-packages",
-                        "test",
-                        "tests",
-                        "idlelib",
-                        "tkinter",
-                        "turtledemo",
-                    ),
-                )
+                standard_library = home / "python314.zip"
+                if standard_library.is_file():
+                    shutil.copyfile(standard_library, folder / standard_library.name)
+                else:
+                    shutil.copytree(
+                        home / "Lib",
+                        folder / "Lib",
+                        ignore=shutil.ignore_patterns(
+                            "__pycache__",
+                            "site-packages",
+                            "test",
+                            "tests",
+                            "idlelib",
+                            "tkinter",
+                            "turtledemo",
+                        ),
+                    )
                 shutil.copytree(
                     home / "DLLs",
                     folder / "DLLs",

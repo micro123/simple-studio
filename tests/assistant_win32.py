@@ -4,6 +4,7 @@ import ctypes
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -27,12 +28,25 @@ env = dict(
     OPENAI_MODEL="demo",
     OPENAI_BASE_URL="http://127.0.0.1:1/v1",
     XDG_STATE_HOME=str(out / "store"),
+    XDG_CONFIG_HOME=str(out / "config"),
+    STUDIO_AGENT_CONFIG="",
 )
 
 
-def shot(view, name):
+def shot(view, name, anchor=None):
     time.sleep(0.25)
-    capture(view).save(out / (name + ".png"))
+    image = capture(view)
+    image.save(out / (name + ".png"))
+    if anchor:
+        # The dark menu starts here, over a light or blue canvas.
+        x, y = anchor
+
+        def blue(dx, dy):
+            return image.getpixel(
+                (round((x + dx) * view.scale), round((y + dy) * view.scale))
+            )[2]
+
+        assert blue(10, 10) < 100 and blue(-5, 12) > 150 and blue(70, -5) > 150, name
 
 
 def until(test):
@@ -42,6 +56,18 @@ def until(test):
             return
         time.sleep(0.04)
     raise AssertionError("timeout")
+
+
+def windows():
+    found = []
+
+    def read(hwnd, _):
+        title = win32gui.GetWindowText(hwnd)
+        if "Studio 助手" in title and win32gui.IsWindowVisible(hwnd):
+            found.append(hwnd)
+
+    win32gui.EnumWindows(read, None)
+    return found
 
 
 def workbench():
@@ -66,25 +92,18 @@ def workbench():
         v.click(27, 330)
         wait("design=1 ")
         time.sleep(0.4)
-        point = round(122 * v.scale) | (round(231 * v.scale) << 16)
-        for msg in (key.WM_MOUSEMOVE, key.WM_RBUTTONDOWN, key.WM_RBUTTONUP):
-            win32gui.PostMessage(
-                v.window, msg, 2 if msg == key.WM_RBUTTONDOWN else 0, point
-            )
-        shot(v, "menu")
+
+        def right_click(x, y, name):
+            point = round(x * v.scale) | (round(y * v.scale) << 16)
+            for msg in (key.WM_MOUSEMOVE, key.WM_RBUTTONDOWN, key.WM_RBUTTONUP):
+                win32gui.PostMessage(
+                    v.window, msg, 2 if msg == key.WM_RBUTTONDOWN else 0, point
+                )
+            shot(v, name, (x, y) if name != "menu" else None)
+
+        right_click(122, 231, "menu")
         v.click(180, 231 + 18 + 12 * 28)
         wait("检查关联范围后发送问题")
-
-        def windows():
-            found = []
-
-            def read(hwnd, _):
-                title = win32gui.GetWindowText(hwnd)
-                if "Studio 助手" in title and win32gui.IsWindowVisible(hwnd):
-                    found.append(hwnd)
-
-            win32gui.EnumWindows(read, None)
-            return found
 
         until(windows)
         (hwnd,) = windows()
@@ -94,6 +113,29 @@ def workbench():
         try:
             time.sleep(0.7)
             shot(view, "app")
+            right_click(391, 171, "counter")
+            wait("design=2 ")
+            v.click(446, 188)
+            wait("检查关联范围后发送问题")
+            time.sleep(1.2)
+            shot(view, "counter-question")
+            v.click(394, 171)
+            time.sleep(0.2)
+            with keyboard_modifier(v, key.VK_SHIFT):
+                v.press(key.VK_F10)
+                time.sleep(0.15)
+            shot(v, "keyboard", (351, 184))
+            v.click(410, 201)
+            wait("检查关联范围后发送问题")
+            v.click(437, 113)
+            wait("zoom=1.25")
+            time.sleep(0.3)
+            right_click(511, 277, "zoom")
+            wait("design=4 ")
+            v.click(560, 294)
+            wait("检查关联范围后发送问题")
+            time.sleep(1.2)
+            shot(view, "zoom-question")
             with (
                 keyboard_modifier(v, key.VK_CONTROL),
                 keyboard_modifier(v, key.VK_MENU),
@@ -103,11 +145,65 @@ def workbench():
             time.sleep(1)
             assert windows() == [hwnd] and json.loads(marker.read_bytes())["pid"] == pid
             v.close()
-            assert p.wait(5) == 0 and win32gui.IsWindow(hwnd)
+            assert p.wait(5) == 0
+            until(lambda: not windows())
         finally:
-            win32gui.PostMessage(hwnd, key.WM_CLOSE, 0, 0)
+            if win32gui.IsWindow(hwnd):
+                win32gui.PostMessage(hwnd, key.WM_CLOSE, 0, 0)
         until(lambda: not marker.exists())
 
 
+def relaunch():
+    # Simulate the Edge launcher handing its command to a different process.
+    python = (
+        build / "python.exe"
+        if root == build
+        else Path(os.environ["STUDIO_PYTHON_HOME"]) / "python.exe"
+    )
+    project = out / "counter"
+    relay = """
+import subprocess, sys
+from pathlib import Path
+import studio_agent
+launch = subprocess.Popen
+def handoff(cmd, **kwargs):
+    child = launch([sys.executable, "-c", "import subprocess,sys; subprocess.Popen(sys.argv[1:])", *cmd], **kwargs)
+    assert child.wait(5) == 0
+    return child
+subprocess.Popen = handoff
+studio_agent.run(Path(sys.argv[1]))
+"""
+    with subprocess.Popen(
+        [python, "-B", "-c", relay, project], cwd=root / "tools", env=env
+    ) as agent:
+        try:
+            until(lambda: windows() or agent.poll() is not None)
+            assert agent.poll() is None, "Agent exited with the Edge launcher"
+            (hwnd,) = windows()
+            until(lambda: win32gui.GetWindowText(hwnd) == "counter · Studio 助手")
+            win32gui.ShowWindow(hwnd, key.SW_MINIMIZE)
+            assert win32gui.IsIconic(hwnd)
+            subprocess.run(
+                [python, "-B", root / "tools/studio_project.py", "assistant", project],
+                env=env,
+                check=True,
+                timeout=6,
+            )
+            until(lambda: not win32gui.IsIconic(hwnd))
+            assert windows() == [hwnd]
+            win32gui.PostMessage(hwnd, key.WM_CLOSE, 0, 0)
+            assert agent.wait(6) == 0
+        finally:
+            if agent.poll() is None:
+                agent.terminate()
+            for hwnd in windows():
+                win32gui.PostMessage(hwnd, key.WM_CLOSE, 0, 0)
+
+
+if not os.environ.get("STUDIO_ISOLATED_DESKTOP"):
+    sys.exit("Run this test through tests/isolated_win32.py")
 workbench()
-print("Right click, reuse, independent window and shutdown passed")
+relaunch()
+print(
+    "Right click, reuse, Edge handoff, restore, independent window and shutdown passed"
+)
