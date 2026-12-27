@@ -213,7 +213,7 @@ endif()
 if(STUDIO_LIBSIMPLE_SOURCE_DIR AND TARGET libsimple_script_lua AND TARGET libsimple_script_python)
   include("${STUDIO_LIBSIMPLE_SOURCE_DIR}/cmake/SimplePlugin.cmake")
   simple_add_plugin(studio_counter_math ID studio.counter.math VERSION 1.0.0
-                    SOURCES examples/counter/increment.cpp LINK_LIBRARIES libsimple::script)
+                    SOURCES examples/counter/increment.cpp LINK_LIBRARIES libsimple::script libsimple::visualization)
   add_custom_target(studio-script-examples ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:libsimple_script_lua>" "$<TARGET_FILE:libsimple_script_python>"
@@ -243,7 +243,7 @@ add_dependencies(simple-studio studio-author)
 if(STUDIO_LIBSIMPLE_SOURCE_DIR AND (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
   # Export the actual build tree locations for the standalone example builds.
   set(studio_source_targets "")
-  foreach(part core reflection plugin runtime script script_backend platform native_gui)
+  foreach(part core reflection plugin runtime script script_backend platform visualization native_gui)
     string(APPEND studio_source_targets
       "add_library(libsimple::${part} SHARED IMPORTED)\nset_target_properties(libsimple::${part} PROPERTIES IMPORTED_LOCATION \"$<TARGET_FILE:libsimple::${part}>\" INTERFACE_INCLUDE_DIRECTORIES \"$<TARGET_PROPERTY:libsimple::${part},INTERFACE_INCLUDE_DIRECTORIES>\")\n")
     if(WIN32)

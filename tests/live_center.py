@@ -39,11 +39,11 @@ def launch_center(root, lang, build, base_env, project=None):
         STUDIO_TOOLS=str(ROOT / "tools"),
         STUDIO_BUILD=str(build),
         STUDIO_PYTHON=base_env.get("STUDIO_PYTHON", sys.executable),
-        STUDIO_OBSERVE="count,summary,window,draft,message,revision,editKey",
+        STUDIO_OBSERVE="count,summary,window,draft,message,revision,editKey,action,stats",
         STUDIO_LIGHT="1" if lang == "lua" else "0",
     )
     env.pop("STUDIO_ARTIFACTS", None)
-    observed = "liveState,liveSaved,liveActive,liveIssue,liveFiles,liveIdentity,liveDuration,liveJump,liveRunning,liveConfirm,report,status,ready,livePanel,nativeStatus,canRecover"
+    observed = "liveState,liveSaved,liveActive,liveIssue,liveFiles,liveIdentity,liveDuration,liveJump,liveRunning,liveConfirm,report,status,ready,livePanel,nativeStatus,canRecover,serviceResult,liveActivity"
     with launch(
         [
             build / "_deps/libsimple/tools/simple-app-host/simple-app-host",
@@ -71,7 +71,15 @@ def launch_center(root, lang, build, base_env, project=None):
                 return all(
                     (
                         str(v) in str(trace.values.get(k))
-                        if k in ("report", "liveIssue", "nativeStatus", "status")
+                        if k
+                        in (
+                            "report",
+                            "liveIssue",
+                            "nativeStatus",
+                            "status",
+                            "serviceResult",
+                            "liveActivity",
+                        )
                         else trace.values.get(k) == v
                     )
                     for k, v in values.items()

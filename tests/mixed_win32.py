@@ -113,6 +113,14 @@ with tempfile.TemporaryDirectory(dir=build) as directory:
         assert ordinary.wait(8) == 0
     projects.change(Plan(project), "add-native", []).apply()
     assert "call_service" in model.read_text()
+    audit = root / "calls"
+    atomic(
+        model,
+        model.read_text().replace(
+            "        return await self.call_service",
+            f"        with Path({str(audit)!r}).open('a') as log:\n            log.write('1')\n        return await self.call_service",
+        ),
+    )
     failed = subprocess.run(
         [host, project, "--frames", "2", "--renderer", "software"],
         capture_output=True,
@@ -121,7 +129,7 @@ with tempfile.TemporaryDirectory(dir=build) as directory:
     assert failed.returncode and projects.MODULE.encode() in failed.stderr, (
         failed.stderr
     )
-    observed = "liveState,liveSaved,liveActive,liveIssue,liveFiles,liveIdentity,liveDuration,liveJump,liveRunning,liveConfirm,report,status,building,nativeStatus,canRecover,ready"
+    observed = "liveActivity,liveState,liveSaved,liveActive,liveIssue,liveFiles,liveIdentity,liveDuration,liveJump,liveRunning,liveConfirm,report,status,building,nativeStatus,canRecover,ready"
     trace = Diagnostics(project)
     offset = 0
     start = time.monotonic()
@@ -201,8 +209,15 @@ with tempfile.TemporaryDirectory(dir=build) as directory:
             )
             assert backup["draft"] == "新分类, -17"
             main = window("Books Main")
+            count = len(audit.read_text())
             main.click(445, 467)
-            check(report="结余 3,124")
+            check(liveActivity="任务    业务动作执行中        无草稿")
+            original_rules = rules.read_text()
+            atomic(rules, original_rules.replace("> 9", "> 2"))
+            check(liveSaved="v2", liveActive="v1", liveState="等待动作结束")
+            atomic(rules, original_rules)
+            check(liveSaved="v3", liveActive="v3", report="结余 3,124")
+            assert len(audit.read_text()) == count + 1
             app = project / "app.json"
             cfg = json.loads(app.read_bytes())
             cfg["script"]["services"] = ["ledger.missing"]
@@ -210,14 +225,14 @@ with tempfile.TemporaryDirectory(dir=build) as directory:
             check(liveState="需要重启")
             center.click(760, 41)
             check(liveConfirm=True, nativeStatus="C++ #4")
-            previous_calls = log.read_bytes().count("结余 3,124".encode())
+            previous_calls = len(audit.read_text())
             main.click(445, 467)
             check(report="命令执行中")
             center.click(733, 340)
             time.sleep(0.55)
             assert win32gui.IsWindow(main.window)
             check(canRecover=True, liveState="启动失败", liveIssue="ledger.missing")
-            assert log.read_bytes().count("结余 3,124".encode()) > previous_calls + 1
+            assert len(audit.read_text()) == previous_calls + 1
             shot(center, "recover")
             center.click(758 if trace.values["liveJump"] else 870, 293)
             check(
@@ -228,6 +243,7 @@ with tempfile.TemporaryDirectory(dir=build) as directory:
             )
             main = window("Books Main")
             assert "核对 2 笔" not in trace.values["report"]
+            assert len(audit.read_text()) == previous_calls + 1
             main.click(445, 467)
             check(report="结余 3,124")
         finally:

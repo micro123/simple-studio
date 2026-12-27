@@ -257,15 +257,16 @@ def new(plan, kind, style):
         plan.put(script, (COUNTER / "mixed.lua").read_text())
         if style == "dashboard":
             plan.put(script, (TEMPLATES / "scope.lua").read_text())
-            app["windows"][0].update(width=600, height=320, title="Studio Scope")
-            bars = "\n".join(
-                f'            Panel {{ Flex: 1; Height: 125; Border {{ Flex: 1; }} Border {{ Height: resource("script.wave[{i - 1}]"); Background: "#69adff"; CornerRadius: 2; }} }}'
-                for i in range(1, 33)
+            app["windows"][0].update(
+                width=600,
+                height=320,
+                title="Studio Scope",
+                charts={"Chart": "counter.signal"},
             )
-            plan.put(
-                "Main.gui",
-                (TEMPLATES / "Scope.gui").read_text().replace("// samples", bars),
-            )
+            app["script"]["live"] = {"rules": "analysis.lua", "task": "acquisition"}
+            files.append("analysis.lua")
+            plan.put("analysis.lua", (TEMPLATES / "analysis.lua").read_text())
+            plan.put("Main.gui", (TEMPLATES / "Scope.gui").read_text())
             plan.put(
                 "Main.preview.json",
                 dump(
@@ -276,12 +277,12 @@ def new(plan, kind, style):
                         resources={
                             "script.stats": "Sample    32 points",
                             "script.action": "Start",
-                            **{
-                                f"script.wave[{i - 1}]": 8 + i * 3 for i in range(1, 33)
-                            },
                         },
                         bindings=dict(
-                            fields={"script.stats": {"type": "string"}},
+                            fields={
+                                "script.stats": {"type": "string"},
+                                "script.action": {"type": "string"},
+                            },
                             commands={"toggle": []},
                         ),
                     )
@@ -394,17 +395,40 @@ def change(plan, op, args, page=None):
         if any(r["path"] == "balance.py" for r in manifest["files"]):
             raise ValueError("已登记 balance.py")
         plan.put("balance.py", balance_module(PYTHON_BALANCE), create=True)
-        source = source.replace(PYTHON_BALANCE, "").replace(
-            call, "net = await balance(self, amounts)"
-        )
-        plan.put(
-            entry,
-            source.replace(
-                "from .rules import",
-                "from .balance import balance\nfrom .rules import",
-                1,
+        app["script"]["live"]["modules"] = ["balance.py"]
+        plan.put("app.json", dump(app))
+        # Keep a per-instance function. Candidate code runs in an isolated namespace
+        # and is only installed after both contracts and the current record pass.
+        changes = (
+            (PYTHON_BALANCE, ""),
+            (call, "net = await self.calculate(self, amounts)"),
+            ("from .rules import", "from .balance import balance\nfrom .rules import"),
+            (
+                "self.validate = validated",
+                "self.calculate = balance\n        self.validate = validated",
+            ),
+            (
+                "def reload_rules(self, source: str):",
+                """def reload_rules(self, source: str, calculation: str):
+        import inspect
+
+        module = {}
+        exec(compile(calculation, "balance.py", "exec"), module)
+        calculate = module["balance"]
+        if not inspect.iscoroutinefunction(calculate):
+            raise ValueError("balance.py 需要异步 balance(model, amounts)")
+        inspect.signature(calculate).bind(self, [])""",
+            ),
+            (
+                "self.validate, self.totals = candidate",
+                "self.calculate = calculate\n        self.validate, self.totals = candidate",
             ),
         )
+        for before, after in changes:
+            if source.count(before) != 1:
+                raise ValueError("请使用 Python 账本的默认规则入口")
+            source = source.replace(before, after)
+        plan.put(entry, source)
         manifest["files"].append(dict(path="balance.py", source="balance.py"))
         plan.put("assets.json", dump(manifest))
     elif op == "split-rules":

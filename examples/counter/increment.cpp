@@ -1,4 +1,7 @@
 #include <limits>
+#include <numeric>
+#include <mutex>
+#include <libsimple/visualization/charts.hpp>
 #include <libsimple/plugin/plugin_scope.hpp>
 #include "samples.hpp"
 #include <libsimple/script/native_factory.hpp>
@@ -6,6 +9,12 @@
 namespace
 {
     using namespace Simple;
+
+    struct SignalBuffer
+    {
+        std::mutex    mutex;
+        Charts::Model chart {.series = {{.id = 1, .name = "Signal", .points = {{0, 0}, {1, 0}}}}};
+    };
 
     ScriptNativeFactoryDescriptor contract()
     {
@@ -22,6 +31,9 @@ namespace
     class Calculator final: public IScriptNativeObject
     {
     public:
+        explicit Calculator(std::shared_ptr<SignalBuffer> owner): buffer(std::move(owner)) {}
+
+        std::shared_ptr<SignalBuffer> buffer;
         ScriptNativeFactoryDescriptor descriptor() const override
         {
             return contract();
@@ -49,12 +61,24 @@ namespace
             auto count = *call.arguments.as_signed_integer();
             if (call.method == "sample")
             {
-                std::vector<ScriptValue> values;
-                for (auto value : samples(count))
+                auto                       input = samples(count);
+                std::vector<Charts::Point> points;
+                points.reserve(input.size());
+                s64 total = 0, peak = std::numeric_limits<s64>::min();
+                for (size_t i = 0; i < input.size(); ++i)
                 {
-                    values.push_back(ScriptValue::signed_integer(value));
+                    auto value = std::midpoint(input[i], input[i ? i - 1 : 0]);
+                    points.push_back({double(i), double(value)});
+                    total += value;
+                    peak = std::max<s64>(peak, value);
                 }
-                done(ScriptInvocationResult::value_result(ScriptValue::array(std::move(values))));
+                {
+                    std::lock_guard lock(buffer->mutex);
+                    buffer->chart.series.front().points = std::move(points);
+                }
+                done(ScriptInvocationResult::value_result(
+                    ScriptValue::array({ScriptValue::signed_integer(peak), ScriptValue::signed_integer(total),
+                                        ScriptValue::signed_integer(input.size())})));
                 return ScriptNativeRequestHandle {1};
             }
             if (count == std::numeric_limits<s64>::max())
@@ -84,6 +108,9 @@ namespace
     class Factory final: public IScriptNativeFactory
     {
     public:
+        explicit Factory(std::shared_ptr<SignalBuffer> owner): buffer(std::move(owner)) {}
+
+        std::shared_ptr<SignalBuffer> buffer;
         ScriptNativeFactoryDescriptor descriptor() const override
         {
             return contract();
@@ -92,7 +119,7 @@ namespace
         Result<ScriptNativeCreateHandle> submit_create(ScriptNativeCreateRequest,
                                                        ScriptNativeCreateCompletion done) override
         {
-            done(std::make_shared<Calculator>());
+            done(std::make_shared<Calculator>(buffer));
             return ScriptNativeCreateHandle {1};
         }
     };
@@ -100,12 +127,25 @@ namespace
 
 bool simple_plugin_init(Simple::PluginScope &scope)
 {
+    using namespace Simple;
+    auto buffer     = std::make_shared<SignalBuffer>();
+    auto registered = scope.register_extension<Charts::Model>(
+        {"libsimple.chart.model", 1, get_type_id<Charts::Model>()}, "counter.signal",
+        [buffer]()
+        {
+            std::lock_guard lock(buffer->mutex);
+            return Ref<Charts::Model> {new Charts::Model(buffer->chart)};
+        });
+    if (!registered)
+    {
+        return false;
+    }
     return scope
         .register_extension<IScriptNativeFactory>({"libsimple.script.native", 1, get_type_id<IScriptNativeFactory>()},
                                                   "counter.math",
-                                                  []
+                                                  [buffer]
                                                   {
-                                                      return Ref<IScriptNativeFactory> {new Factory};
+                                                      return Ref<IScriptNativeFactory> {new Factory(buffer)};
                                                   })
         .has_value();
 }

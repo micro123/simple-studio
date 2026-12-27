@@ -1,6 +1,7 @@
 """One explicitly launched, disposable project-center session."""
 
 import ast
+import json
 import os
 import subprocess
 import re
@@ -12,6 +13,64 @@ from pathlib import Path
 
 import studio_project as projects
 from authoring import atomic, dump, local
+
+
+def service_call(services, request, lua):
+    """Generate a snippet for the scalar and batch contracts of Studio services."""
+
+    def label(schema):
+        name = schema["kind"]
+        if name == "array" and "element" in schema:
+            name = label(schema["element"]) + "[]"
+        return name + ("?" if schema.get("nullable") else "")
+
+    if not request.strip():
+        lines = ["输入服务、方法和 JSON 参数，例如 counter.math balance [3200, -78]"]
+        for service in services.values():
+            lines.append(f"{service['name']}    v{service['version']}")
+            for name, method in service["methods"].items():
+                lines.append(
+                    f"    {name}({label(method['arguments'])}) → {label(method['result'])}"
+                    + ("    写入" if method["mutating"] else "")
+                )
+        return "\n".join(lines) if services else "等待宿主报告已注册的服务"
+    parts = request.split(maxsplit=2)
+    if len(parts) != 3:
+        raise ValueError("请输入服务、方法和 JSON 参数")
+    name, method, raw = parts
+    if name not in services or method not in services[name]["methods"]:
+        raise ValueError("当前运行版本没有此服务或方法")
+    schema = services[name]["methods"][method]["arguments"]
+
+    def literal(value, spec, path):
+        if spec["kind"] == "array" and "element" in spec:
+            if type(value) is list:
+                if lua and not value:
+                    raise ValueError("Lua 空表没有明确的数组类型")
+                body = ", ".join(
+                    literal(v, spec["element"], f"{path}[{i}]")
+                    for i, v in enumerate(value)
+                )
+                return ("{" + body + "}") if lua else ("[" + body + "]")
+        elif spec["kind"] == "int64":
+            if type(value) is int and spec.get("min", -(2**63)) <= value <= spec.get(
+                "max", 2**63 - 1
+            ):
+                return "math.mininteger" if lua and value == -(2**63) else str(value)
+        else:
+            raise ValueError("当前生成器不支持 " + label(spec))
+        raise ValueError(f"{path} 需要 {label(spec)}，请核对类型和范围")
+
+    argument = literal(json.loads(raw), schema, "参数")
+    service, action = (json.dumps(s, ensure_ascii=False) for s in (name, method))
+    if lua:
+        return f"""self:connect({service}, function(self, service)
+  self:call(service, {action}, {argument}, function(self, result)
+    self:release(service)
+    -- 在这里使用 result
+  end)
+end)"""
+    return f"result = await self.call_service({service}, {action}, {argument})"
 
 
 class NativeBuild:
@@ -83,6 +142,11 @@ class LiveSession:
         self.pages = [window["page"] for window in app["windows"]]
         self.desktop = app["script"].get("desktop", False)
         self.rules = app["script"].get("live", {}).get("rules")
+        self.modules = (
+            {self.rules, *app["script"].get("live", {}).get("modules", [])}
+            if self.rules
+            else set()
+        )
         self.extension = Path(self.entry).suffix
         self.config = {
             key: (project / key).read_bytes() if (project / key).is_file() else None
@@ -121,7 +185,7 @@ class LiveSession:
                         self.stamps[name] = self.stamp(source)
                     target.write_bytes(source.read_bytes())
                 files.append(dict(path=name, source=name))
-            if self.desktop and self.rules not in self.sources:
+            if not self.modules.issubset(self.sources):
                 raise ValueError("联调清单缺少业务规则")
             if not all(name in self.sources for name in self.files):
                 raise ValueError("联调清单缺少入口脚本或页面")
@@ -241,12 +305,16 @@ class LiveSession:
                 return False
             self.files = changed or self.files
             scripts = [name for name in changed if name.endswith(self.extension)]
-            if self.desktop and any(
-                name != self.rules
+            if self.modules and any(
+                name not in self.modules
                 and paths[name].read_bytes() != (self.root / name).read_bytes()
                 for name in scripts
             ):
-                raise RuntimeError("入口或生命周期发生变化，请保留草稿后重启联调")
+                raise RuntimeError(
+                    "入口或生命周期发生变化，请保留草稿后重启联调"
+                    if self.desktop
+                    else "入口或生命周期发生变化，需重启联调"
+                )
             version = self.saved + 1
             dest = self.root / ".studio-updates" / str(version)
             # The host only opens published versions. A partial copy is retried.
@@ -257,11 +325,11 @@ class LiveSession:
                 if (
                     scripts
                     and name.endswith(self.extension)
-                    and (not self.desktop or name == self.rules)
+                    and (not self.modules or name in self.modules)
                 ):
                     for dep in self.imports(data.decode("utf-8-sig")):
-                        if self.desktop:
-                            raise RuntimeError("账本规则增加模块依赖后需要重启联调")
+                        if self.modules:
+                            raise RuntimeError("规则引用其他文件需要重启联调")
                         if dep not in paths:
                             raise RuntimeError(
                                 "依赖 " + dep + " 未纳入当前快照，请登记后重启联调"
@@ -271,7 +339,7 @@ class LiveSession:
                 return False
             script = (
                 version
-                if (self.rules in scripts if self.desktop else scripts)
+                if (self.modules.intersection(scripts) if self.modules else scripts)
                 else self.script
             )
             updates = self.changed | {name: version for name in changed}
@@ -361,6 +429,13 @@ class LiveSession:
         )
         message = row.get("message", "")
         line = source.get("line", 0)
+        # A contract failure can point only to the validator in the unchanged
+        # entry. Open the changed candidate and keep the validator stack below.
+        candidates = self.modules.intersection(self.files)
+        if self.active and target == self.entry and len(candidates) == 1:
+            target = next(iter(candidates))
+            line = 0
+            message = "未通过模型恢复或规则检查，保留上一版。\n" + message
         file = self.sources[target]
         if not self.active and self.build and not line:
             services = self.build.inputs[-1] or []

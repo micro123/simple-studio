@@ -6,6 +6,10 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 
 | 想完成的工作 | 从这里开始 |
 | --- | --- |
+| 在设计器生成绑定表单、列表与图表，编辑表达式和事件 | [M45 数据模型与复杂绑定](docs/m45-windows.md) |
+| 使用语言服务、修复组件导入并预览跨页重命名 | [M46 多语言编辑与代码智能](docs/m46-windows.md) |
+| 单步调试 Python 和 Lua 动作，查看运行控件和问题位置 | [M47 一体化调试](docs/m47-windows.md) |
+| 热更新账本规则、生成服务调用、将 C++ 批次交给原生图表 | [M48 实时联调与混合开发](docs/m48-windows.md) |
 | 创建三文件脚本工程、复用模型编写无 GUI 程序 | [M15 Windows 验收与复跑](docs/m15-windows.md)、[普通宿主](examples/counter/host.cpp) |
 | 在 Linux 新建账本、编辑页面、把 Python 计算接入 C++ 服务 | [M32 工作台回归与 M33 账本](docs/m32-m33-linux.md) |
 | 在 Wayland 下验证中文输入、剪贴板、弹窗、拖放、文件选择与跨屏缩放 | [M34 原生 Wayland 验收](docs/m34-wayland.md) |

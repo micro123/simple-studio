@@ -15,7 +15,7 @@ sys.path.insert(0, os.environ["STUDIO_TOOLS"])
 import studio_project as projects
 import release_panel as release
 from diagnostics import Diagnostics
-from live_session import LiveSession, NativeBuild
+from live_session import LiveSession, NativeBuild, service_call
 from authoring import (
     BUILD,
     Plan,
@@ -78,6 +78,10 @@ class Center(Model):
     undoable = False
     busy = False
     idle = True
+    liveActivity = ""
+    hasDraft = False
+    serviceResult = ""
+    serviceExample = "counter.math balance [3200, -78]"
     livePanel = False
     liveRunning = False
     liveConfirm = False
@@ -413,10 +417,11 @@ class Center(Model):
         manifest = projects.assets(plan)
         build = None
         if cfg["kind"] == "mixed":
-            if not desktop or app.get("module", {}).get("file") != projects.MODULE:
-                raise ValueError(
-                    "混合联调需要带 script.live 的桌面项目和 Studio 服务模块"
-                )
+            if (
+                not app["script"].get("live")
+                or app.get("module", {}).get("file") != projects.MODULE
+            ):
+                raise ValueError("混合联调需要带 script.live 的项目和 Studio 服务模块")
             inputs = NativeBuild.inputs(self.project, cfg, app)
             build = next(
                 (
@@ -442,6 +447,7 @@ class Center(Model):
                 self.livePanel = self.building = True
                 self.nativeStatus = f"正在构建 C++ #{build.number}"
                 self.liveJump = self.liveFailed = False
+                self.serviceResult = ""
                 self.liveState = "构建中"
                 self.liveFiles = "native"
                 if not self.live:
@@ -457,7 +463,7 @@ class Center(Model):
             app["windows"][0]["page"] = cfg["page"]
         live = LiveSession(self.project, app, manifest, build)
         live.host = host
-        if self.live and self.live.desktop:
+        if self.live and self.live.rules:
             self.drop_candidate()
             self.next_live = live
             self.liveConfirm = True
@@ -466,8 +472,8 @@ class Center(Model):
                 self.nativeStatus = f"C++ #{build.number} 已就绪    确认后重启"
             self.status = "重启将使用本次快照    " + (
                 "Lua 记录仅在本次会话内有效"
-                if live.extension == ".lua"
-                else "未保存输入可另存为草稿"
+                if live.desktop and live.extension == ".lua"
+                else ("未保存输入可另存为草稿" if live.desktop else "重新开始采集")
             )
             return
         self.start_live(live)
@@ -521,7 +527,10 @@ class Center(Model):
             return
         self.live.draft = None
         self.live.restart = choice
-        (self.live.root / ".studio-draft").touch()
+        if self.live.desktop:
+            (self.live.root / ".studio-draft").touch()
+        else:
+            self.live.draft = {"data": {}}
         self.status = "正在等待当前操作和输入完成"
 
     @guarded
@@ -557,6 +566,9 @@ class Center(Model):
             self.liveState = "启动失败"
             raise
         self.live = live
+        self.hasDraft = live.desktop
+        self.serviceResult = ""
+        self.liveActivity = "等待宿主" if live.rules else "单窗口脚本"
         self.showRules = bool(live.rules)
         self.showService = bool(live.build)
         self.canRecover = False
@@ -585,13 +597,21 @@ class Center(Model):
         )
 
     def live_event(self, row):
-        if (
-            self.live
-            and row.get("session") == self.live.session
-            and row.get("state") == "draft"
-        ):
+        if not self.live or row.get("session") != self.live.session:
+            return
+        if row.get("state") == "activity":
+            task = {
+                "waiting": "业务动作执行中",
+                "dialog": "等待对话框关闭",
+                "composing": "正在输入",
+            }.get(row["task"], row["task"] or "空闲")
+            draft = "无草稿"
+            if row["window"] and row["draftBytes"]:
+                draft = f"{row['window']} 草稿 {row['draftBytes']} 字节"
+            self.liveActivity = f"任务    {task}        {draft}"
+        elif row.get("state") == "draft":
             self.live.draft = row
-        elif self.live and self.live.receive(row):
+        elif self.live.receive(row):
             if self.live.active and self.backup:
                 if self.backup is not self.live:
                     self.backup.folder.cleanup()
@@ -601,6 +621,7 @@ class Center(Model):
     def refresh_live(self):
         live = self.live
         with self.update():
+            self.serviceResult = ""
             self.liveSaved = f"v{live.saved}"
             self.liveActive = f"v{live.active}" if live.active else "—"
             self.liveState = live.state
@@ -612,6 +633,20 @@ class Center(Model):
             self.liveFiles = "、".join(
                 live.sources.get(name, name) for name in live.files
             )
+
+    @guarded
+    def dispatch_service(self, request):
+        if not self.live:
+            return
+        if request == "log":
+            self.serviceResult = ""
+            return
+        try:
+            self.serviceResult = service_call(
+                self.trace.services, request, self.live.extension == ".lua"
+            )
+        except ValueError as error:
+            self.serviceResult = "无法生成调用    " + str(error)
 
     @guarded
     def dispatch_live_edit(self, kind):
@@ -645,6 +680,7 @@ class Center(Model):
             self.stop_process()
             self.liveConfirm = False
             self.showRules = self.showService = False
+            self.serviceResult = ""
             self.liveState = "已停止"
             self.liveRunning = False
             self.status = "联调已停止    返回项目后清理构建目录"
@@ -890,6 +926,7 @@ class Center(Model):
             self.canRecover = self.backup is not None
             self.liveRunning = self.liveConfirm = False
             self.liveIdentity = self.project.name + "    /    无运行进程"
+            self.serviceResult = ""
             self.liveState = "启动失败" if code and not self.live.active else "已退出"
             if code and not self.liveFailed:
                 self.liveFailed = True

@@ -19,6 +19,7 @@ class Diagnostics:
         self.command_busy = False
         self.partial = b""
         self.live = None
+        self.services = {}
         self.started = False
         self.debug_entry = ""
         self.controls = {}
@@ -70,6 +71,8 @@ class Diagnostics:
             kind = row.get("kind")
             if kind == "live" and self.live:
                 self.live(row)
+            elif kind == "service":
+                self.services[row["name"]] = row
             elif kind == "control":
                 lines = []
                 for node in row["nodes"]:

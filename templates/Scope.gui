@@ -5,9 +5,7 @@ component Main {
             Button Toggle { CornerRadius: 7; BorderWidth: 0; Width: 108; Background: "#2357ae"; Foreground: "#ffffff"; on Click { script.toggle() } TextBlock { Text: script.action; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; Wrap: false; IsHitTestVisible: false; } }
         }
         TextBlock Stats { Text: script.stats; FontSize: 17; }
-        Row Chart { Gap: 4; Height: 125;
-            // samples
-        }
-        TextBlock { Text: "C++ source    /    Lua controller    /    32 samples"; Foreground: "#a5bad4"; }
+        CartesianChart Chart { Height: 144; LegendPlacement: "OutsideRight"; Series: "[[1,\"Signal\",\"Line\",\"#2360ba\",[20,50,75,60,30,15,35,60,80,45]]]"; Background: "#f5f8fc"; Foreground: "#20304a"; }
+        TextBlock { Text: "C++ moving average    /    Lua alarm    /    32 samples"; Foreground: "#a5bad4"; }
     }
 }
