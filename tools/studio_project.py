@@ -651,10 +651,23 @@ def run_child(cmd, root):
             signal.signal(signal.SIGTERM, previous)
 
 
-def launch(plan, op, frames=0, diagnostics=False, observe=""):
+def launch(plan, op, frames=0, diagnostics=False, observe="", inspect_control=""):
     root = plan.root
     cfg = load(plan)
     page = cfg["page"]
+    debugger = []
+    if op == "debug-native":
+        debugger = json.loads(os.environ.get("STUDIO_NATIVE_DEBUGGER", "[]"))
+        if (
+            not isinstance(debugger, list)
+            or not debugger
+            or not all(isinstance(arg, str) for arg in debugger)
+            or not Path(debugger[0]).is_absolute()
+            or not Path(debugger[0]).is_file()
+        ):
+            raise ValueError(
+                "请将 STUDIO_NATIVE_DEBUGGER 设为调试器绝对路径及前置参数的 JSON 数组"
+            )
     if op == "run":
         op = cfg["target"]
     if op in ("design", "preview"):
@@ -698,7 +711,9 @@ def launch(plan, op, frames=0, diagnostics=False, observe=""):
         return 0
     remember(root)
     if cfg["kind"] == "native":
-        return run_child([binary, root / page], root)
+        if op == "diagnose":
+            raise ValueError("原生工程请使用外部调试器")
+        return run_child([*debugger, binary, root / page], root)
     # Never overwrite app.json or copy the native binary into the user's sources.
     with tempfile.TemporaryDirectory(prefix="studio-run-") as directory:
         dest = Path(directory)
@@ -718,22 +733,56 @@ def launch(plan, op, frames=0, diagnostics=False, observe=""):
                     binary if row["path"] == MODULE else local(root, name), target
                 )
         (dest / "assets.json").write_text(dump(manifest))
-        cmd = [host, dest, *HOST_OPTIONS]
+        cmd = [*debugger, host, dest, *HOST_OPTIONS]
         if diagnostics:
             cmd.append("--diagnostics")
+            if inspect_control:
+                cmd += ["--inspect-control", inspect_control]
             if observe:
                 cmd += ["--observe", observe]
         if frames:
             cmd += ["--frames", str(frames)]
+        if op == "diagnose":
+            from diagnostics import Diagnostics
+
+            trace = Diagnostics(root)
+            result = sp.run(cmd, cwd=root, capture_output=True, timeout=30)
+            trace.feed(result.stdout, True)
+            if result.returncode:
+                if not trace.location:
+                    trace.error = result.stderr.decode(errors="replace").strip()
+                    for name, number in re.findall(
+                        r"application:([-\w./]+\.(?:lua|py|gui)):(\d+)", trace.error
+                    ):
+                        trace.position("exception", name, int(number))
+                if trace.location:
+                    print(
+                        "STUDIO_BUILD "
+                        + json.dumps([*trace.location, trace.error])
+                        + " END_BUILD",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(
+                        result.stderr.decode(errors="replace")
+                        or trace.render(result.returncode),
+                        file=sys.stderr,
+                    )
+            else:
+                print(trace.render(0))
+            return result.returncode
         return run_child(cmd, root)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--wait-for-job", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--button", default="")
     parser.add_argument(
         "operation",
         choices=[
+            "diagnose",
+            "debug-native",
             "center",
             "pack",
             "new",
@@ -769,9 +818,12 @@ def main():
     parser.add_argument("--page", default="")
     parser.add_argument("--diagnostics", action="store_true")
     parser.add_argument("--observe", default="")
+    parser.add_argument("--inspect-control", default="")
     parser.add_argument("--frames", type=int, default=0)
     parser.add_argument("--apply", action="store_true")
     a = parser.parse_args()
+    if a.wait_for_job and sys.stdin.buffer.read(1) != b"1":
+        return 1
     plan = Plan(a.root)
     op = a.operation
     if op == "pack":
@@ -811,8 +863,10 @@ def main():
             else "[]"
         )
         return
-    if op in ("run", "design", "preview", "check", "build"):
-        return launch(plan, op, a.frames, a.diagnostics, a.observe)
+    if op == "diagnose":
+        return launch(plan, op, 2, True, a.observe, a.inspect_control)
+    if op in ("run", "design", "preview", "check", "build", "debug-native"):
+        return launch(plan, op, a.frames, a.diagnostics, a.observe, a.inspect_control)
     if op in ("search", "search-regex", "references"):
         pages = pages_of(plan)
         if op != "references":

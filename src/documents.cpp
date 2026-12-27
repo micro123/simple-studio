@@ -337,6 +337,97 @@ namespace StudioProject
 
     using namespace std::chrono_literals;
 
+    void Workbench::locate_issue(const Issue &issue)
+    {
+        auto file = std::ranges::find(index.files, issue.name, &File::name);
+        if (file == index.files.end() || file->session.document() != issue.document ||
+            issue.document->revision() != issue.version)
+        {
+            note("诊断已过期，请重新检查");
+            return;
+        }
+        const auto &text  = issue.document->text();
+        size_t      start = 0;
+        for (size_t row = 1; row < issue.line; ++row)
+        {
+            auto end = text.find('\n', start);
+            if (end == str::npos)
+            {
+                note("行号超出当前文档");
+                return;
+            }
+            start = end + 1;
+        }
+        open(file - index.files.begin(),
+             UiSourceRange {start, std::min(text.size(), text.find_first_of("\r\n", start))}, true);
+        note(issue.message.substr(0, issue.message.find('\n')));
+    }
+
+    void Workbench::show_issues()
+    {
+        std::erase_if(issues,
+                      [&](auto &item)
+                      {
+                          auto file = std::ranges::find(index.files, item.name, &File::name);
+                          return file == index.files.end() || file->session.document() != item.document ||
+                                 item.document->revision() != item.version;
+                      });
+        auto items = issues;
+        for (auto &file : index.files)
+        {
+            if (!file.page())
+            {
+                continue;
+            }
+            auto doc = file.session.document();
+            if (auto error = doc->error())
+            {
+                auto where = ui_error_location(*error);
+                items.push_back({"语法", file.name, error->message, where ? where->line : 1, doc, doc->revision()});
+            }
+            for (auto &symbol : file.symbols)
+            {
+                if (!symbol.problem.empty())
+                {
+                    auto line = 1 + std::count(doc->text().begin(), doc->text().begin() + symbol.range.begin, '\n');
+                    items.push_back(
+                        {"页面", file.name, symbol.problem, static_cast<size_t>(line), doc, doc->revision()});
+                }
+            }
+        }
+        if (items.empty())
+        {
+            note("没有当前版本的问题");
+            return;
+        }
+        std::vector<PaletteCommand> rows;
+        for (auto &item : items)
+        {
+            rows.push_back({std::to_string(rows.size()),
+                            std::format("{}    {}:{}    v{}", item.category, item.name, item.line, item.version),
+                            item.message});
+        }
+        take(palette->set_source(
+            [rows = std::move(rows)]
+            {
+                return rows;
+            },
+            [this, items = std::move(items)](const str &key) -> Status
+            {
+                pending.push_back(
+                    [this, item = items.at(std::stoull(key))]
+                    {
+                        locate_issue(item);
+                    });
+                return {};
+            }));
+        take(palette_title->set_text("项目问题    ·    按文件或消息筛选，Enter 定位"));
+        take(palette->set_query(""));
+        take(suggestions->open_from(*popup_anchor));
+        window.focus(palette->query_box().id());
+        note("项目问题列表");
+    }
+
     void Workbench::show_console()
     {
         if (entry.empty())
@@ -376,7 +467,7 @@ namespace StudioProject
                     })));
             }
             auto *row = add<Container>(*panel, {.height = 30, .gap = 6}, Flow::Row);
-            label(*row, "动作  断点行  JSON 参数", colors.secondary_text, 13, 400,
+            label(*row, "动作  行号  参数 | 监视", colors.secondary_text, 13, 400,
                   {.vertical_alignment = Alignment::Center});
             console.command = add<TextBox>(*row, {.padding = 4, .flex = 1});
             take(console.command->set_style({.background = colors.canvas, .border = colors.border, .border_width = 1}));
@@ -385,7 +476,8 @@ namespace StudioProject
             take(console.output->set_read_only(true));
             take(console.output->set_style({.background = colors.canvas, .font_size = 14}));
             take(console.output->set_text(
-                "检查或构建已保存的工程。输入 Python 同步动作名，可附断点行与参数数组，例如 add 36。"));
+                "检查或构建已保存的工程。Python / Lua 同步动作，例如 add 36,38 [] | "
+                "self.draft。0 停在入口。单步进入，Ctrl+F11 越过。\n输入控件名后按 Ctrl+Shift+F10 运行取样。"));
             take(workspace->register_item(std::move(pane)));
             auto moved = workspace->move("main", {"console"}, "main",
                                          {.group = "editors", .side = Docking::Side::Bottom}, workspace->revision());
@@ -408,7 +500,7 @@ namespace StudioProject
         auto &c = console;
         if (action == "问题")
         {
-            next_problem();
+            show_issues();
             return;
         }
         if (action == "停止")
@@ -424,14 +516,14 @@ namespace StudioProject
             note("动作调试已停止");
             return;
         }
-        if (action == "单步" || action == "继续")
+        if (action == "单步" || action == "继续" || action == "越过")
         {
             if (!c.paused)
             {
                 note("当前没有暂停的动作");
                 return;
             }
-            str  command = action == "单步" ? "step\n" : "continue\n";
+            str  command = action == "单步" ? "step\n" : action == "越过" ? "next\n" : "continue\n";
             auto sent    = c.process->write_stdin({reinterpret_cast<const u8 *>(command.data()), command.size()},
                                                   SteadyClock::now() + 100ms);
             if (!sent)
@@ -456,10 +548,27 @@ namespace StudioProject
                 return;
             }
         }
-        if (action == "检查" || action == "构建")
+        c.inputs.clear();
+        for (auto &name : project_documents())
         {
-            auto cmd =
-                project_command({action == "检查" ? "check" : "build", Path {root.native()}.path(), "--diagnostics"});
+            std::error_code ec;
+            c.inputs[name] = fs::last_write_time(root / fs::u8path(name), ec);
+        }
+        std::erase_if(issues,
+                      [&](const Issue &item)
+                      {
+                          return item.category == action;
+                      });
+        if (action == "检查" || action == "构建" || action == "运行取样")
+        {
+            auto cmd = project_command({action == "检查"       ? "check"
+                                        : action == "运行取样" ? "diagnose"
+                                                               : "build",
+                                        Path {root.native()}.path(), "--diagnostics"});
+            if (action == "运行取样")
+            {
+                cmd.arguments.insert(cmd.arguments.end(), {"--inspect-control", c.command->buffer().text()});
+            }
             take(c.output->set_text("正在执行    " + action));
             start_tool(
                 action,
@@ -490,9 +599,9 @@ namespace StudioProject
                             located   = true;
                             summary += std::format("    {}:{}", name, line);
                             pending.push_back(
-                                [this, name, line, summary]
+                                [this, name, line, summary, action, text]
                                 {
-                                    open_line(name, line, summary);
+                                    report_issue(action, name, line, summary + "\n" + text);
                                 });
                         }
                     }
@@ -511,8 +620,20 @@ namespace StudioProject
         {
             std::getline(request, args);
         }
+        str  watches;
+        auto watch = args.rfind('|');
+        if (watch != str::npos && args.find(']', watch) == str::npos)
+        {
+            watches = args.substr(watch + 1);
+            std::erase(watches, ' ');
+            args.resize(watch);
+            if (args.find_first_not_of(" ") == str::npos)
+            {
+                args.clear();
+            }
+        }
         auto values = nlohmann::json::parse(args.empty() ? "[]" : args, nullptr, false);
-        if (member.empty() || line.find_first_not_of("0123456789") != str::npos || !values.is_array())
+        if (member.empty() || line.find_first_not_of("0123456789,") != str::npos || !values.is_array())
         {
             note("请填写动作名、断点行及 JSON 参数数组");
             return;
@@ -531,9 +652,10 @@ namespace StudioProject
             return;
         }
         c.source = app_config["script"]["entry"].get<str>();
-        if (!c.source.ends_with(".py") || !StudioProfile::local(root, fs::u8path(c.source)))
+        if ((!c.source.ends_with(".py") && !c.source.ends_with(".lua")) ||
+            !StudioProfile::local(root, fs::u8path(c.source)))
         {
-            note("动作调试需要项目内 Python 入口");
+            note("动作调试需要项目内 Python 或 Lua 入口");
             return;
         }
         auto options = project_command({});
@@ -542,7 +664,8 @@ namespace StudioProject
             return;
         }
         options.arguments.back() = (Path {options.arguments.back()}.parent() / "debug_action.py").path();
-        options.arguments.insert(options.arguments.end(), {Path {root.native()}.path(), member, line, values.dump()});
+        options.arguments.insert(options.arguments.end(),
+                                 {Path {root.native()}.path(), member, line, values.dump(), watches});
         options.stdin_mode = options.stdout_mode = options.stderr_mode = SubProcessStreamMode::Pipe;
         c.process                                                      = std::make_unique<SubProcess>();
         if (auto started = c.process->start(std::move(options)); !started)
@@ -561,6 +684,40 @@ namespace StudioProject
                                                                  {
                                                                      poll_debug();
                                                                  }));
+    }
+
+    void Workbench::report_issue(str category, str source, size_t line, str message)
+    {
+        auto            name  = Path {source}.path();
+        auto            stamp = console.inputs.find(name);
+        std::error_code ec;
+        if (stamp == console.inputs.end() || stamp->second != fs::last_write_time(root / fs::u8path(name), ec))
+        {
+            note("磁盘版本已变，忽略旧诊断    " + name);
+            return;
+        }
+        open_local(name);
+        if (!active || index.files[*active].name != name)
+        {
+            return;
+        }
+        auto doc = index.files[*active].session.document();
+        if (doc->dirty())
+        {
+            note("文档已修改，保留选区");
+            return;
+        }
+        Issue issue {category, name, message, line, doc, doc->revision()};
+        if (category != "暂停")
+        {
+            issues.push_back(issue);
+        }
+        pending.push_back(
+            [this, issue]
+            {
+                locate_issue(issue);
+            });
+        window.request_redraw();
     }
 
     void Workbench::open_line(const str &source, size_t line, const str &summary)
@@ -641,13 +798,33 @@ namespace StudioProject
             }
             auto line    = event["line"].get<size_t>();
             auto reason  = event["reason"].get<str>();
-            c.paused     = reason == "暂停";
-            auto summary = std::format("{}    {}:{}    {}", reason, c.source, line, event["function"].get<str>());
-            take(c.output->set_text(summary + "\n" + event["values"].dump(2)));
-            pending.push_back(
-                [this, summary, line, source = c.source]
+            c.paused      = event.value("paused", false);
+            auto filename = event.value("file", c.source);
+            auto summary  = std::format("{}    {}:{}    {}", reason, filename, line, event["function"].get<str>());
+            str  report   = summary + "\n堆栈";
+            for (auto &frame : event["stack"])
+            {
+                report += std::format("    {}  {}:{}", frame.at(2).get<str>(), frame.at(0).get<str>(),
+                                      frame.at(1).get<size_t>());
+            }
+            if (!event["watches"].empty())
+            {
+                report += "\n监视";
+                for (auto &[name, value] : event["watches"].items())
                 {
-                    open_line(source, line, summary);
+                    report += "    " + name + " = " + value.get<str>();
+                }
+            }
+            report += "\n变量";
+            for (auto &[name, value] : event["values"].items())
+            {
+                report += "\n    " + name + " = " + value.get<str>();
+            }
+            take(c.output->set_text(report));
+            pending.push_back(
+                [this, summary, line, filename, reason]
+                {
+                    report_issue(reason == "暂停" ? "暂停" : "调试", filename, line, summary);
                 });
         }
         if (!received && (!exit || *exit))

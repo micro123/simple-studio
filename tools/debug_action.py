@@ -1,4 +1,4 @@
-"""Step through an explicitly invoked Python model action in a separate process."""
+"""Step through a trusted synchronous model action in a separate process."""
 
 import bdb
 import inspect
@@ -7,66 +7,119 @@ import os
 import importlib.util
 import sys
 import traceback
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
 from authoring import INSTALLED, ROOT, local
 
 
-class ActionDebugger(bdb.Bdb):
-    def __init__(self, file, line):
-        super().__init__()
-        self.file = self.canonic(str(file))
-        self.first = True
-        self.line = line
+def pause(reason, stack, values, watches):
+    file, line, function = stack[0]
+    row = dict(
+        reason=reason,
+        file=file,
+        line=line,
+        function=function,
+        values=values,
+        stack=stack,
+        watches={key: values.get(key, "未定义") for key in watches},
+        paused=True,
+    )
+    print("STUDIO_DEBUG " + json.dumps(row, ensure_ascii=False), flush=True)
+    return sys.stdin.readline().strip()
 
-    def user_line(self, frame):
-        if self.canonic(frame.f_code.co_filename) != self.file:
-            return
-        if self.first:
-            self.first = False
-            if self.line:
-                error = self.set_break(self.file, self.line)
-                if error:
-                    raise ValueError(error)
-                if frame.f_lineno != self.line:
-                    self.set_continue()
-                    return
-        send(frame, "暂停")
-        command = sys.stdin.readline().strip()
+
+class ActionDebugger(bdb.Bdb):
+    def __init__(self, root, file, lines, watches):
+        super().__init__()
+        self.root = root
+        self.file = self.canonic(str(file))
+        self.watches = watches
+        self.first = True
+        self.lines = lines
+        self.last_exception = None
+        for line in lines:
+            error = self.set_break(self.file, line)
+            if error:
+                raise ValueError(error)
+
+    def stop_at(self, frame, reason):
+        stack = []
+        cursor = frame
+        while cursor:
+            path = Path(cursor.f_code.co_filename)
+            if path.is_relative_to(self.root):
+                stack.append(
+                    [
+                        path.relative_to(self.root).as_posix(),
+                        cursor.f_lineno,
+                        cursor.f_code.co_name,
+                    ]
+                )
+            cursor = cursor.f_back
+        values = dict(frame.f_locals)
+        model = values.pop("self", None)
+        if model is not None:
+            for name in sorted(
+                vars(model).keys() | getattr(model, "_fields", {}).keys()
+            ):
+                if not name.startswith("_"):
+                    values["self." + name] = getattr(model, name)
+        display = {
+            k: repr(v)[:160]
+            for k, v in values.items()
+            if type(v) in (int, float, bool, str, type(None))
+        }
+        command = pause(reason, stack, display, self.watches)
         if command == "step":
             self.set_step()
+        elif command == "next":
+            self.set_next(frame)
         elif command == "continue":
             self.set_continue()
         else:
             self.set_quit()
 
+    def user_line(self, frame):
+        if not Path(frame.f_code.co_filename).is_relative_to(self.root):
+            return
+        if self.first:
+            self.first = False
+            if self.lines and (
+                self.canonic(frame.f_code.co_filename) != self.file
+                or frame.f_lineno not in self.lines
+            ):
+                self.set_continue()
+                return
+        self.stop_at(frame, "暂停")
 
-def send(frame, reason):
-    values = dict(frame.f_locals)
-    model = values.pop("self", None)
-    if model is not None:
-        for key in getattr(model, "_fields", {}):
-            values["self." + key] = getattr(model, key)
-    row = dict(
-        reason=reason,
-        line=frame.f_lineno,
-        function=frame.f_code.co_name,
-        values={
-            k: repr(v)[:160]
-            for k, v in values.items()
-            if type(v) in (int, float, bool, str, type(None))
-        },
-    )
-    print("STUDIO_DEBUG " + json.dumps(row), flush=True)
+    def user_exception(self, frame, exc_info):
+        exc = exc_info[1]
+        if (
+            isinstance(exc, (StopIteration, GeneratorExit))
+            or exc is self.last_exception
+        ):
+            return
+        if Path(frame.f_code.co_filename).is_relative_to(self.root):
+            self.last_exception = exc
+            self.stop_at(frame, f"{type(exc).__name__}    {exc}")
 
 
 def main():
     root = Path(sys.argv[1]).resolve()
     method = sys.argv[2]
-    line = int(sys.argv[3])
+    lines = {int(s) for s in sys.argv[3].split(",")} - {0}
+    watches = sys.argv[5].split(",") if len(sys.argv) > 5 and sys.argv[5] else []
+    if any(not re.fullmatch(r"(?:self\.)?[A-Za-z_]\w*", key) for key in watches):
+        raise ValueError("监视支持变量名或 self.字段")
+    args = json.loads(sys.argv[4])
     entry = json.loads((root / "app.json").read_bytes())["script"]["entry"]
     file = local(root, entry)
+    if file.suffix == ".lua":
+        from debug_lua import run
+
+        return run(root, entry, method, lines, args, watches, pause)
     if file.suffix != ".py":
         raise ValueError("动作调试需要 Python 模型")
     if not INSTALLED:
@@ -93,9 +146,9 @@ def main():
     target = cls(
         SimpleNamespace(properties=SimpleNamespace(set=lambda *args: None)), None
     )
-    debug = ActionDebugger(file, line)
+    debug = ActionDebugger(root, file, lines, watches)
     try:
-        debug.runcall(getattr(target, method), *json.loads(sys.argv[4]))
+        debug.runcall(getattr(target, method), *args)
     except Exception as exc:
         frames = [
             f
@@ -104,7 +157,8 @@ def main():
         ]
         if not frames:
             raise
-        send(frames[-1], f"{type(exc).__name__}    {exc}")
+        if exc is not debug.last_exception:
+            debug.stop_at(frames[-1], f"{type(exc).__name__}    {exc}")
         return 1
     return 0
 

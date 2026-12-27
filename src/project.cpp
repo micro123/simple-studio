@@ -1322,6 +1322,25 @@ namespace StudioProject
                       }
                       note("已保留当前、固定与未保存文档");
                   });
+        tool_item(run_menu, "运行取样", "Ctrl+Shift+F10",
+                  [this]
+                  {
+                      show_console();
+                      if (console.output)
+                      {
+                          console_action("运行取样");
+                      }
+                  });
+        tool_item(run_menu, "项目问题列表", "Ctrl+Shift+M",
+                  [this]
+                  {
+                      show_issues();
+                  });
+        tool_item(run_menu, "调试逐过程", "Ctrl+F11",
+                  [this]
+                  {
+                      console_action("越过");
+                  });
         tool_item(file_menu, "构建、输出与动作调试", "Ctrl+Alt+O",
                   [this]
                   {

@@ -267,6 +267,18 @@ namespace StudioProject
         void previous();
         void next_problem();
 
+        struct Issue
+        {
+            str                             category, name, message;
+            size_t                          line {};
+            std::shared_ptr<UiSourceBuffer> document;
+            u64                             version {};
+        };
+
+        std::vector<Issue> issues;
+        void               show_issues();
+        void               report_issue(str category, str source, size_t line, str message);
+        void               locate_issue(const Issue &issue);
         struct Console
         {
             TextBox                    *command {};
@@ -274,6 +286,7 @@ namespace StudioProject
             std::unique_ptr<SubProcess> process;
             TimerHandle                 timer;
             str                         source, buffer, errors;
+            std::map<str, std::filesystem::file_time_type> inputs;
             bool                        paused {};
         } console;
 

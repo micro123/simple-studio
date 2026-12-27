@@ -112,8 +112,15 @@ namespace StudioProject
                 else if (method == "diagnostics")
                 {
                     str report;
+                    std::erase_if(issues,
+                                  [&](const Issue &issue)
+                                  {
+                                      return issue.category == "语言" && issue.name == index.files[id].name;
+                                  });
                     for (auto &item : result.at("issues"))
                     {
+                        issues.push_back({"语言", index.files[id].name, item["message"].get<str>(),
+                                          item["line"].get<size_t>(), doc, rev});
                         report += std::format("{}:{}    {}\n", index.files[id].name, item["line"].get<size_t>(),
                                               item["message"].get<str>());
                     }

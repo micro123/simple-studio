@@ -63,6 +63,7 @@ def guarded(method):
 
 class Center(Model):
     root = ""
+    control_name = ""
     query = ""
     title = ""
     report = ""
@@ -282,6 +283,10 @@ class Center(Model):
 
     @guarded
     def dispatch_inspect(self, text):
+        if text.startswith("inspect "):
+            self.control_name = text[8:].strip()
+            self.dispatch_run()
+            return
         if text.startswith("release "):
             _, key, value = text.split(" ", 2)
             if key not in ("version", "output", "runtime", "python", "plan", "observe"):
@@ -667,6 +672,9 @@ class Center(Model):
                 "--diagnostics",
                 "--observe",
                 os.environ.get("STUDIO_OBSERVE", ""),
+                "--inspect-control",
+                self.control_name,
+                *(["--wait-for-job"] if os.name == "nt" else []),
             ],
             managed=os.name == "nt",
         )
@@ -675,14 +683,14 @@ class Center(Model):
     def dispatch_debug(self, text):
         parts = text.split(maxsplit=2)
         if not parts or not parts[0].isidentifier():
-            raise ValueError("输入 Python 动作名、可选断点行和 JSON 参数数组")
+            raise ValueError("输入 Python 或 Lua 动作名、可选断点行和 JSON 参数数组")
         line = int(parts[1]) if len(parts) > 1 else 0
         args = json.loads(parts[2]) if len(parts) > 2 else []
         if not isinstance(args, list) or line < 0:
             raise ValueError('例如 edit 44 ["2"]')
         entry = json.loads(Plan(self.project).read("app.json"))["script"]["entry"]
-        if not entry.endswith(".py"):
-            raise ValueError("动作调试需要 Python 模型")
+        if not entry.endswith((".py", ".lua")):
+            raise ValueError("动作调试需要 Python 或 Lua 模型")
         self.start_process(
             [
                 os.environ["STUDIO_PYTHON"],
@@ -695,7 +703,7 @@ class Center(Model):
             ],
             entry,
         )
-        self.status = "正在调试 Python 动作    " + parts[0]
+        self.status = "正在调试动作    " + parts[0]
 
     @guarded
     def dispatch_resume(self, command):
@@ -771,15 +779,17 @@ class Center(Model):
             self.process = sp.Popen(
                 cmd,
                 creationflags=sp.CREATE_NO_WINDOW if managed else 0,
-                stdin=sp.PIPE if entry else None,
+                stdin=sp.PIPE if entry or managed else None,
                 stdout=self.log,
                 stderr=sp.STDOUT,
                 cwd=self.project if entry else None,
             )
             if managed:
-                self.run_job = release.process_job(
-                    Path(self.log.name).name, self.process
-                )
+                with self.process.stdin as pipe:
+                    self.run_job = release.process_job(
+                        Path(self.log.name).name, self.process
+                    )
+                    pipe.write(b"1")
         except OSError:
             self.stop_process()
             raise
