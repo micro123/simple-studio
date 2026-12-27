@@ -151,17 +151,17 @@ component Main {
                     Button New { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Primary"; Hover: "PrimaryHover"; Focused: "PrimaryFocus"; Pressed: "PrimaryPress"; Disabled: "DisabledTool"; Height: 36; on Click { script.dispatch_new(script.root) }
                         Caption { label: "预览新项目"; }
                     }
-                    Button { Height: 30; MinHeight: 0; Padding: 2; Style: "Tool"; CornerRadius: 5; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.switch_tools() }
+                    Button SwitchTools { Height: 30; MinHeight: 0; Padding: 2; Style: "Tool"; CornerRadius: 5; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; on Click { script.switch_tools() }
                         Caption { label: script.replacing ? "切换至模型编辑" : "查找与替换"; }
                     }
                     Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Height: 34; on Click { script.dispatch_check() }
                         Caption { label: "检查配置"; }
                     }
                     Row { Height: 34; Gap: 6;
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_inspect("split-balance") }
+                        Button SplitBalance { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_inspect("split-balance") }
                             Caption { label: "拆分结余"; }
                         }
-                        Button { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_inspect("add-native") }
+                        Button AddNative { MinWidth: 0; Padding: 6; CornerRadius: 5; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; Flex: 1; on Click { script.dispatch_inspect("add-native") }
                             Caption { label: "添加原生模块"; }
                         }
                     }
@@ -399,7 +399,7 @@ component Main {
                             Caption { label: "GUI 正则替换"; }
                         }
                     }
-                    TextArea Report { Flex: 1; MinHeight: 0; MinWidth: 0; Wrap: true; Text: script.report; IsReadOnly: true; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; FontSize: 14; }
+                    TextArea Report { Height: resource("script.managing") ? 270 : 142; MinHeight: 0; MinWidth: 0; Wrap: true; Text: script.report; IsReadOnly: true; Style: "Input"; Focused: "InputFocus"; Padding: 8; CornerRadius: 5; FontSize: 14; }
                     Row { Height: 36; Gap: 8;
                         Button InspectFormat { MinWidth: 0; Padding: 6; CornerRadius: 5; Width: 86; Style: "Tool"; Hover: "Hover"; Focused: "Focus"; Pressed: "Press"; Disabled: "DisabledTool"; on Click { script.dispatch_inspect("format") }
                             Caption { label: "格式化"; }
