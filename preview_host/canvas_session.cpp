@@ -1,0 +1,438 @@
+#include "canvas_session.hpp"
+#include "session_edit.hpp"
+#include <fstream>
+#include <iostream>
+#include <algorithm>
+
+using namespace StudioUi;
+using namespace Simple::NativeDesigner;
+namespace fs = std::filesystem;
+
+StudioPreview::CanvasSession::CanvasSession(Application &app, UiHost &page, const fs::path &snapshot, bool dark)
+    : window_(app.window()), page_(page), snapshot_(snapshot), colors_(fluent_palette(dark))
+{
+    page_.set_focusable(true);
+    take(links_.add(window_.design_input.connect(
+        [this](const PreviewInput &input)
+        {
+            if (input.event.kind == InputEvent::Kind::Move)
+            {
+                move_ = input;
+                return;
+            }
+            if (move_)
+            {
+                std::cout << "INPUT " << StudioCanvas::Json(*move_).dump() << '\n';
+                move_.reset();
+            }
+            std::cout << "INPUT " << StudioCanvas::Json(input).dump() << std::endl;
+        })));
+    for (const auto &[key, action] : std::vector<std::pair<str, str>> {
+             {"Ctrl+S",   "save"      },
+             {"F7",       "run"       },
+             {"Shift+F7", "stop"      },
+             {"Ctrl+Z",   "undo"      },
+             {"Ctrl+Y",   "redo"      },
+             {"F6",       "focus-next"}
+    })
+    {
+        take(links_.add(window_.register_shortcut(
+            take(KeyGesture::parse(key)),
+            [action]
+            {
+                std::cout << "ACTION " << action << std::endl;
+            },
+            ShortcutPhase::BeforeControls)));
+    }
+}
+
+void StudioPreview::CanvasSession::notify(str text)
+{
+    std::ranges::replace(text, '\n', ' ');
+    std::cout << "NOTE " << text << std::endl;
+}
+
+void StudioPreview::CanvasSession::mode(bool value)
+{
+    if (value == running_)
+    {
+        return;
+    }
+    if (window_.has_text_composition())
+    {
+        notify("请先完成输入法组合");
+        return;
+    }
+    if (changing_mode)
+    {
+        if (auto changed = changing_mode(value); !changed)
+        {
+            notify(changed.error().message);
+            return;
+        }
+    }
+    running_ = value;
+    picking_ = false;
+    take(window_.set_design_mode(!running_));
+    std::cout << "MODE " << (running_ ? "run" : "edit") << std::endl;
+    window_.request_redraw();
+}
+
+void StudioPreview::CanvasSession::loaded(const UiDocument &document)
+{
+    document_     = document;
+    rebuild_      = true;
+    loaded_frame_ = window_.statistics().submitted;
+    take(window_.set_preview_scope(
+        page_.id(), {.foreground = colors_.text, .border = colors_.border, .accent = colors_.focus, .font_size = 14}));
+    take(window_.set_design_mode(!running_ || picking_));
+    take(window_.publish_preview_version(++revision_, document.dependency_generation()));
+}
+
+Result<bool> StudioPreview::CanvasSession::refresh_properties(const UiDocument &candidate, bool apply)
+{
+    const auto types   = TypeDB::instance().snapshot();
+    auto       buffers = [&](const UiDocument &document)
+    {
+        std::map<str, std::shared_ptr<UiSourceBuffer>> result;
+        for (const auto &part : document.source_snapshots())
+        {
+            auto relative = fs::u8path(Path {part->file}.path()).lexically_relative(snapshot_);
+            if (!relative.empty() && (*relative.begin() == "next" || *relative.begin() == "validation"))
+            {
+                relative = relative.lexically_relative(*relative.begin());
+            }
+            result.emplace(relative.generic_string(), take(UiSourceBuffer::create(part->text, part->file)));
+        }
+        return result;
+    };
+    auto before = buffers(*document_);
+    auto after  = buffers(candidate);
+    if (before.size() != after.size())
+    {
+        return false;
+    }
+
+    struct Change
+    {
+        str    file, property;
+        size_t node;
+        Any    value;
+    };
+
+    std::vector<Change> changes;
+    for (const auto &[file, old] : before)
+    {
+        if (!after.contains(file))
+        {
+            return false;
+        }
+        const auto &next = after.at(file);
+        if (old->snapshot()->digest == next->snapshot()->digest)
+        {
+            continue;
+        }
+        const auto previous = old->snapshot(), replacement = next->snapshot();
+        if (previous->nodes.size() != replacement->nodes.size() || !StudioSession::same_structure(*old, *next))
+        {
+            return false;
+        }
+        for (size_t i = 0; i < previous->nodes.size(); ++i)
+        {
+            const auto &a = previous->nodes[i], &b = replacement->nodes[i];
+            if (a.parent != b.parent || a.type != b.type || a.name != b.name || a.component != b.component ||
+                a.dynamic != b.dynamic)
+            {
+                return false;
+            }
+            std::map<str, str> old_values, new_values;
+            for (const auto &field : a.properties)
+            {
+                old_values[field.name] = previous->text.substr(field.value.begin, field.value.end - field.value.begin);
+            }
+            for (const auto &field : b.properties)
+            {
+                new_values[field.name] =
+                    replacement->text.substr(field.value.begin, field.value.end - field.value.begin);
+            }
+            unsigned count {};
+            for (const auto &[name, value] : old_values)
+            {
+                if (new_values.contains(name))
+                {
+                    continue;
+                }
+                auto catalog = describe_ui_control(types, b.type);
+                if (!catalog)
+                {
+                    return false;
+                }
+                auto property = std::ranges::find(catalog->properties, name, &UiPropertyInfo::name);
+                if (++count > 1 || a.dynamic || property == catalog->properties.end() ||
+                    property->kind == UiPropertyKind::Styled || !property->default_value)
+                {
+                    return false;
+                }
+                changes.push_back({file, name, b.id, *property->default_value});
+            }
+            for (const auto &[name, text] : new_values)
+            {
+                if (old_values.contains(name) && old_values.at(name) == text)
+                {
+                    continue;
+                }
+                if (++count > 1 || a.dynamic)
+                {
+                    return false;
+                }
+                auto value = next->read_literal(types, next->revision(), b.id, name);
+                if (!value)
+                {
+                    return false;
+                }
+                changes.push_back({file, name, b.id, std::move(*value)});
+            }
+        }
+    }
+    for (const auto &change : changes)
+    {
+        for (auto &target : targets_)
+        {
+            if (target.file != change.file || target.node != change.node)
+            {
+                continue;
+            }
+            auto *control = window_.find(target.live);
+            if (!control)
+            {
+                return std::unexpected(Error {ErrorKind::Stale, "studio.session", 0, "运行元素已退役"});
+            }
+            auto catalog =
+                describe_ui_control(types, after.at(change.file)->snapshot()->nodes.at(change.node - 1).type);
+            if (!catalog)
+            {
+                return std::unexpected(catalog.error());
+            }
+            auto property = std::ranges::find(catalog->properties, change.property, &UiPropertyInfo::name);
+            if (property == catalog->properties.end())
+            {
+                return false;
+            }
+            if (!property->writable)
+            {
+                return false;
+            }
+            if (apply)
+            {
+                if (auto written = property->write(*control, change.value); !written)
+                {
+                    return std::unexpected(written.error());
+                }
+            }
+        }
+    }
+    if (!apply)
+    {
+        return true;
+    }
+    for (auto &target : targets_)
+    {
+        if (after.contains(target.file))
+        {
+            target.document = after.at(target.file);
+        }
+    }
+    document_ = candidate;
+
+    take(window_.publish_preview_version(++revision_, candidate.dependency_generation()));
+    window_.request_redraw();
+    return true;
+}
+
+void StudioPreview::CanvasSession::sample()
+{
+    if (!document_ || window_.statistics().submitted <= loaded_frame_)
+    {
+        return;
+    }
+    auto sample =
+        window_.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = page_.id()});
+    if (!sample || sample->truncated)
+    {
+        return;
+    }
+    if (rebuild_)
+    {
+        targets_.clear();
+        std::map<u64, std::shared_ptr<UiSourceBuffer>> buffers;
+        for (const auto &source : document_->source_snapshots())
+        {
+            buffers.emplace(source->identity, take(UiSourceBuffer::create(source->text, source->file)));
+        }
+        for (const auto &view : sample->nodes)
+        {
+            auto buffer = buffers.find(view.origin.source_identity);
+            if (buffer == buffers.end())
+            {
+                continue;
+            }
+            auto source = buffer->second->snapshot();
+            auto node   = std::ranges::find(source->nodes, view.origin.source_begin,
+                                            [](const auto &n)
+                                            {
+                                              return n.declaration.begin;
+                                            });
+            if (node == source->nodes.end() || node->declaration.end != view.origin.source_end)
+            {
+                continue;
+            }
+            auto relative = fs::u8path(Path {source->file}.path()).lexically_relative(snapshot_);
+            if (!relative.empty() && (*relative.begin() == "next" || *relative.begin() == "validation"))
+            {
+                relative = relative.lexically_relative(*relative.begin());
+            }
+            targets_.push_back({buffer->second, view.id, node->id, relative.generic_string()});
+        }
+        rebuild_ = false;
+    }
+    StudioCanvas::Frame frame;
+    frame.stamp   = window_.preview_stamp();
+    frame.running = running_;
+    frame.picking = picking_;
+    // Native child coordinates are already scaled by its Viewbox; Studio only translates the origin.
+    if (auto native = window_.native_window())
+    {
+        auto size  = native->size();
+        frame.size = {float(size.x), float(size.y)};
+    }
+    for (const auto &source : document_->source_snapshots())
+    {
+        auto relative = fs::u8path(Path {source->file}.path()).lexically_relative(snapshot_);
+        if (!relative.empty() && (*relative.begin() == "next" || *relative.begin() == "validation"))
+        {
+            relative = relative.lexically_relative(*relative.begin());
+        }
+        frame.sources[relative.generic_string()] = source->digest;
+    }
+    for (auto &view : sample->nodes)
+    {
+        StudioCanvas::Node node;
+        node.view   = std::move(view);
+        auto target = std::ranges::find(targets_, node.view.id, &Target::live);
+        if (target != targets_.end())
+        {
+            auto        source             = target->document->snapshot();
+            const auto &declaration        = source->nodes.at(target->node - 1);
+            node.view.origin.source.file   = target->file;
+            node.view.origin.source_begin  = declaration.declaration.begin;
+            node.view.origin.source_end    = declaration.declaration.end;
+            node.view.origin.source_digest = source->digest;
+        }
+        auto layout = window_.preview_layout(node.view.id);
+        if (layout)
+        {
+            node.geometry = std::move(*layout);
+        }
+        if (auto *control = window_.find(node.view.id))
+        {
+            if (auto container = dynamic_cast<Container *>(control))
+            {
+                node.columns.assign(container->grid_columns().begin(), container->grid_columns().end());
+                node.rows.assign(container->grid_rows().begin(), container->grid_rows().end());
+            }
+            if (auto catalog = describe_ui_control(TypeDB::instance().snapshot(), node.view.origin.type))
+            {
+                for (const auto &property : catalog->properties)
+                {
+                    if (!(dynamic_cast<PasswordBox *>(control) && property.name == "Text"))
+                    {
+                        if (auto value = property.read(*control))
+                        {
+                            if (auto literal = source_literal(*value))
+                            {
+                                node.values.emplace(property.name, *literal);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        frame.nodes.push_back(std::move(node));
+    }
+    const auto name = "frame-" + std::to_string(++serial_) + ".json";
+    StudioCanvas::publish(snapshot_, name, frame);
+    std::cout << "FRAME " << serial_ << std::endl;
+}
+
+void StudioPreview::CanvasSession::update()
+{
+    for (auto &action : std::exchange(pending_, {}))
+    {
+        action();
+    }
+    if (move_)
+    {
+        std::cout << "INPUT " << StudioCanvas::Json(*move_).dump() << std::endl;
+        move_.reset();
+    }
+    for (;;)
+    {
+        const auto path = snapshot_ / ("command-" + std::to_string(command_ + 1) + ".json");
+        if (!fs::exists(path))
+        {
+            break;
+        }
+        auto message = StudioCanvas::Json::parse(std::ifstream(path));
+        fs::remove(path);
+        ++command_;
+        const auto op = message.at("op").get<str>();
+        if (op == "validate")
+        {
+            auto result = validate(message.at("files").get<std::map<str, str>>());
+            StudioCanvas::publish(snapshot_, "validation-" + std::to_string(message.at("request").get<u64>()) + ".json",
+                                  {
+                                      {"accepted", bool(result)                            },
+                                      {"message",  result ? str {} : result.error().message}
+            });
+            std::cout << "VALIDATED " << message.at("request").get<u64>() << std::endl;
+        }
+        else if (op == "mode")
+        {
+            mode(message.at("running").get<bool>());
+        }
+        else if (op == "pick")
+        {
+            picking_ = message.at("value").get<bool>();
+            take(window_.set_design_mode(!running_ || picking_));
+        }
+        else if (op == "selection")
+        {
+            (void)window_.preview_selection(message.at("nodes").get<std::vector<NodeId>>(),
+                                            message.at("handles").get<PreviewResizeHandles>());
+        }
+        else if (op == "outline")
+        {
+            (void)window_.preview_outline(message.at("bounds").get<std::optional<Rect>>(),
+                                          message.at("stamp").get<PreviewStamp>());
+        }
+        else if (op == "state")
+        {
+            (void)window_.preview_visual_state(message.at("node").get<NodeId>(),
+                                               message.at("state").get<std::optional<VisualState>>());
+        }
+        else if (op == "hidden")
+        {
+            if (auto control = window_.find(message.at("node").get<NodeId>()))
+            {
+                (void)control->set_visibility(message.at("value").get<bool>() ? Visibility::Hidden
+                                                                              : Visibility::Visible);
+            }
+        }
+    }
+    const auto now = SteadyClock::now();
+    if (now - sampled_ >= std::chrono::milliseconds(100))
+    {
+        sampled_ = now;
+        sample();
+    }
+}

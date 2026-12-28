@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "canvas_protocol.hpp"
 #include "profile.hpp"
 #include <algorithm>
 #include <format>
@@ -312,6 +313,14 @@ namespace StudioProject
                             auto &items = hide ? view.canvas_hidden : view.canvas_locked;
                             for (auto id : selected)
                             {
+                                if (hide && mounted.contains(id))
+                                {
+                                    canvas_command({
+                                        {"op",    "hidden"      },
+                                        {"node",  mounted.at(id)},
+                                        {"value", !clear        }
+                                    });
+                                }
                                 if (clear)
                                 {
                                     items.erase(tree_keys.at(id));
@@ -334,6 +343,17 @@ namespace StudioProject
                     [this]
                     {
                         auto &view = tabs.at(*active);
+                        for (const auto &[source, live] : mounted)
+                        {
+                            if (source < tree_keys.size() && view.canvas_hidden.contains(tree_keys[source]))
+                            {
+                                canvas_command({
+                                    {"op",    "hidden"},
+                                    {"node",  live    },
+                                    {"value", false   }
+                                });
+                            }
+                        }
                         view.canvas_hidden.clear();
                         view.canvas_locked.clear();
                         keep_selection = selected;
@@ -466,7 +486,7 @@ namespace StudioProject
                         [this, target = mounted.at(design_node),
                          caption = control.type + "  " + control.name](str label, std::optional<VisualState> state)
                     {
-                        if (auto result = window.preview_visual_state(label.empty() ? 0 : target, state); !result)
+                        if (auto result = canvas_visual_state(label.empty() ? 0 : target, state); !result)
                         {
                             note(result.error().message);
                             return;
@@ -916,7 +936,7 @@ namespace StudioProject
                 auto live = mounted.at(design_node);
                 if (selected.size() > 1 && editable("Width") && editable("Height"))
                 {
-                    auto tree = window.inspect({.root = live});
+                    auto tree = canvas_sample({.root = live});
                     if (tree && !tree->nodes.empty())
                     {
                         auto box    = tree->nodes.front().bounds;
@@ -953,11 +973,11 @@ namespace StudioProject
                                             return snapshot->nodes[id - 1].parent == parent && mounted.contains(id);
                                         }))
                 {
-                    auto layout = window.preview_layout(mounted.at(parent));
+                    auto layout = canvas_layout(mounted.at(parent));
                     if (layout && layout->flow == Flow::Canvas)
                     {
                         std::vector<CanvasItem> items;
-                        auto                    tree = window.inspect(
+                        auto                    tree = canvas_sample(
                             {.max_nodes = 4096, .max_depth = 128, .max_bytes = 4194304, .root = mounted.at(parent)});
                         if (tree && !tree->truncated)
                         {
@@ -1031,14 +1051,14 @@ namespace StudioProject
                         }
                     }
                 }
-                auto  grid      = window.preview_layout(live);
-                auto *container = dynamic_cast<Container *>(window.find(live));
+                auto  grid      = canvas_layout(live);
+                auto *container = canvas_node(live);
                 if (selected.size() == 1 && grid && grid->flow == Flow::Grid && container)
                 {
                     for (bool columns : {true, false})
                     {
                         const str   label  = columns ? "列" : "行";
-                        auto        spec   = columns ? container->grid_columns() : container->grid_rows();
+                        auto        spec   = columns ? container->columns : container->rows;
                         const auto &bounds = columns ? grid->columns : grid->rows;
                         if (!editable(columns ? "ColumnSpec" : "RowSpec"))
                         {
@@ -1046,8 +1066,8 @@ namespace StudioProject
                         }
                         auto change = [this, columns](size_t slot, std::optional<GridTrack> track)
                         {
-                            auto *control = dynamic_cast<Container *>(window.find(mounted.at(design_node)));
-                            auto  current = columns ? control->grid_columns() : control->grid_rows();
+                            auto                  *control = canvas_node(mounted.at(design_node));
+                            auto                   current = columns ? control->columns : control->rows;
                             std::vector<GridTrack> next(current.begin(), current.end());
                             std::optional<size_t>  removed;
                             if (!track)
@@ -1121,10 +1141,10 @@ namespace StudioProject
                 }
                 if (parent && selected.size() == 1 && mounted.contains(parent))
                 {
-                    auto layout = window.preview_layout(mounted.at(parent));
+                    auto layout = canvas_layout(mounted.at(parent));
                     if (layout && layout->flow == Flow::Grid)
                     {
-                        const auto &cell   = window.find(live)->layout();
+                        const auto &cell   = canvas_node(live)->view.layout;
                         auto        column = cell.column.value_or(0), row = cell.row.value_or(0);
                         if (cell.column && column + cell.column_span < layout->columns.size())
                         {
@@ -1621,8 +1641,8 @@ namespace StudioProject
                                 take(theme_value_row->set_visibility(Visibility::Visible));
                                 take(attribute_input->set_visibility(color ? Visibility::Collapsed
                                                                            : Visibility::Visible));
-                                auto layout        = attribute_input->layout();
-                                auto ext = group == "assets" ? token.get<fs::path>().extension() : fs::path {};
+                                auto layout = attribute_input->layout();
+                                auto ext    = group == "assets" ? token.get<fs::path>().extension() : fs::path {};
                                 bool thumbnail =
                                     std::set<fs::path> {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".webp"}
                                         .contains(ext);
@@ -1965,7 +1985,7 @@ namespace StudioProject
                     {
                         detail += "    预览值 " + mock->at(path).dump();
                     }
-                    auto        apply      = [this, expression, name = field.name, remove](str event, str action)
+                    auto apply = [this, expression, name = field.name, remove](str event, str action)
                     {
                         auto   doc   = take(projection->candidate(index.files[*active]));
                         auto   types = TypeDB::instance().snapshot();

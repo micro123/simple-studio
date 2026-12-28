@@ -21,6 +21,13 @@
 #include <deque>
 #include <thread>
 #include <nlohmann/json_fwd.hpp>
+#include <libsimple/native_gui/native_view_host.hpp>
+
+namespace StudioCanvas
+{
+    struct Frame;
+    struct Node;
+} // namespace StudioCanvas
 
 namespace StudioProject
 {
@@ -144,10 +151,24 @@ namespace StudioProject
             str                   output;
             std::set<str>         controls;
             bool                  ready {}, stale {}, alternate {}, canvas_state {}, live {}, in_flight {};
-            u64                   source {1}, displayed {}, sent {};
-            SteadyTimePoint       due {}, changed_at {}, sent_at {};
-            str                   launch_profile;
-            bool                  sent_resources {};
+            std::optional<bool>   editing, requested_mode;
+            u64                   command {};
+            std::shared_ptr<StudioCanvas::Frame> frame;
+
+            struct Edit
+            {
+                size_t              file, node;
+                u64                 revision, request;
+                str                 text;
+                std::vector<size_t> selection;
+            };
+
+            std::optional<Edit>                                              edit;
+            bool                                                             validated {};
+            u64                                                              source {1}, displayed {}, sent {};
+            SteadyTimePoint                                                  due {}, changed_at {}, sent_at {};
+            str                                                              launch_profile;
+            bool                                                             sent_resources {};
             std::map<std::filesystem::path, std::filesystem::file_time_type> watched;
             bool                                                             resources_changed {};
 
@@ -158,58 +179,59 @@ namespace StudioProject
         std::unique_ptr<Preview> preview;
         Path                     preview_host;
         TextBlock               *preview_status {};
-        Button                  *stop_preview_button {};
+        Button                  *stop_preview_button {}, *canvas_pick_button {};
+        Status                   stage_script_snapshot(const std::filesystem::path &);
         void                     preview_changed(bool resources = false);
-        void                     start_preview(bool alternate = false, bool canvas_state = false);
-        PropertyGrid            *properties {};
-        ComboBox                *field_selector {};
-        Container               *binding_editor {};
-        std::optional<size_t>    selected_field, grid_node;
-        str                      reference_caption;
-        bool                     expanded_uses {};
-        ListBox                 *references {};
-        TextBlock               *detail {}, *count {}, *field_help {};
-        Button                  *group_fields {}, *sort_fields {}, *filter_fields {};
-        bool                     grouped {true}, filtering {};
-        void                     update_property_view();
+        void start_preview(bool alternate = false, bool canvas_state = false, std::optional<bool> editing = {});
+        PropertyGrid                    *properties {};
+        ComboBox                        *field_selector {};
+        Container                       *binding_editor {};
+        std::optional<size_t>            selected_field, grid_node;
+        str                              reference_caption;
+        bool                             expanded_uses {};
+        ListBox                         *references {};
+        TextBlock                       *detail {}, *count {}, *field_help {};
+        Button                          *group_fields {}, *sort_fields {}, *filter_fields {};
+        bool                             grouped {true}, filtering {};
+        void                             update_property_view();
         std::optional<SelectionProperty> source_property() const;
-        TextBox                 *input {};
-        Button                  *apply {}, *write {};
-        bool                     inspecting {};
-        Fields                   fields;
-        std::vector<size_t>      visible, uses, selector_rows;
-        std::optional<size_t>    selector_page;
-        std::optional<Value>     value;
-        std::optional<size_t>    inspected;
-        u64                      inspected_revision {};
-        TextSelection            last_selection {};
-        void                     toggle_panel(const str &key);
-        void                     sync_properties(bool rebuild = false);
-        void                     show_field_page(size_t row);
-        void                     bind_source(size_t node);
-        void                     select_field(size_t row, bool highlight);
-        void                     follow_use();
-        void                     apply_field();
-        void                     stop_preview(str message);
-        void                     preview_note(str message);
-        void                     poll_preview();
+        TextBox                         *input {};
+        Button                          *apply {}, *write {};
+        bool                             inspecting {};
+        Fields                           fields;
+        std::vector<size_t>              visible, uses, selector_rows;
+        std::optional<size_t>            selector_page;
+        std::optional<Value>             value;
+        std::optional<size_t>            inspected;
+        u64                              inspected_revision {};
+        TextSelection                    last_selection {};
+        void                             toggle_panel(const str &key);
+        void                             sync_properties(bool rebuild = false);
+        void                             show_field_page(size_t row);
+        void                             bind_source(size_t node);
+        void                             select_field(size_t row, bool highlight);
+        void                             follow_use();
+        void                             apply_field();
+        void                             stop_preview(str message);
+        void                             preview_note(str message);
+        void                             poll_preview();
 
-        Application                     &app;
-        Window                          &window;
-        std::filesystem::path            root, entry;
-        Index                            index;
-        FluentPalette                    colors;
-        Platform::Text::FontFaceHandle   mono;
-        ListBox                         *files {}, *outline {};
-        DockLayout                      *dock {};
-        TextBlock                       *summary {}, *status {}, *runtime {}, *question {};
-        Container                       *body {}, *bar {}, *confirm {};
-        Control                         *popup_anchor {};
-        TextBlock                       *position {}, *caption {}, *document_type {}, *document_mode {};
-        Container                       *caret_info {};
-        Button                          *explorer {}, *inspect_button {}, *symbols_button {};
-        bool                             dark {}, browsing {}, outlining {};
-        std::optional<size_t>            caret;
+        Application                   &app;
+        Window                        &window;
+        std::filesystem::path          root, entry;
+        Index                          index;
+        FluentPalette                  colors;
+        Platform::Text::FontFaceHandle mono;
+        ListBox                       *files {}, *outline {};
+        DockLayout                    *dock {};
+        TextBlock                     *summary {}, *status {}, *runtime {}, *question {};
+        Container                     *body {}, *bar {}, *confirm {};
+        Control                       *popup_anchor {};
+        TextBlock                     *position {}, *caption {}, *document_type {}, *document_mode {};
+        Container                     *caret_info {};
+        Button                        *explorer {}, *inspect_button {}, *symbols_button {};
+        bool                           dark {}, browsing {}, outlining {};
+        std::optional<size_t>          caret;
 
         struct ToolPanel
         {
@@ -290,13 +312,13 @@ namespace StudioProject
 
         struct Console
         {
-            TextBox                    *command {};
-            TextArea                   *output {};
-            std::unique_ptr<SubProcess> process;
-            TimerHandle                 timer;
-            str                         source, buffer, errors;
+            TextBox                                       *command {};
+            TextArea                                      *output {};
+            std::unique_ptr<SubProcess>                    process;
+            TimerHandle                                    timer;
+            str                                            source, buffer, errors;
             std::map<str, std::filesystem::file_time_type> inputs;
-            bool                        paused {};
+            bool                                           paused {};
         } console;
 
         void show_console();
@@ -388,51 +410,69 @@ namespace StudioProject
         void                            show_origin(const SelectionProperty &field);
         void                            follow_origin();
         UiHost                         *canvas {};
-        TextBlock                      *design_status {};
-        Button                         *design_button {}, *insert_node {}, *delete_node {}, *move_up {}, *move_down {};
-        ListBox                        *structure {};
-        Popup                          *rename_box {};
-        TextBox                        *control_name {};
-        TextBlock                      *name_error {}, *name_title {};
+        NativeViewHost                 *native_canvas {};
+        std::optional<bool>             requested_canvas_mode;
+        bool                            canvas_running() const;
+        void                            canvas_command(const nlohmann::json &);
+        void                            canvas_frame(u64 serial);
+        void                            canvas_validated(u64 serial);
+        void                            map_canvas();
+        const StudioCanvas::Node       *canvas_node(NodeId) const;
+        Result<Any>                     canvas_value(NodeId, const UiPropertyInfo &) const;
+        Result<DiagnosticSnapshot>      canvas_sample(DiagnosticOptions = {}) const;
+        PreviewStamp                    canvas_stamp() const;
+        NodeId                          canvas_hit(Point) const;
+        Result<PreviewLayout>           canvas_layout(NodeId) const;
+        Status     canvas_selection(std::span<const NodeId>, PreviewResizeHandles = PreviewResizeHandles::None);
+        Status     canvas_highlight(NodeId, PreviewResizeHandles = PreviewResizeHandles::None);
+        Status     canvas_outline(std::optional<Rect>, PreviewStamp);
+        Status     canvas_visual_state(NodeId, std::optional<VisualState> = {});
+        void       canvas_pick();
+        TextBlock *design_status {};
+        Button    *design_button {}, *insert_node {}, *delete_node {}, *move_up {}, *move_down {};
+        ListBox   *structure {};
+        Popup     *rename_box {};
+        TextBox   *control_name {};
+        TextBlock *name_error {}, *name_title {};
         std::function<Status(UiSourceBuffer &, const str &)> accept_text;
         void request_text(str title, str initial, std::function<Status(UiSourceBuffer &, const str &)> accept);
-        void                            request_name(bool style);
-        std::vector<StructureRow>       tree_rows;
-        std::vector<str>                tree_keys;
-        std::set<size_t>                canvas_blocked;
-        void                            refresh_structure();
-        void                            fold_structure(size_t node, bool fold);
-        void                            reveal_structure();
+        void request_name(bool style);
+        std::vector<StructureRow> tree_rows;
+        std::vector<str>          tree_keys;
+        std::set<size_t>          canvas_blocked;
+        void                      refresh_structure();
+        void                      fold_structure(size_t node, bool fold);
+        void                      reveal_structure();
 
         struct DataTool
         {
             str type, body;
         };
 
-        std::map<str, DataTool>         data_tools;
-        ComboBox                       *toolbox {};
-        std::optional<size_t>           design_file;
-        u64                             design_revision {};
-        size_t                          design_node {};
-        bool                            designing {}, canvas_ready {}, canvas_only {}, restore_outline {};
-        Container                      *design_storage {}, *design_parent {};
-        void                            sync_design_layout();
-        Button                         *canvas_view {}, *split_view {}, *code_view {}, *gap_less {}, *gap_more {};
-        void                            select_view(bool design, bool full);
-        void                            adjust_gap(int delta);
-        std::map<size_t, NodeId>        mounted;
-        std::map<NodeId, size_t>        hit_nodes;
-        std::vector<size_t>             selected;
-        std::vector<str>                clipboard;
-        std::set<str>                   favorites;
-        ScrollView                     *viewport {};
-        TextBox                        *extract_name {}, *component_value {};
-        TextArea                       *changes {};
-        Container                      *component_bar {};
-        ComboBox                       *component_field {}, *edit_scope {};
-        TextBlock                      *mount_message {}, *zoom_label {}, *favorite {}, *extract_label {};
-        Button                         *extract_button {}, *definition_button {};
-        class Guides                   *guides {};
+        std::map<str, DataTool>  data_tools;
+        ComboBox                *toolbox {};
+        std::optional<size_t>    design_file;
+        u64                      design_revision {};
+        size_t                   design_node {};
+        bool                     designing {}, canvas_ready {}, canvas_only {}, restore_outline {};
+        Container               *design_storage {}, *design_parent {};
+        void                     sync_design_layout();
+        Button                  *canvas_view {}, *split_view {}, *code_view {}, *gap_less {}, *gap_more {};
+        void                     select_view(bool design, bool full);
+        void                     adjust_gap(int delta);
+        std::map<size_t, NodeId> mounted;
+        std::map<NodeId, size_t> hit_nodes;
+        std::vector<size_t>      selected;
+        std::vector<str>         clipboard;
+        std::set<str>            favorites;
+        ScrollView              *viewport {};
+        TextBox                 *extract_name {}, *component_value {};
+        TextArea                *changes {};
+        Container               *component_bar {};
+        ComboBox                *component_field {}, *edit_scope {};
+        TextBlock               *mount_message {}, *zoom_label {}, *favorite {}, *extract_label {};
+        Button                  *extract_button {}, *definition_button {};
+        class Guides            *guides {};
 
         struct Gesture
         {
@@ -457,23 +497,23 @@ namespace StudioProject
         void                            pick_design(size_t node, bool extend = false, bool preserve = false);
         void                            change_structure(StructureEdit action);
         void setup_design(Container &grid, Button &drag, UiComponent *shell, Container &tree_host);
-        void                            catalog();
-        void                            zoom(float factor);
-        void                            pointer(PreviewInput event, bool palette = false);
-        void                            cancel_drag();
-        void                            decorate();
-        void                            measure_selection();
-        void                            mount_design();
-        bool                            current_design() const;
-        void                            commit_design(const str &text, size_t node);
-        void                            drop(const Placement &place, size_t moving);
-        void                            component_info(bool reset);
-        void                            edit_component();
-        void                            extract_node();
-        void                            cancel_extract();
-        void                            sync_extraction();
-        bool                            save_extraction();
-        void                            design_key(const InputEvent &event);
+        void catalog();
+        void zoom(float factor);
+        void pointer(PreviewInput event, bool palette = false);
+        void cancel_drag();
+        void decorate();
+        void measure_selection();
+        void mount_design();
+        bool current_design() const;
+        void commit_design(const str &text, size_t node);
+        void drop(const Placement &place, size_t moving);
+        void component_info(bool reset);
+        void edit_component();
+        void extract_node();
+        void cancel_extract();
+        void sync_extraction();
+        bool save_extraction();
+        void design_key(const InputEvent &event);
 
         void publish();
         void reload();
@@ -483,6 +523,7 @@ namespace StudioProject
 
     public:
         std::optional<bool> start_page;
+        str                 automation_id;
 
         Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose,
                   const Workspace &, AssistantRuntime *);
@@ -492,26 +533,26 @@ namespace StudioProject
             start_preview();
         }
 
-        void                  project_center(str button = {});
-        void                  show_home();
-        void                  show_inspector();
-        DockItem             *inspector_pane {};
-        std::function<void()> build_inspector;
+        void                            project_center(str button = {});
+        void                            show_home();
+        void                            show_inspector();
+        DockItem                       *inspector_pane {};
+        std::function<void()>           build_inspector;
         std::function<nlohmann::json()> inspect_snapshot;
         ContextMenu                    *output_ask {}, *inspector_ask {};
-        Control              *inspector_focus {};
-        ContextMenu          *source_ask {}, *canvas_ask {};
+        Control                        *inspector_focus {};
+        ContextMenu                    *source_ask {}, *canvas_ask {};
         void                            ask_assistant(str prompt = {}, bool project = false);
-        SubProcessOptions     project_command(std::vector<str> args);
-        void                  open_project_at(str directory);
+        SubProcessOptions               project_command(std::vector<str> args);
+        void                            open_project_at(str directory);
 
-        void                 serve_assistant();
-        std::jthread         assistant;
+        void                        serve_assistant();
+        std::jthread                assistant;
         Platform::FileSelectionId   folder_request;
         bool                        open_selected_folder {};
-        std::unique_ptr<SubProcess>                     assistant_process;
-        void                                            launch_assistant(SubProcessOptions options, str message);
-        std::shared_ptr<int> assistant_life = std::make_shared<int>();
+        std::unique_ptr<SubProcess> assistant_process;
+        void                        launch_assistant(SubProcessOptions options, str message);
+        std::shared_ptr<int>        assistant_life = std::make_shared<int>();
 
 #ifdef STUDIO_ASSISTANT_BROWSER
         std::unique_ptr<AssistantPanel> assistant_panel;

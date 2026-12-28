@@ -1,4 +1,7 @@
 #include "preview_host.hpp"
+#include "canvas_session.hpp"
+#include "script_session.hpp"
+#include <libsimple/native_gui/automation_endpoint.hpp>
 #include "source.hpp"
 #include "profile.hpp"
 #include "widgets.hpp"
@@ -22,12 +25,19 @@ int StudioPreview::run(int    argc,
 try
 {
     str               directory, project, page;
-    bool              alternate {};
+    bool              alternate {}, editor_mode {}, running {};
+    str               automation, parent;
+    unsigned          parent_kind {};
     CommandLineParser parser;
     take(parser.add_option("snapshot", directory, 's', "DIR", "工作台临时快照"));
     take(parser.add_option("project", project, 'p', "DIR", "项目资源目录"));
     take(parser.add_option("entry", page, 'i', "PAGE.gui", "相对入口"));
     take(parser.add_flag("alternate", alternate, 0, "使用第二组预览参数"));
+    take(parser.add_flag("editor", editor_mode, 0, "工作台中央画布会话"));
+    take(parser.add_flag("run", running, 0, "以运行模式开始会话"));
+    take(parser.add_option("automation", automation, 0, "ID", "显式开放本机会话自动化"));
+    take(parser.add_option("parent", parent, 0, "HANDLE", "中央画布区域"));
+    take(parser.add_option("parent-kind", parent_kind, 0, "KIND", "画布后端"));
     bool force_dark {}, force_light {};
     str  sample_mode;
     str  language;
@@ -123,6 +133,21 @@ try
         options.window.style =
             Platform::WindowStyle::Bare | Platform::WindowStyle::Resizable | Platform::WindowStyle::CloseButton;
     }
+    if (editor_mode)
+    {
+        if (wrap)
+        {
+            throw std::runtime_error("自定义包装宿主尚不支持编辑会话");
+        }
+        if (parent.empty())
+        {
+            throw std::runtime_error("编辑与运行会话需要 Studio 画布");
+        }
+        options.window.native_child_parent =
+            Platform::ExternalParent {static_cast<Platform::NativeHandleKind>(parent_kind), parent};
+        options.window.style   = Platform::WindowStyle::Bare;
+        options.window.visible = true;
+    }
     options.rendering = take(software_backend());
     FontSource font;
     if (config.contains("font_file"))
@@ -164,9 +189,11 @@ try
             std::ranges::set_difference(registered, builtin, std::back_inserter(extra));
         }
 
-        auto         holder  = std::make_unique<UiHost>(window);
-        auto        *live    = holder.get();
-        UiComponent *current = nullptr;
+        auto                                holder  = std::make_unique<UiHost>(window);
+        auto                               *live    = holder.get();
+        UiComponent                        *current = nullptr;
+        std::unique_ptr<CanvasSession>      editor;
+        std::unique_ptr<AutomationEndpoint> driver;
         if (wrap)
         {
             auto mounted = take(frozen.instantiate(window, component, std::move(context.ui)));
@@ -175,9 +202,173 @@ try
         }
         else
         {
-            window.set_root(std::move(holder));
+            if (editor_mode)
+            {
+                editor    = std::make_unique<CanvasSession>(*app, *live, snapshot, dark);
+                auto view = std::make_unique<Viewbox>();
+                take(view->set_design_size({float(settings.width), float(settings.height)}));
+                view->append(std::move(holder));
+                window.set_root(std::move(view));
+            }
+            else
+            {
+                window.set_root(std::move(holder));
+            }
             take(live->show(frozen, component, context.ui));
+            if (editor)
+            {
+                editor->loaded(frozen);
+            }
             current = live->component();
+        }
+        if (editor)
+        {
+            const auto handle = window.native_window()->native_handle();
+            std::cout << "NATIVE " << handle.window << std::endl;
+        }
+        auto script          = std::make_shared<ScriptSession>();
+        auto active_document = frozen;
+        auto edit_context    = context.ui;
+        if (editor)
+        {
+            editor->validate = [&](const std::map<str, str> &files) -> Status
+            {
+                const auto directory = snapshot / "validation";
+                for (const auto &[name, text] : files)
+                {
+                    auto output = directory / fs::u8path(name);
+                    fs::create_directories(output.parent_path());
+                    std::ofstream(output, std::ios::binary) << text;
+                }
+                auto page = UiDocument::load(Path {(directory / entry).native()});
+                if (!page)
+                {
+                    return std::unexpected(page.error());
+                }
+                auto frozen = page->freeze_imports(
+                    [&](const Path &path)
+                    {
+                        return StudioSource::resolve(directory, path).has_value();
+                    });
+                if (!frozen)
+                {
+                    return std::unexpected(frozen.error());
+                }
+                auto candidate = frozen->instantiate(window, component, context.ui);
+                if (!candidate)
+                {
+                    return std::unexpected(candidate.error());
+                }
+                if (editor->running())
+                {
+                    auto supported = editor->refresh_properties(*frozen, false);
+                    if (!supported)
+                    {
+                        return std::unexpected(supported.error());
+                    }
+                    if (!*supported)
+                    {
+                        return StudioProfile::invalid("此修改需要重新创建页面，请停止后编辑");
+                    }
+                }
+                return {};
+            };
+            editor->changing_mode = [&](bool run) -> Status
+            {
+                if (!run)
+                {
+                    auto reset              = take(make_preview_context(settings, dark));
+                    reset.ui.locale_context = edit_context.locale_context;
+                    edit_context            = std::move(reset.ui);
+                    take(live->reset());
+                    take(live->show(active_document, component, edit_context));
+                    context.ui = edit_context;
+                    take(script->stop());
+                    take(live->set_enabled(true));
+                    editor->loaded(active_document);
+                    return {};
+                }
+                auto manifest = StudioProfile::Json::parse(std::ifstream(snapshot / "app.json"), nullptr, false);
+                if (!manifest.is_object() || !manifest.contains("script"))
+                {
+                    return {};
+                }
+                const auto &spec = manifest["script"];
+                if (!spec.is_object() || !spec.contains("entry") || !spec["entry"].is_string())
+                {
+                    return StudioProfile::invalid("脚本入口无效");
+                }
+                if (spec.value("desktop", false) || (spec.contains("services") && !spec["services"].empty()) ||
+                    manifest.contains("module"))
+                {
+                    return StudioProfile::invalid("此工程需要项目专属运行宿主：桌面服务或原生模块尚未接入通用会话");
+                }
+                auto entry = StudioProfile::local(snapshot, fs::u8path(spec["entry"].get<str>()));
+                if (!entry)
+                {
+                    return std::unexpected(entry.error());
+                }
+                const str backend = entry->extension() == ".lua" ? "lua" : entry->extension() == ".py" ? "python" : "";
+                if (backend.empty())
+                {
+                    return StudioProfile::invalid("运行会话支持 Lua 或 Python 入口");
+                }
+                auto plugins = Path::app_binary_dir() / "libsimple/plugins";
+                if (auto configured = std::getenv("STUDIO_SCRIPT_PLUGIN_DIR"))
+                {
+                    plugins = Path {configured};
+                }
+                ScriptUiProjectionOptions projection;
+                for (const auto &[key, value] : settings.resources)
+                {
+                    if (!key.starts_with("script."))
+                    {
+                        projection.resources.emplace(key, value);
+                    }
+                }
+                projection.items = spec.value("items", str {});
+                take(live->set_enabled(false));
+                auto started = script->start(*app, *entry, backend, plugins, edit_context, std::move(projection),
+                                             [&](Result<UiContext> ui)
+                                             {
+                                                 if (!ui)
+                                                 {
+                                                     editor->run_failed("运行失败：" + ui.error().message);
+                                                     return;
+                                                 }
+                                                 auto shown = live->show(active_document, component, *ui);
+                                                 take(live->set_enabled(true));
+                                                 if (!shown)
+                                                 {
+                                                     editor->run_failed("运行失败：" + shown.error().message);
+                                                     return;
+                                                 }
+                                                 context.ui = std::move(*ui);
+                                                 editor->loaded(active_document);
+                                                 editor->notify("脚本运行中 · 属性修改同步到 Studio 草稿");
+                                             });
+                if (!started)
+                {
+                    take(live->set_enabled(true));
+                }
+                return started;
+            };
+            if (running)
+            {
+                editor->set_running(true);
+            }
+        }
+        if (!automation.empty())
+        {
+            driver = take(AutomationEndpoint::start(*app,
+                                                    {.application_id           = automation,
+                                                     .allow_input              = true,
+                                                     .allow_read_content       = true,
+                                                     .allow_actions            = true,
+                                                     .allow_edit               = true,
+                                                     .allow_window_management  = true,
+                                                     .allow_screenshots        = true,
+                                                     .allow_inspection_control = true}));
         }
         auto fail = [&](const Error &error)
         {
@@ -204,6 +395,10 @@ try
                                                                         app->runtime().main_executor(),
                                                                         [&]
                                                                         {
+                                                                         if (editor)
+                                                                         {
+                                                                             editor->update();
+                                                                         }
                                                                          if (!wrap && fs::exists(snapshot / "update"))
                                                                          {
                                                                              check = true;
@@ -236,6 +431,7 @@ try
                             return StudioSource::resolve(next, path).has_value();
                         }));
                     bool retained  = false;
+                    bool patched   = false;
                     if (resources)
                     {
                         auto changed = take(StudioProfile::read(root, entry));
@@ -262,7 +458,25 @@ try
                     }
                     else
                     {
-                        auto result = live->refresh(candidate, component);
+                        if (editor)
+                        {
+                            auto validated = candidate.instantiate(window, component, context.ui);
+                            if (!validated)
+                            {
+                                throw std::runtime_error(validated.error().message);
+                            }
+                        }
+                        auto property = editor ? editor->refresh_properties(candidate) : Result<bool> {false};
+                        if (!property)
+                        {
+                            throw std::runtime_error(property.error().message);
+                        }
+                        patched = *property;
+                        if (editor && editor->running() && !patched)
+                        {
+                            throw std::runtime_error("运行期间只能调整已有元素属性；结构或绑定变更请停止后预览");
+                        }
+                        auto result = patched ? Result<bool> {true} : live->refresh(candidate, component);
                         if (!result)
                         {
                             auto at = ui_error_location(result.error());
@@ -279,6 +493,11 @@ try
                     {
                         page_error = take(live->component()->errors().connect(fail));
                     }
+                    active_document = candidate;
+                    if (editor && !patched)
+                    {
+                        editor->loaded(candidate);
+                    }
                     displayed = sources(candidate);
                     refreshed = retained ? (resources ? "资源已更新 · 已保留控件" : "已保留控件") : "已重新挂载";
                     window.request_redraw();
@@ -287,6 +506,11 @@ try
                 {
                     str text = error.what();
                     std::ranges::replace(text, '\n', ' ');
+                    if (editor)
+                    {
+                        editor->loaded(active_document);
+                        editor->notify("画面保留上一版本：" + text.substr(0, 512));
+                    }
                     std::cout << "REJECT " << text.substr(0, 2048) << std::endl;
                 }
             }));
@@ -314,6 +538,14 @@ try
 
         take(app->run());
         timer.cancel();
+        if (editor)
+        {
+            editor.reset();
+            window.set_root({});
+            context.ui   = {};
+            edit_context = {};
+            take(script->stop());
+        }
     }
     take(app->shutdown());
     if (!failure.empty())

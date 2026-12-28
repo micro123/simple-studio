@@ -109,10 +109,20 @@ component Main {
                     }
                     Border { Width: 1; Height: 22; Style: "Rule"; VerticalAlignment: "Center"; Margin: "6 0 8 0"; }
                 }
+                Button EditSession {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                    SemanticName: "编辑  Ctrl+F7"; Width: 62; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                    ActionCaption { glyph: "\ue61a"; label: "编辑"; }
+                }
+                Button PickElement {
+                    MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
+                    SemanticName: "选择运行元素"; Width: 94; Height: 32; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
+                    ActionCaption { glyph: "\ue61a"; label: "选择元素"; }
+                }
                 Button Preview {
                     MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";
-                    SemanticName: "预览 A  F7"; Width: 102; Height: 32; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus";
-                    ActionCaption { glyph: "\ue603"; label: "预览  F7"; }
+                    SemanticName: "运行  F7"; Width: 102; Height: 32; Style: "Primary"; Hover: "PrimaryHover"; Pressed: "PrimaryPress"; Focused: "PrimaryFocus";
+                    ActionCaption { glyph: "\ue603"; label: "运行  F7"; }
                 }
                 Button Alternate {
                     MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 5; VerticalAlignment: "Center";

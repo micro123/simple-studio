@@ -1,5 +1,6 @@
 #include "workbench.hpp"
 #include "profile.hpp"
+#include "canvas_protocol.hpp"
 #include <libsimple/core/utils/uuid.hpp>
 #include <libsimple/core/encoding/utf8.hpp>
 #include <fstream>
@@ -44,7 +45,7 @@ namespace StudioProject
     {
         take(preview_status->set_visibility(Visibility::Visible));
         take(preview_status->set_text(std::move(message)));
-        take(stop_preview_button->set_enabled(bool(preview)));
+        take(stop_preview_button->set_enabled(preview && (!preview->editing || !*preview->editing)));
         report = true;
         window.request_redraw();
     }
@@ -52,10 +53,97 @@ namespace StudioProject
     void Workbench::stop_preview(str message)
     {
         preview.reset();
+        if (native_canvas && native_canvas->host())
+        {
+            (void)native_canvas->host()->detach();
+        }
+        canvas_ready = false;
+        mounted.clear();
+        hit_nodes.clear();
+        take(properties->set_enabled(true));
+        take(canvas_pick_button->set_enabled(false));
+        if (designing)
+        {
+            take(mount_message->set_text(message + "\n按 F7 重新运行，或点击编辑恢复画布。Studio 草稿已保留。"));
+            take(mount_message->set_visibility(Visibility::Visible));
+        }
         preview_note(std::move(message));
     }
 
-    void Workbench::start_preview(bool alternate, bool canvas_state)
+    Status Workbench::stage_script_snapshot(const fs::path &dir)
+    {
+        std::error_code ec;
+        if (fs::is_regular_file(root / "app.json"))
+        {
+            auto manifest = nlohmann::json::parse(std::ifstream(root / "app.json"), nullptr, false);
+            if (!manifest.is_object())
+            {
+                return StudioProfile::invalid("应用配置无效");
+            }
+            std::ofstream(dir / "app.json") << manifest.dump();
+            std::set<str> scripts;
+            if (manifest.contains("script") && manifest["script"].is_object() && manifest["script"].contains("entry") &&
+                manifest["script"]["entry"].is_string())
+            {
+                scripts.insert(manifest["script"]["entry"].get<str>());
+            }
+            if (fs::is_regular_file(root / "assets.json"))
+            {
+                auto assets = nlohmann::json::parse(std::ifstream(root / "assets.json"), nullptr, false);
+                if (assets.is_object() && assets.contains("files") && assets["files"].is_array())
+                {
+                    for (const auto &item : assets["files"])
+                    {
+                        if (!item.is_object() || !item.contains("source") || !item["source"].is_string())
+                        {
+                            continue;
+                        }
+                        auto name = item["source"].get<str>();
+                        if (name.ends_with(".lua") || name.ends_with(".py"))
+                        {
+                            scripts.insert(name);
+                        }
+                    }
+                }
+            }
+            for (const auto &name : scripts)
+            {
+                auto source = StudioProfile::local(root, fs::u8path(name));
+                if (!source)
+                {
+                    return std::unexpected(source.error());
+                }
+                auto target = dir / fs::u8path(name);
+                fs::create_directories(target.parent_path(), ec);
+                auto current = std::ranges::find(index.files, name, &File::name);
+                if (current != index.files.end() && !current->image)
+                {
+                    std::ofstream stream(target, std::ios::binary);
+                    stream << current->session.document()->text();
+                    stream.close();
+                    if (!stream)
+                    {
+                        return StudioProfile::invalid("无法生成脚本快照    " + name);
+                    }
+                }
+                else
+                {
+                    fs::copy_file(fs::u8path(source->path()), target, fs::copy_options::overwrite_existing, ec);
+                }
+                if (ec)
+                {
+                    return StudioProfile::invalid("无法生成脚本快照    " + name);
+                }
+            }
+        }
+        else
+        {
+            fs::remove(dir / "app.json", ec);
+        }
+        return {};
+    }
+
+    void Workbench::start_preview(bool alternate, bool canvas_state, std::optional<bool> editing)
     {
         using namespace std::chrono_literals;
         if (window.has_text_composition())
@@ -63,7 +151,39 @@ namespace StudioProject
             note("请先完成输入法组合");
             return;
         }
+        // Project-owned wrapper hosts keep their explicit native lifecycle and preview contract.
+        if (editing && !settings.host.empty())
+        {
+            if (*editing)
+            {
+                preview_note("当前项目使用专属预览宿主，请在 Studio 编辑源码并运行项目预览");
+                return;
+            }
+            editing.reset();
+        }
+        if (editing && settings.host.empty())
+        {
+            if (!designing)
+            {
+                select_view(true, false);
+            }
+            if (preview && preview->editing)
+            {
+                preview->requested_mode = !*editing;
+                return;
+            }
+            if (!native_canvas->host())
+            {
+                requested_canvas_mode = editing;
+                preview_note("正在准备中央画布");
+                return;
+            }
+        }
         preview.reset();
+        if (native_canvas->host())
+        {
+            (void)native_canvas->host()->detach();
+        }
         if (index.imports_changed)
         {
             preview_note("导入已更改，请先保存并按 F5 重新读取项目");
@@ -81,6 +201,7 @@ namespace StudioProject
         session->alternate    = alternate;
         session->canvas_state = canvas_state;
         session->live         = settings.host.empty();
+        session->editing      = editing;
         auto watch            = [&](fs::path file)
         {
             session->watched[file] = fs::last_write_time(file, ec);
@@ -88,6 +209,23 @@ namespace StudioProject
         SubProcessOptions options;
         options.arguments = {"--snapshot", Path {dir.native()}.path(), "--project", Path {root.native()}.path(),
                              "--entry",    index.files.front().name};
+        if (editing)
+        {
+            options.arguments.push_back("--editor");
+            const auto handle = native_canvas->host()->native_handle();
+            options.arguments.insert(options.arguments.end(),
+                                     {"--parent", std::to_string(handle.window), "--parent-kind",
+                                      std::to_string(static_cast<unsigned>(handle.kind))});
+            if (!*editing)
+            {
+                options.arguments.push_back("--run");
+            }
+            if (!automation_id.empty())
+            {
+                options.arguments.push_back("--automation");
+                options.arguments.push_back(automation_id + "-preview");
+            }
+        }
         watch(fs::path(preview_host.path()));
         watch(root / fs::path(entry).replace_extension(".preview.json"));
         if (auto cfg = StudioProfile::read(root, entry))
@@ -156,6 +294,14 @@ namespace StudioProject
             if (ec || !stream)
             {
                 preview_note("无法生成预览快照    " + file.name);
+                return;
+            }
+        }
+        if (editing)
+        {
+            if (auto staged = stage_script_snapshot(dir); !staged)
+            {
+                preview_note(staged.error().message);
                 return;
             }
         }
@@ -259,7 +405,7 @@ namespace StudioProject
             }
             if (!session.live)
             {
-                return start_preview(session.alternate, session.canvas_state);
+                return start_preview(session.alternate, session.canvas_state, session.editing);
             }
             auto next = session.snapshot / "next";
             fs::remove_all(next, ec);
@@ -308,7 +454,7 @@ namespace StudioProject
         if (bytes && *bytes)
         {
             session.output.append(reinterpret_cast<const char *>(buffer.data()), *bytes);
-            if (session.output.size() > 16384)
+            if (session.output.size() > 65536)
             {
                 stop_preview("预览诊断过长，请检查宿主输出");
                 return;
@@ -323,6 +469,140 @@ namespace StudioProject
                 }
                 if (!is_valid_utf8(line) || line.contains('\0'))
                 {
+                    continue;
+                }
+                if (line.starts_with("NATIVE ") && session.editing)
+                {
+                    const auto handle   = native_canvas->host()->native_handle();
+                    auto       attached = native_canvas->host()->attach({handle.kind, std::stoull(line.substr(7))});
+                    if (!attached)
+                    {
+                        stop_preview("无法嵌入画布：" + attached.error().message);
+                        return;
+                    }
+                    continue;
+                }
+                if (line.starts_with("VALIDATED ") && session.editing)
+                {
+                    canvas_validated(std::stoull(line.substr(10)));
+                    continue;
+                }
+                if (line.starts_with("FRAME ") && session.editing)
+                {
+                    canvas_frame(std::stoull(line.substr(6)));
+                    continue;
+                }
+                if (line.starts_with("INPUT ") && session.editing)
+                {
+                    auto input = nlohmann::json::parse(line.substr(6)).get<PreviewInput>();
+                    auto local = window.inspect({.root = native_canvas->id()});
+                    if (local && !local->nodes.empty() && session.frame && input.stamp == session.frame->stamp)
+                    {
+                        const auto bounds = local->nodes.front().bounds;
+                        input.event.position.x += bounds.x;
+                        input.event.position.y += bounds.y;
+                        input.event.root_position = input.event.position;
+                        input.stamp               = canvas_stamp();
+                        if (canvas_running())
+                        {
+                            if (input.event.kind == InputEvent::Kind::Down)
+                            {
+                                auto node = hit_nodes.find(input.hit);
+                                if (node != hit_nodes.end())
+                                {
+                                    pick_design(node->second, false);
+                                }
+                                else if (const auto *remote = canvas_node(input.hit))
+                                {
+                                    const auto &origin = remote->view.origin;
+                                    auto        file = std::ranges::find(index.files, origin.source.file, &File::name);
+                                    if (file != index.files.end())
+                                    {
+                                        auto source = file->session.document()->snapshot();
+                                        if (source && source->digest == origin.source_digest)
+                                        {
+                                            auto declaration = std::ranges::find(source->nodes, origin.source_begin,
+                                                                                 [](const auto &part)
+                                                                                 {
+                                                                                     return part.declaration.begin;
+                                                                                 });
+                                            if (declaration != source->nodes.end() && !declaration->dynamic &&
+                                                declaration->declaration.end == origin.source_end)
+                                            {
+                                                open(size_t(file - index.files.begin()), declaration->type_range,
+                                                     false);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            pointer(input);
+                        }
+                    }
+                    continue;
+                }
+                if (line.starts_with("ACTION ") && session.editing)
+                {
+                    const auto action = line.substr(7);
+                    if (action == "save")
+                    {
+                        publish();
+                    }
+                    else if (action == "focus-next")
+                    {
+                        native_canvas->traverse();
+                    }
+                    else if (action == "run")
+                    {
+                        start_preview(false, true, false);
+                    }
+                    else if (action == "stop")
+                    {
+                        start_preview(false, true, true);
+                    }
+                    else if (active && (action == "undo" || action == "redo"))
+                    {
+                        auto &document = *index.files[*active].session.document();
+                        if (action == "undo" && document.can_undo())
+                        {
+                            take(tabs.at(*active).editor->undo());
+                        }
+                        if (action == "redo" && document.can_redo())
+                        {
+                            take(tabs.at(*active).editor->redo());
+                        }
+                    }
+                    continue;
+                }
+                if (line.starts_with("NOTE "))
+                {
+                    preview_note(line.substr(5));
+                    continue;
+                }
+                if (line.starts_with("MODE ") && session.editing)
+                {
+                    session.editing = line.substr(5) == "edit";
+                    preview_note(*session.editing ? "编辑模式 · 属性与结构创作" : "运行模式 · 调整属性后 Ctrl+S 保存");
+                    cancel_drag();
+                    if (canvas_running())
+                    {
+                        window.focus(native_canvas->id());
+                    }
+                    else
+                    {
+                        if (native_canvas->host())
+                        {
+                            native_canvas->host()->release_focus();
+                        }
+                        window.focus(structure->id());
+                    }
+                    if (current_design() && design_node)
+                    {
+                        decorate();
+                    }
                     continue;
                 }
                 if (session.in_flight && (line.starts_with("SHOWN ") || line.starts_with("REJECT ")))
@@ -377,6 +657,23 @@ namespace StudioProject
         {
             stop_preview("预览通信失败    " + bytes.error().message);
             return;
+        }
+        if (!*exit && session.requested_mode && session.ready && !session.stale && !session.in_flight && !session.edit)
+        {
+            const bool run = *session.requested_mode;
+            session.requested_mode.reset();
+            if (run)
+            {
+                if (auto staged = stage_script_snapshot(session.snapshot); !staged)
+                {
+                    preview_note(staged.error().message);
+                    return;
+                }
+            }
+            canvas_command({
+                {"op",      "mode"},
+                {"running", run   }
+            });
         }
         if (*exit && (!bytes || !*bytes))
         {

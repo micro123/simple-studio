@@ -231,51 +231,51 @@ namespace StudioProject
         named(design_surface, "DesignSurface");
         named(design_storage, "DesignStorage");
         design_parent = design_storage;
-        canvas_view = command("CanvasView",
-                              [this]
-                              {
+        canvas_view   = command("CanvasView",
+                                [this]
+                                {
                                   pending.push_back(
                                       [this]
                                       {
                                           select_view(true, true);
                                       });
-                              });
-        split_view  = command("SplitView",
-                              [this]
-                              {
+                                });
+        split_view    = command("SplitView",
+                                [this]
+                                {
                                  pending.push_back(
                                      [this]
                                      {
                                          select_view(true, false);
                                      });
-                              });
-        code_view   = command("CodeView",
-                              [this]
-                              {
+                                });
+        code_view     = command("CodeView",
+                                [this]
+                                {
                                 pending.push_back(
                                     [this]
                                     {
                                         select_view(false, false);
                                     });
-                              });
-        gap_less    = command("GapLess",
-                              [this]
-                              {
+                                });
+        gap_less      = command("GapLess",
+                                [this]
+                                {
                                pending.push_back(
                                    [this]
                                    {
                                        adjust_gap(-1);
                                    });
-                              });
-        gap_more    = command("GapMore",
-                              [this]
-                              {
+                                });
+        gap_more      = command("GapMore",
+                                [this]
+                                {
                                pending.push_back(
                                    [this]
                                    {
                                        adjust_gap(1);
                                    });
-                              });
+                                });
         take(code_view->set_style({.foreground = colors.info_text, .background = colors.info_surface}));
         named(source_header, "SourceHeader");
         named(source_footer, "SourceFooter");
@@ -353,21 +353,21 @@ namespace StudioProject
                                             {
                                                 design_options(Options::Theme);
                                             });
-        reset_attribute = design_action("ResetAttribute",
-                                        [this]
-                                        {
+        reset_attribute     = design_action("ResetAttribute",
+                                            [this]
+                                            {
                                             write_attribute(true);
-                                        });
-        apply_attribute = design_action("ApplyAttribute",
-                                        [this]
-                                        {
+                                            });
+        apply_attribute     = design_action("ApplyAttribute",
+                                            [this]
+                                            {
                                             write_attribute(false);
-                                        });
-        trace_attribute = design_action("TraceAttribute",
-                                        [this]
-                                        {
+                                            });
+        trace_attribute     = design_action("TraceAttribute",
+                                            [this]
+                                            {
                                             follow_origin();
-                                        });
+                                            });
         named(favorite, "FavoriteLabel");
         named(zoom_label, "ScaleLabel");
         named(extract_label, "ExtractLabel");
@@ -709,17 +709,56 @@ namespace StudioProject
             })));
         auto run = [this]
         {
-            start_preview();
+            pending.push_back(
+                [this]
+                {
+                    start_preview(false, true, false);
+                });
         };
         auto stop = [this]
         {
-            stop_preview("预览已停止");
+            pending.push_back(
+                [this]
+                {
+                    if (preview && preview->editing)
+                    {
+                        start_preview(false, true, true);
+                    }
+                    else
+                    {
+                        stop_preview("预览已停止");
+                    }
+                });
         };
         auto alternate = [this]
         {
             start_preview(true);
         };
-        take(command("Preview", run, run_menu, "预览 A", "F7")->set_enabled(!entry.empty()));
+        take(command(
+                 "EditSession",
+                 [this]
+                 {
+                     pending.push_back(
+                         [this]
+                         {
+                             start_preview(false, true, true);
+                         });
+                 },
+                 run_menu, "编辑", "Ctrl+F7")
+                 ->set_enabled(!entry.empty()));
+        canvas_pick_button = command(
+            "PickElement",
+            [this]
+            {
+                pending.push_back(
+                    [this]
+                    {
+                        canvas_pick();
+                    });
+            },
+            run_menu, "选择元素");
+        take(canvas_pick_button->set_enabled(false));
+        take(command("Preview", run, run_menu, "运行", "F7")->set_enabled(!entry.empty()));
         take(command("Alternate", alternate, run_menu, "预览 B", "F10")->set_enabled(!entry.empty()));
         stop_preview_button = command("StopPreview", stop, run_menu, "停止预览", "Shift+F7");
         take(stop_preview_button->set_enabled(false));
@@ -918,8 +957,8 @@ namespace StudioProject
         take(dock->set_layout_model({
             LayoutNode {"studio", std::move(layout)}
         }));
-        workspace = take(DockWorkspace::create(app, window, *dock, "main",
-                                               {.floating_presentation = DockFloatingPresentation::Overlay}));
+        workspace       = take(DockWorkspace::create(app, window, *dock, "main",
+                                                     {.floating_presentation = DockFloatingPresentation::Overlay}));
         auto tools_pane = std::make_unique<DockItem>();
         take(tools_pane->set_key("design-tools"));
         take(tools_pane->set_header("控件树与工具箱"));
@@ -2160,7 +2199,7 @@ namespace StudioProject
             const auto &file = index.files[*active];
             if (file.page())
             {
-                context["file"] = file.name;
+                context["file"]     = file.name;
                 context["revision"] = file.session.document()->revision();
                 context["dirty"]    = file.session.document()->dirty();
             }
@@ -2181,7 +2220,7 @@ namespace StudioProject
                         {"name", parent.name}
                     };
                 }
-                Control *layout_target {};
+                NodeId layout_target {};
                 if (prompt == "属性" && (source_field || attribute_index))
                 {
                     const auto &field   = source_field ? *source_field : attributes[*attribute_index];
@@ -2196,7 +2235,7 @@ namespace StudioProject
                     if (!source_field && field.group == "布局" && !field.locked && selected.size() == 1 &&
                         !file.session.document()->dirty() && canvas_ready && mounted.contains(design_node))
                     {
-                        layout_target = window.find(mounted.at(design_node));
+                        layout_target = mounted.at(design_node);
                     }
                     prompt = "当前属性 " + field.name + " 的值来自哪里？为什么可能没有生效？";
                 }
@@ -2221,7 +2260,7 @@ namespace StudioProject
                         }
                         if (layout_target && property.name == attribute_name)
                         {
-                            auto value = property.read(*layout_target);
+                            auto value = canvas_value(layout_target, property);
                             if (auto number = value ? value->try_get<const float>() : nullptr)
                             {
                                 context["property"]["designerValue"] = *number;
@@ -2249,7 +2288,7 @@ namespace StudioProject
             context["name"] = "";
             prompt          = "工具箱中的 " + type + " 如何使用？请给出示例。";
         }
-        context["prompt"] = prompt;
+        context["prompt"]        = prompt;
         // The project center has no project. Never inspect the process working directory.
         const auto &project_root = entry.empty() ? Workspace::state_dir() / "assistant-home" : root;
         auto        options      = project_command({"assistant", Path {project_root.native()}.path()});
@@ -2994,7 +3033,7 @@ namespace StudioProject
         {
             return;
         }
-        auto id      = *active;
+        auto id = *active;
         if (language_service("completion"))
         {
             return;

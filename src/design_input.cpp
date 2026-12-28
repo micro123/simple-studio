@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "canvas_protocol.hpp"
 #include <libsimple/native_gui/menu.hpp>
 #include "toolbox.hpp"
 #include <libsimple/native_gui/preview_settings.hpp>
@@ -79,7 +80,23 @@ namespace StudioProject
     void Workbench::setup_design(Container &grid, Button &drag, UiComponent *shell, Container &tree_host)
     {
         take(NativeDesigner::register_preview_models());
-        canvas = add<UiHost>(*viewport, {.width = 640, .height = 360}, window);
+        canvas        = add<UiHost>(*viewport, {.width = 640, .height = 360}, window);
+        native_canvas = add<NativeViewHost>(*canvas, {.width = 640, .height = 360});
+        take(native_canvas->set_automation_id("ProjectCanvas"));
+        take(links.add(native_canvas->ready.connect(
+            [this]
+            {
+                pending.push_back(
+                    [this]
+                    {
+                        if (designing && !preview && settings.host.empty())
+                        {
+                            auto editing = requested_canvas_mode.value_or(true);
+                            requested_canvas_mode.reset();
+                            start_preview(false, true, editing);
+                        }
+                    });
+            })));
 
         guides = add<Guides>(grid, {.row = 2, .column = 0});
         take(guides->set_hit_test_visible(false));
@@ -92,8 +109,8 @@ namespace StudioProject
             using ListBox::arranged_size;
         };
 
-        auto *tree   = add<StructureList>(tree_host, {.flex = 1});
-        structure    = tree;
+        auto *tree = add<StructureList>(tree_host, {.flex = 1});
+        structure  = tree;
         tree->set_semantics("控件树", Role::List);
         constexpr float row_height = 27;
         take(tree->set_row_height(row_height));
@@ -374,56 +391,56 @@ namespace StudioProject
                 pending.push_back(
                     [this, e]
                     {
-                        pointer({e, window.preview_hit(e.position), window.preview_stamp()}, true);
+                        pointer({e, canvas_hit(e.position), canvas_stamp()}, true);
                     });
             })));
         auto design_shortcut = [this](InputEvent &event)
+        {
+            if (event.kind == InputEvent::Kind::Blur)
             {
-                if (event.kind == InputEvent::Kind::Blur)
-                {
-                    space_pan = false;
-                }
-                if (event.kind == InputEvent::Kind::Key && event.key == Platform::Key::Space)
-                {
-                    space_pan     = event.pressed;
-                    event.handled = true;
-                }
-                if (event.kind == InputEvent::Kind::Key && event.pressed &&
-                    (event.key == Platform::Key::Left || event.key == Platform::Key::Right))
+                space_pan = false;
+            }
+            if (event.kind == InputEvent::Kind::Key && event.key == Platform::Key::Space)
+            {
+                space_pan     = event.pressed;
+                event.handled = true;
+            }
+            if (event.kind == InputEvent::Kind::Key && event.pressed &&
+                (event.key == Platform::Key::Left || event.key == Platform::Key::Right))
+            {
+                event.handle();
+                pending.push_back(
+                    [this, fold = event.key == Platform::Key::Left]
+                    {
+                        fold_structure(design_node, fold);
+                    });
+            }
+            if (event.kind == InputEvent::Kind::Key && event.pressed &&
+                !Platform::has_flag(event.modifiers, Platform::ModifierFlags::Shift) &&
+                !Platform::has_flag(event.modifiers, Platform::ModifierFlags::Control) &&
+                (event.key == Platform::Key::Down || event.key == Platform::Key::Up))
+            {
+                if (auto current = structure->selected_index())
                 {
                     event.handle();
-                    pending.push_back(
-                        [this, fold = event.key == Platform::Key::Left]
-                        {
-                            fold_structure(design_node, fold);
-                        });
-                }
-                if (event.kind == InputEvent::Kind::Key && event.pressed &&
-                    !Platform::has_flag(event.modifiers, Platform::ModifierFlags::Shift) &&
-                    !Platform::has_flag(event.modifiers, Platform::ModifierFlags::Control) &&
-                    (event.key == Platform::Key::Down || event.key == Platform::Key::Up))
-                {
-                    if (auto current = structure->selected_index())
+                    if (event.key == Platform::Key::Down && *current + 1 < tree_rows.size())
                     {
-                        event.handle();
-                        if (event.key == Platform::Key::Down && *current + 1 < tree_rows.size())
-                        {
-                            take(structure->choose(*current + 1));
-                        }
-                        if (event.key == Platform::Key::Up && *current)
-                        {
-                            take(structure->choose(*current - 1));
-                        }
+                        take(structure->choose(*current + 1));
+                    }
+                    if (event.key == Platform::Key::Up && *current)
+                    {
+                        take(structure->choose(*current - 1));
                     }
                 }
-                if (event.kind == InputEvent::Kind::Key && event.pressed && !event.handled)
-                {
-                    pending.push_back(
-                        [this, event]
-                        {
-                            design_key(event);
-                        });
-                }
+            }
+            if (event.kind == InputEvent::Kind::Key && event.pressed && !event.handled)
+            {
+                pending.push_back(
+                    [this, event]
+                    {
+                        design_key(event);
+                    });
+            }
         };
         take(links.add(structure->input.connect(design_shortcut)));
         take(links.add(viewport->input.connect(design_shortcut)));
@@ -436,7 +453,7 @@ namespace StudioProject
                     pending.push_back(
                         [this, event]
                         {
-                            pointer({event, 0, window.preview_stamp()});
+                            pointer({event, 0, canvas_stamp()});
                         });
                 }
             })));
@@ -447,7 +464,7 @@ namespace StudioProject
         cancel_drag();
         if (!factor)
         {
-            auto tree = window.inspect({.root = viewport->id()});
+            auto tree = canvas_sample({.root = viewport->id()});
             if (!tree || tree->nodes.empty())
             {
                 return;
@@ -544,7 +561,7 @@ namespace StudioProject
         else if (event.key == K::Digit2 && mounted.contains(design_node))
         {
             auto tree =
-                window.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4194304, .root = viewport->id()});
+                canvas_sample({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4194304, .root = viewport->id()});
             if (!tree || tree->truncated || tree->nodes.empty())
             {
                 return;
@@ -604,7 +621,7 @@ namespace StudioProject
         gesture.reset();
         guides->active = false;
         guides->request_redraw();
-        (void)window.preview_outline({}, {});
+        (void)canvas_outline({}, {});
     }
 
     void Workbench::measure_selection()
@@ -614,7 +631,7 @@ namespace StudioProject
             metrics_pending = false;
             return;
         }
-        auto tree = window.inspect({.root = canvas->id()});
+        auto tree = canvas_sample({.root = canvas->id()});
         if (!tree || tree->truncated)
         {
             metrics_pending = false;
@@ -633,9 +650,10 @@ namespace StudioProject
             return v ? std::format("{:.0f}", *v) : str("∞");
         };
         auto label =
-            std::format("设计    {}  {}    ·    {:.0f} × {:.0f} dp    宽 {:.0f}–{}    高 {:.0f}–{}", node.type,
-                        node.name, item->bounds.width / viewport->zoom(), item->bounds.height / viewport->zoom(),
-                        layout.min_width, limit(layout.max_width), layout.min_height, limit(layout.max_height));
+            str(canvas_running() ? "运行 · 属性    " : "编辑    ") +
+            std::format("{}  {}    ·    {:.0f} × {:.0f} dp    宽 {:.0f}–{}    高 {:.0f}–{}", node.type, node.name,
+                        item->bounds.width / viewport->zoom(), item->bounds.height / viewport->zoom(), layout.min_width,
+                        limit(layout.max_width), layout.min_height, limit(layout.max_height));
         if (node.type == "Grid")
         {
             label += "    拖动行列边界调整尺寸";
@@ -664,7 +682,7 @@ namespace StudioProject
     {
         using K = InputEvent::Kind;
         auto &e = input.event;
-        if (!designing)
+        if (!designing || canvas_running())
         {
             return;
         }
@@ -720,14 +738,12 @@ namespace StudioProject
             }
             return;
         }
-        if (input.stamp != window.preview_stamp() || input.stamp.dependencies != design_generation ||
-            !input.stamp.frame)
+        if (input.stamp != canvas_stamp() || input.stamp.dependencies != design_generation || !input.stamp.frame)
         {
             cancel_drag();
             return;
         }
-        auto scene =
-            window.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4194304, .root = viewport->id()});
+        auto scene = canvas_sample({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4194304, .root = viewport->id()});
         if (!scene || scene->truncated)
         {
             cancel_drag();
@@ -772,11 +788,8 @@ namespace StudioProject
         if (e.kind == K::Down)
         {
             // Keep shortcuts outside the preview, with the canvas as the context target.
-            if (!palette)
-            {
-                window.focus(viewport->id());
-            }
-            auto id  = palette ? 0 : locate(input.hit);
+            // Native child retains capture and keyboard focus until its input sequence completes.
+            auto id = palette ? 0 : locate(input.hit);
             if (!palette && e.button == 1 && id)
             {
                 // Preview input and the viewport bounds are both in client dp.
@@ -786,14 +799,14 @@ namespace StudioProject
                 take(canvas_ask->open_at(*viewport, {p.x - view.x, p.y - view.y}));
                 return;
             }
-            bool box = !palette && Platform::has_flag(e.modifiers, Platform::ModifierFlags::Alt);
+            bool       box  = !palette && Platform::has_flag(e.modifiers, Platform::ModifierFlags::Alt);
             const bool pan  = e.button == 2 || (!palette && space_pan);
             const bool copy = ctrl && !palette && !pan && !box && id && input.handle == PreviewHandle::None;
             if (!palette && !box && !pan && !ctrl && !e.button && selected.size() == 1 &&
                 !canvas_blocked.contains(design_node) && mounted.contains(design_node) &&
                 src->nodes[design_node - 1].type == "Grid")
             {
-                auto grid = window.preview_layout(mounted.at(design_node));
+                auto grid = canvas_layout(mounted.at(design_node));
                 if (grid && grid->flow == Flow::Grid && grid->clip.contains(p) && grid->content.contains(p))
                 {
                     for (bool columns : {true, false})
@@ -854,17 +867,17 @@ namespace StudioProject
         }
         if (g.boundary)
         {
-            auto  grid      = window.preview_layout(mounted.at(g.node));
-            auto *container = dynamic_cast<Container *>(window.find(mounted.at(g.node)));
+            auto  grid      = canvas_layout(mounted.at(g.node));
+            auto *container = canvas_node(mounted.at(g.node));
             if (!grid || !container)
             {
                 return;
             }
             const auto &bounds = g.columns ? grid->columns : grid->rows;
             const auto &a = bounds[g.boundary - 1], &b = bounds[g.boundary];
-            auto        scale = g.columns ? grid->local_scale.x : grid->local_scale.y;
-            auto        total = (g.columns ? a.width + b.width : a.height + b.height) / scale;
-            auto        declarations = g.columns ? container->grid_columns() : container->grid_rows();
+            auto        scale        = g.columns ? grid->local_scale.x : grid->local_scale.y;
+            auto        total        = (g.columns ? a.width + b.width : a.height + b.height) / scale;
+            auto        declarations = g.columns ? container->columns : container->rows;
             if (g.boundary >= declarations.size())
             {
                 note("请先声明自动生成的轨道");
@@ -889,7 +902,7 @@ namespace StudioProject
                     line.y      = a.y + first * scale;
                     line.height = 2;
                 }
-                (void)window.preview_outline(line, input.stamp);
+                (void)canvas_outline(line, input.stamp);
                 take(design_status->set_text(std::format("第 {}、{} {}    {:.0f} / {:.0f} dp", g.boundary,
                                                          g.boundary + 1, g.columns ? "列" : "行", first, other)));
                 report = true;
@@ -900,7 +913,7 @@ namespace StudioProject
             before.unit = after.unit = GridUnit::Pixel;
             before.value             = first;
             after.value              = other;
-            auto doc             = take(projection->candidate(index.files[*active]));
+            auto doc                 = take(projection->candidate(index.files[*active]));
             if (auto status = edit_tracks(*doc, g.node, g.columns, std::move(next)); !status)
             {
                 note(status.error().message);
@@ -914,7 +927,7 @@ namespace StudioProject
             Rect box {std::min(p.x, g.start.x), std::min(p.y, g.start.y), std::abs(dx), std::abs(dy)};
             if (!release)
             {
-                (void)window.preview_outline(box, input.stamp);
+                (void)canvas_outline(box, input.stamp);
                 return;
             }
             std::vector<size_t> hits;
@@ -973,13 +986,13 @@ namespace StudioProject
         }
         auto   item   = g.node ? find(mounted.at(g.node)) : nullptr;
         bool   resize = g.handle != PreviewHandle::None;
-        size_t parent = resize ? src->nodes[g.node - 1].parent : locate(window.preview_hit(p));
+        size_t parent = resize ? src->nodes[g.node - 1].parent : locate(canvas_hit(p));
         if (!resize && parent)
         {
             auto &hit  = src->nodes[parent - 1];
             auto  info = describe_ui_control(TypeDB::instance().snapshot(), hit.type);
             if (parent == g.node || !info || info->content_shape == UiContentShape::None ||
-                (mounted.contains(parent) && !window.preview_layout(mounted.at(parent))))
+                (mounted.contains(parent) && !canvas_layout(mounted.at(parent))))
             {
                 parent = hit.parent;
             }
@@ -992,7 +1005,7 @@ namespace StudioProject
             }
             return;
         }
-        auto geometry = window.preview_layout(mounted.at(parent));
+        auto geometry = canvas_layout(mounted.at(parent));
         if (!geometry || geometry->stamp != g.stamp || (!resize && !geometry->clip.contains(p)))
         {
             if (release)
@@ -1224,8 +1237,8 @@ namespace StudioProject
             }
         }
         guides->request_redraw();
-        (void)window.preview_outline(box, input.stamp);
-        auto &target = src->nodes[parent - 1];
+        (void)canvas_outline(box, input.stamp);
+        auto       &target    = src->nodes[parent - 1];
         const auto &container = find(mounted.at(parent))->layout;
         auto        sides     = [](Thickness t)
         {

@@ -1,5 +1,7 @@
 #include "toolbox.hpp"
 #include "workbench.hpp"
+#include "canvas_protocol.hpp"
+#include "session_edit.hpp"
 #include <libsimple/native_gui/ui_catalog.hpp>
 #include <algorithm>
 #include "profile.hpp"
@@ -75,7 +77,7 @@ namespace StudioProject
             take(window.set_preview_scope(
                 canvas->id(),
                 {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
-            take(window.set_design_mode(true));
+            take(window.set_design_mode(false));
             take(design_button->set_style({.foreground = colors.info_text, .background = colors.info_surface}));
             if (!inspecting)
             {
@@ -90,7 +92,7 @@ namespace StudioProject
             }
             cancel_extract();
             projection.reset();
-            take(window.preview_highlight(0));
+            take(canvas_highlight(0));
             take(window.set_design_mode(false));
             take(window.set_preview_scope(0, {}));
             take(design_surface->set_visibility(Visibility::Collapsed));
@@ -182,19 +184,15 @@ namespace StudioProject
     void Workbench::mount_design()
     {
         using namespace NativeDesigner;
-        auto        frozen     = take(projection->freeze(index.files.front()));
-        const auto &components = frozen.source_snapshot()->components;
-        auto        config     = take(StudioProfile::read(root, entry));
-        const auto  component =
-            config.value("component", components.size() == 1 ? components.front().name : str("Main"));
+        auto                 config = take(StudioProfile::read(root, entry));
         PreviewSettingsInput input;
         input.width    = config.contains("width") ? config["width"].dump() : "640";
         input.height   = config.contains("height") ? config["height"].dump() : "360";
         input.language = config.value("language", input.language);
         StudioProfile::apply_sample(config, sample_mode);
         StudioProfile::model_resources(input, config);
-        const auto night = preview_dark.value_or(config.value("dark", dark));
-        input.language   = preview_language.value_or(input.language);
+        const auto night  = preview_dark.value_or(config.value("dark", dark));
+        input.language    = preview_language.value_or(input.language);
         const auto values = take(StudioProfile::resources(root, config, input.language, night));
         input.resources   = values.dump();
         data_tools.clear();
@@ -266,52 +264,24 @@ namespace StudioProject
             }
         }
         catalog();
-        auto spec        = take(parse_preview_settings(input));
-        auto context     = take(make_preview_context(spec, night));
+        auto spec = take(parse_preview_settings(input));
         take(canvas->set_layout({.width = float(spec.width), .height = float(spec.height)}));
-        take(canvas->show(frozen, component, std::move(context.ui)));
+        take(native_canvas->set_layout({.width = float(spec.width), .height = float(spec.height)}));
         take(canvas->set_visibility(Visibility::Visible));
-        design_generation = frozen.dependency_generation();
-        take(window.publish_preview_version(design_revision, design_generation));
-        auto tree = take(
-            window.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = canvas->id()}));
-        if (tree.truncated)
+        if (!settings.host.empty())
         {
-            throw std::runtime_error("画布快照不完整");
+            take(mount_message->set_text("当前项目使用专属预览宿主。F7 运行项目；静态声明仍可在工作台编辑。"));
+            take(mount_message->set_visibility(Visibility::Visible));
+            return;
         }
-        auto       src  = index.files[*active].session.document()->snapshot();
-        const auto path = projection->path(index.files[*active]).to_string();
-        for (auto &part : frozen.source_snapshots())
+        if (preview && preview->editing)
         {
-            if (part->file != path || part->digest != src->digest)
-            {
-                continue;
-            }
-            for (auto &view : tree.nodes)
-            {
-                if (view.origin.source_identity != part->identity)
-                {
-                    continue;
-                }
-                auto found = std::ranges::find(src->nodes,
-                                               view.origin.source_begin,
-                                               [](auto &n)
-                                               {
-                                                   return n.declaration.begin;
-                                               });
-                if (found != src->nodes.end() && view.origin.source_end == found->declaration.end && !found->dynamic)
-                {
-                    if (tabs.at(*active).canvas_hidden.contains(tree_keys.at(found->id)))
-                    {
-                        take(window.find(view.id)->set_visibility(Visibility::Hidden));
-                    }
-                    mounted.try_emplace(found->id, view.id);
-                    hit_nodes.emplace(view.id, found->id);
-                }
-            }
+            map_canvas();
         }
-        design_tree  = std::move(tree);
-        canvas_ready = true;
+        else if (native_canvas->host())
+        {
+            start_preview(false, true, true);
+        }
     }
 
     bool Workbench::current_design() const
@@ -523,7 +493,7 @@ namespace StudioProject
             mounted.clear();
             hit_nodes.clear();
             canvas_ready = false;
-            take(window.preview_highlight(0));
+            take(canvas_highlight(0));
             take(canvas->set_visibility(Visibility::Collapsed));
             take(component_bar->set_visibility(Visibility::Collapsed));
             for (auto *button : {insert_node, delete_node, move_up, move_down, definition_button, extract_button})
@@ -555,7 +525,7 @@ namespace StudioProject
                 {
                     reason.resize(pos);
                 }
-                take(mount_message->set_text("内置画布无法挂载当前页面\n" + reason +
+                take(mount_message->set_text("外部画布无法挂载当前页面\n" + reason +
                                              "\n\n按 F7 使用项目预览宿主。仍可在左侧选择静态声明并编辑源码。"));
                 take(mount_message->set_visibility(Visibility::Visible));
                 take(design_status->set_text("挂载失败 · F7 项目宿主    " + reason));
@@ -624,7 +594,7 @@ namespace StudioProject
             }
         }
         sync_attribute_focus();
-        const auto stamp = window.preview_stamp();
+        const auto stamp = canvas_stamp();
         if (metrics_pending && canvas_ready && !gesture && stamp.frame && stamp.revision == design_revision &&
             stamp.dependencies == design_generation)
         {
@@ -651,7 +621,7 @@ namespace StudioProject
         auto  src  = file.session.document()->snapshot();
         auto &node = src->nodes.at(design_node - 1);
         reveal_structure();
-        const bool writable = file.session.path() && !node.dynamic;
+        const bool writable = file.session.path() && !node.dynamic && !canvas_running();
         const bool movable  = writable && node.parent && selected.size() == 1;
         take(delete_node->set_enabled(writable && node.parent));
         take(move_up->set_enabled(movable && node.id > node.parent + 1));
@@ -681,7 +651,7 @@ namespace StudioProject
         take(extract_button->set_enabled(movable));
         if (canvas_ready)
         {
-            take(window.preview_visual_state(0));
+            take(canvas_visual_state(0));
             std::vector<NodeId> highlight;
             for (auto id : selected)
             {
@@ -699,9 +669,10 @@ namespace StudioProject
                                                                             return s.range == node.type_range &&
                                                                                    s.target.has_value();
                                                                         });
-            take(window.preview_selection(highlight,
-                                          movable && unique ? PreviewResizeHandles::Size : PreviewResizeHandles::None));
-            take(design_status->set_text("设计    " + node.type + "  " + node.name +
+            take(canvas_selection(highlight,
+                                  movable && unique ? PreviewResizeHandles::Size : PreviewResizeHandles::None));
+            take(design_status->set_text(str(canvas_running() ? "运行 · 属性    " : "编辑    ") + node.type + "  " +
+                                         node.name +
                                          (canvas_blocked.contains(design_node) ? "    画布交互已停用" : "") +
                                          (node.dynamic ? "    动态结构只读" : "")));
             metrics_pending = true;
@@ -713,13 +684,13 @@ namespace StudioProject
         }
         component_info(true);
         refresh_attributes();
-        auto  gap = std::ranges::find(attributes, "Gap", &SelectionProperty::name);
-        auto *container =
-            mounted.contains(design_node) ? dynamic_cast<Container *>(window.find(mounted.at(design_node))) : nullptr;
-        bool spacing =
-            writable && selected.size() == 1 && gap != attributes.end() && !gap->locked && container &&
-            (container->flow() == Flow::Column || container->flow() == Flow::Row || container->flow() == Flow::Grid ||
-             container->flow() == Flow::Wrap || container->flow() == Flow::UniformGrid);
+        auto        gap       = std::ranges::find(attributes, "Gap", &SelectionProperty::name);
+        const auto *container = mounted.contains(design_node) ? canvas_node(mounted.at(design_node)) : nullptr;
+        bool spacing = writable && selected.size() == 1 && gap != attributes.end() && !gap->locked && container &&
+                       container->geometry &&
+                       (container->geometry->flow == Flow::Column || container->geometry->flow == Flow::Row ||
+                        container->geometry->flow == Flow::Grid || container->geometry->flow == Flow::Wrap ||
+                        container->geometry->flow == Flow::UniformGrid);
         take(gap_less->set_enabled(spacing));
         take(gap_more->set_enabled(spacing));
         report = true;
@@ -782,9 +753,50 @@ namespace StudioProject
             note("文档版本已变化或新组件尚未保存");
             return;
         }
-        auto &doc      = *file.session.document();
-        auto  previous = doc.snapshot();
-        auto  result   = replace_source(doc, design_revision, text);
+        auto &doc = *file.session.document();
+        if (canvas_running())
+        {
+            auto candidate = UiSourceBuffer::create(text);
+            if (!candidate || !StudioSession::same_structure(doc, **candidate))
+            {
+                note("运行模式只允许修改已有元素的属性，请先停止运行");
+                return;
+            }
+        }
+        if (preview && preview->editing && !preview->validated)
+        {
+            if (preview->edit)
+            {
+                note("请等待上一项属性修改完成");
+                return;
+            }
+            if (!preview->ready || preview->in_flight || preview->stale || !canvas_ready)
+            {
+                note("请等待画布更新后再编辑");
+                return;
+            }
+            nlohmann::json files = nlohmann::json::object();
+            for (const auto &part : index.files)
+            {
+                if (part.page())
+                {
+                    files[part.name] = &part == &file ? text : part.session.document()->text();
+                }
+            }
+            const auto request = preview->command + 1;
+            preview->edit      = Preview::Edit {*active, node, doc.revision(), request, text, selected};
+            take(properties->set_enabled(false));
+            take(apply_attribute->set_enabled(false));
+            take(reset_attribute->set_enabled(false));
+            canvas_command({
+                {"op",      "validate"      },
+                {"request", request         },
+                {"files",   std::move(files)}
+            });
+            return;
+        }
+        auto previous = doc.snapshot();
+        auto result   = replace_source(doc, design_revision, text);
         if (!result)
         {
             note(result.error().message);
@@ -848,12 +860,12 @@ namespace StudioProject
         {
             return;
         }
-        auto control = window.find(mounted.at(design_node));
+        auto control = canvas_node(mounted.at(design_node));
         if (!control)
         {
             return;
         }
-        const float gap = std::max(0.f, control->layout().gap + delta);
+        const float gap = std::max(0.f, control->view.layout.gap + delta);
         auto        doc = take(projection->candidate(index.files[*active]));
         if (auto result = doc->set_literal(TypeDB::instance().snapshot(),
                                            doc->revision(),
@@ -875,7 +887,7 @@ namespace StudioProject
         {
             return;
         }
-        auto doc = take(projection->candidate(index.files[*active]));
+        auto       doc  = take(projection->candidate(index.files[*active]));
         const auto key  = moving ? str {} : toolbox->selection().front().key;
         auto       tool = data_tools.find(key);
         auto       id   = place_node(*doc, moving, place, tool == data_tools.end() ? key : tool->second.type);
@@ -986,6 +998,12 @@ namespace StudioProject
             return;
         }
         using E = StructureEdit;
+        if (canvas_running() && action != E::Ask && action != E::Parent && action != E::Instances &&
+            action != E::Definition && action != E::Copy)
+        {
+            note("运行模式只允许调整属性，请先停止运行");
+            return;
+        }
         if (action == E::Ask)
         {
             ask_assistant();

@@ -96,15 +96,12 @@ namespace StudioProject
                     {
                         keep_selection = selected;
                     }
-                    note(std::format("已应用 {} · {} 个控件", attribute_name, selected.size()));
+                    note(edited ? std::format("已应用 {} · {} 个控件", attribute_name, selected.size())
+                                : "正在验证属性修改");
                 },
                 [this, live](const UiPropertyInfo &info) -> Result<Any>
                 {
-                    if (auto control = window.find(live))
-                    {
-                        return info.read(*control);
-                    }
-                    return std::unexpected(Error {ErrorKind::NotFound, "studio.design", 0, "没有当前实例"});
+                    return canvas_value(live, info);
                 },
                 false, std::move(selection)));
             properties->set_table_view(
@@ -292,7 +289,7 @@ namespace StudioProject
         }
         if (canvas_ready && mounted.contains(design_node))
         {
-            auto live = window.inspect(
+            auto live = canvas_sample(
                 {.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = canvas->id()});
             if (live)
             {

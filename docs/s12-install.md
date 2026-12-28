@@ -9,13 +9,13 @@
 ./bin/simple-studio.exe --project "$env:GUI_ROOT" --entry Main.gui
 ```
 
-bin 下有工作台、默认预览宿主、翻译编译器、工作台界面与图标及所需 DLL。预览不需要启动目标应用。翻译默认使用同目录的 simple-i18n，显式设置 STUDIO_I18N 时按指定程序启动。自定义预览宿主和业务应用使用各自的运行库。
+bin 下有工作台、默认预览宿主、翻译编译器、工作台界面与图标及所需 DLL。可用脚本后端部署到 bin/libsimple/plugins；检测到 Python 开发环境时同时原样部署标准库和扩展，独立 SDK 环境需提供匹配的 Python 运行环境。预览不需要启动目标应用。翻译默认使用同目录的 simple-i18n，显式设置 STUDIO_I18N 时按指定程序启动。自定义预览宿主和业务应用使用各自的运行库。
 
 需要构建候选时，从配置好该项目编译器、构建工具和 SDK 的终端启动 Studio。将 [项目接入](project-integration.md) 中的 STUDIO_SOURCE_DIR 设为安装目录内的 share/simple-studio，即可使用随包提供的 StudioCandidate.cmake 和回放模板。候选文件由目标项目生成，不随安装包分发。直接运行导出的 Python 用例另需对应 SDK 的自动化模块。
 
 ## 独立构建
 
-使用 Windows x64 MSVC 开发终端、CMake 3.24 以上和 Ninja。准备支持 C++23 的编译器、已安装的同架构共享 SDK、OpenSSL 和 nlohmann_json 3.12 以上。SDK 要启用 NativeGui、ICU、image 和 Crypto，带有 simple-i18n 工具、运行依赖及许可目录。根据本机依赖布局设置 CMAKE_PREFIX_PATH、OPENSSL_ROOT_DIR、nlohmann_json_DIR 等包查找变量。
+使用 Windows x64 MSVC 开发终端、CMake 3.24 以上和 Ninja。准备支持 C++23 的编译器、已安装的同架构共享 SDK、OpenSSL 和 nlohmann_json 3.12 以上。SDK 要启用 NativeGui、native_gui_script、ICU、image 和 Crypto，带有 simple-i18n 工具、运行依赖及许可目录。根据本机依赖布局设置 CMAKE_PREFIX_PATH、OPENSSL_ROOT_DIR、nlohmann_json_DIR 等包查找变量。
 
 下面的 SDK 步骤供需要重新生成 SDK 的开发者使用。已安装 SDK 时跳过这一步。按框架的构建要求配置 libclang、图形、字体及图片依赖。主机开发环境通过环境变量给出目录。
 
@@ -25,7 +25,7 @@ cmake -S "$env:LIBSIMPLE_SOURCE" -B build-s12-sdk -G Ninja `
   -DLIBSIMPLE_BUILD_EXAMPLES=OFF -DLIBSIMPLE_BUILD_TESTS=OFF `
   -DLIBSIMPLE_BUILD_EXTRAS=OFF -DLIBSIMPLE_BUILD_SCRIPT_LUA=OFF `
   -DLIBSIMPLE_IMAGE_WEBP=OFF -DLIBSIMPLE_IMAGE_GIF=OFF `
-  -DLIBSIMPLE_BUILD_NATIVE_GUI=ON -DLIBSIMPLE_PLATFORM_ENABLE_ICU=ON `
+  -DLIBSIMPLE_BUILD_NATIVE_GUI=ON -DLIBSIMPLE_BUILD_NATIVE_GUI_SCRIPT=ON -DLIBSIMPLE_PLATFORM_ENABLE_ICU=ON `
   -DLIBSIMPLE_BUILD_CRYPTO=ON "-DCMAKE_INSTALL_PREFIX=$PWD/build-s12-prefix"
 cmake --build build-s12-sdk --target install --parallel 5
 $env:LIBSIMPLE_SDK = "$PWD/build-s12-prefix"

@@ -1,0 +1,154 @@
+#pragma once
+#include <libsimple/native_gui/diagnostics.hpp>
+#include <libsimple/native_gui/source_inspector.hpp>
+#include <nlohmann/json.hpp>
+#include <filesystem>
+#include <fstream>
+
+// Private, same-build Studio/worker messages. No project factories or input injection live here.
+namespace nlohmann
+{
+    template <class T>
+    struct adl_serializer<std::optional<T>>
+    {
+        static void to_json(json &j, const std::optional<T> &v)
+        {
+            if (v)
+            {
+                j = *v;
+            }
+            else
+            {
+                j = nullptr;
+            }
+        }
+
+        static void from_json(const json &j, std::optional<T> &v)
+        {
+            if (j.is_null())
+            {
+                v.reset();
+            }
+            else
+            {
+                v = j.get<T>();
+            }
+        }
+    };
+} // namespace nlohmann
+
+namespace Simple::NativeGui
+{
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Point, x, y)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Rect, x, y, width, height)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Thickness, left, top, right, bottom)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Layout, width, height, min_width, min_height, padding, gap, flex, margin,
+                                       max_width, max_height, horizontal_alignment, vertical_alignment, row, column,
+                                       row_span, column_span, x, y, dock)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(GridTrack, unit, value, minimum, maximum)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Style, foreground, background, border, accent, font_size, border_width, cursor,
+                                       font_family, font_weight, font_style)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UiSourceLocation, file, line, column)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DiagnosticOrigin, source, type, name, component, page_instance, source_identity,
+                                       dependency_generation, source_begin, source_end, source_digest,
+                                       dependency_digest)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(StyleOrigin, layer, index, provider, source)
+
+    inline void to_json(nlohmann::json &j, const StyleContribution &v)
+    {
+        j = {
+            {"property", v.property     },
+            {"type",     v.value.index()},
+            {"origin",   v.origin       },
+            {"winner",   v.winner       }
+        };
+        std::visit(
+            [&](const auto &value)
+            {
+                j["value"] = value;
+            },
+            v.value);
+    }
+
+    inline void from_json(const nlohmann::json &j, StyleContribution &v)
+    {
+        j.at("property").get_to(v.property);
+        j.at("origin").get_to(v.origin);
+        j.at("winner").get_to(v.winner);
+        const auto &value = j.at("value");
+        switch (j.at("type").get<unsigned>())
+        {
+        case 0:
+            v.value = value.get<Color>();
+            break;
+        case 1:
+            v.value = value.get<float>();
+            break;
+        case 2:
+            v.value = value.get<Simple::Platform::CursorKind>();
+            break;
+        case 3:
+            v.value = value.get<std::string>();
+            break;
+        case 4:
+            v.value = value.get<int>();
+            break;
+        case 5:
+            v.value = value.get<Simple::Platform::Text::FontStyle>();
+            break;
+        default:
+            throw std::runtime_error("画布样式值无效");
+        }
+    }
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(BindingStatistics, active, dirty, evaluating, evaluations)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(BindingDiagnostic, property, source, dependencies, state, last_error,
+                                       local_binding, edit_blocked)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PropertyDiagnostic, name, value_type, kind, declaration, layer, winner)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DiagnosticNode, id, parent, origin, layout, style, presentation_style,
+                                       style_motion_active, style_origins, style_contributions,
+                                       style_contributions_partial, properties, bindings, bounds, clip, visibility,
+                                       enabled, focused, error, has_layout, overlay)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PreviewStamp, revision, dependencies, frame)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PreviewLayout, node, stamp, flow, content, clip, local_scale, columns, rows)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(InputEvent, kind, position, key, modifiers, pressed, wheel, source, button,
+                                       clicks, root_position, delta, repeat)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PreviewInput, event, hit, stamp, handle)
+} // namespace Simple::NativeGui
+
+namespace StudioCanvas
+{
+    using Json = nlohmann::json;
+    using namespace Simple::NativeGui;
+
+    struct Node
+    {
+        DiagnosticNode                     view;
+        std::optional<PreviewLayout>       geometry;
+        std::vector<GridTrack>             columns, rows;
+        std::map<std::string, std::string> values;
+    };
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Node, view, geometry, columns, rows, values)
+
+    struct Frame
+    {
+        PreviewStamp                       stamp;
+        std::map<std::string, std::string> sources;
+        std::vector<Node>                  nodes;
+        Point                              size;
+        bool                               running {}, picking {};
+    };
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Frame, stamp, sources, nodes, size, running, picking)
+
+    inline void publish(const std::filesystem::path &directory, const std::string &name, const Json &value)
+    {
+        auto          temporary = directory / (name + ".pending");
+        std::ofstream stream(temporary, std::ios::binary);
+        stream << value.dump();
+        stream.close();
+        if (!stream)
+        {
+            throw std::runtime_error("无法写入画布消息");
+        }
+        std::filesystem::rename(temporary, directory / name);
+    }
+} // namespace StudioCanvas

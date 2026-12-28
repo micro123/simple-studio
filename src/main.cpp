@@ -1423,14 +1423,14 @@ namespace
             status->set_scroll_on_overflow(true);
             if (pane)
             {
-                docked         = true;
+                docked                     = true;
                 workbench->inspector_focus = application;
-                auto layout    = root->layout();
-                layout.flex    = 1;
+                auto layout                = root->layout();
+                layout.flex                = 1;
                 layout.min_width           = 700;
                 layout.min_height          = 380;
-                layout.padding = 8;
-                layout.gap     = 8;
+                layout.padding             = 8;
+                layout.gap                 = 8;
                 take(root->set_layout(layout));
                 for (auto button : {frame_button, input_button, trace_button})
                 {
@@ -1608,8 +1608,8 @@ try
 #endif
     std::setlocale(LC_CTYPE, "");
     str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
-    str               candidate, workspace_path, automation;
-    bool              standalone {}, home {};
+    str     candidate, workspace_path, automation;
+    bool    standalone {}, home {};
     bool    help {}, verbose {}, light {}, snapshot_only {}, empty_items {}, auto_preview {};
     Subtree subtree;
     CommandLineParser parser;
@@ -1755,6 +1755,7 @@ try
                 session.host      = preview_host;
                 session.candidate = candidate;
                 StudioProject::Workbench workbench(*app, directory, entry, light, verbose, session, assistant_context);
+                workbench.automation_id = automation;
                 std::unique_ptr<AutomationEndpoint> driver;
                 if (!automation.empty())
                 {
