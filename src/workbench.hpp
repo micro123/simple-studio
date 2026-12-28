@@ -501,6 +501,8 @@ namespace StudioProject
 
         void                 serve_assistant();
         std::jthread         assistant;
+        Platform::FileSelectionId   folder_request;
+        bool                        open_selected_folder {};
         std::unique_ptr<SubProcess> assistant_process;
         std::shared_ptr<int> assistant_life = std::make_shared<int>();
 

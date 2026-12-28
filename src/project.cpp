@@ -1878,24 +1878,106 @@ namespace StudioProject
             };
             label(*content, entry.empty() ? "打开或创建项目" : "项目中心", colors.text, 24, 650, {.height = 44});
             label(*content, "项目目录", colors.secondary_text);
-            auto *row  = add<Container>(*content, {.height = 38, .gap = 8}, Flow::Row);
-            auto *path = add<TextBox>(*row, {.height = 36, .min_width = 0, .padding = 6, .flex = 4});
+            auto *row = add<Container>(*content, {.height = 36, .gap = 8}, Flow::Grid);
+            take(row->set_grid_columns({GridTrack::star(), GridTrack::pixels(88), GridTrack::pixels(116)}));
+            auto *path = add<TextBox>(*row, {.height = 36, .min_width = 0, .padding = 6});
             take(path->set_style({.background = colors.canvas, .border = colors.border, .border_width = 1}));
             path->set_semantics("项目目录", Role::TextBox);
             if (!entry.empty())
             {
                 take(path->set_text(Path {root.native()}.path()));
             }
-            button(*row, "打开项目", true,
-                   [this, path]
+            auto open = [this, path]
+            {
+                str             dir(path->buffer().text());
+                std::error_code ec;
+                const auto      folder = fs::u8path(dir);
+                if (!fs::is_regular_file(folder / "app.json", ec))
+                {
+                    note("请选择包含 app.json 的项目目录");
+                    return;
+                }
+                if (fs::is_regular_file(folder / "assets.json", ec) && !fs::is_regular_file(folder / "studio.json", ec))
+                {
+                    note("完整工程缺少 studio.json，请先迁移项目配置");
+                    return;
+                }
+                open_project_at(dir);
+            };
+            auto browse = [this, path](bool open_after)
+            {
+                pending.push_back(
+                    [this, path, open_after]
+                    {
+                        if (folder_request.value)
+                        {
+                            return;
+                        }
+                        Platform::SystemFileSelection request;
+                        request.kind           = FileDialogKind::OpenFolder;
+                        request.title          = "选择项目目录";
+                        auto            folder = fs::u8path(path->buffer().text());
+                        std::error_code ec;
+                        if (folder.is_absolute())
+                        {
+                            if (!fs::is_directory(folder, ec))
+                            {
+                                folder = folder.parent_path();
+                            }
+                            if (fs::is_directory(folder, ec))
+                            {
+                                request.current_folder = Path {folder.native()}.path();
+                            }
+                        }
+                        auto result = window.select_file(std::move(request));
+                        if (!result)
+                        {
+                            note("无法打开目录选择器，请手动输入路径    " + result.error().message);
+                            return;
+                        }
+                        folder_request       = *result;
+                        open_selected_folder = open_after;
+                    });
+            };
+            take(links.add(window.file_selection_finished.connect(
+                [this, path, open](const auto &finished)
+                {
+                    if (finished.id != folder_request)
+                    {
+                        return;
+                    }
+                    folder_request = {};
+                    if (!finished.result)
+                    {
+                        note("目录选择失败，请手动输入路径    " + finished.result.error().message);
+                    }
+                    else if (finished.result->outcome == FileDialogOutcome::Selected)
+                    {
+                        take(path->set_text(finished.result->paths.front()));
+                        if (open_selected_folder)
+                        {
+                            open();
+                        }
+                        else
+                        {
+                            note("已选择项目目录");
+                        }
+                    }
+                })));
+            button(*row, "浏览…", false,
+                   [browse]
                    {
-                       str dir(path->buffer().text());
-                       if (dir.empty() || !fs::is_regular_file(fs::u8path(dir) / "app.json"))
+                       browse(false);
+                   });
+            button(*row, "打开项目", true,
+                   [path, browse, open]
+                   {
+                       if (path->buffer().text().empty())
                        {
-                           note("请输入包含 app.json 的项目目录");
+                           browse(true);
                            return;
                        }
-                       open_project_at(dir);
+                       open();
                    });
             label(*content, "在上方指定的空目录中新建", colors.secondary_text, 14, 500,
                   {
