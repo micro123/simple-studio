@@ -66,7 +66,11 @@ namespace StudioProject
                                    DockWorkspace    &workspace,
                                    AssistantRuntime &runtime,
                                    std::function<void()>
-                                       open_request)
+                                       open_request,
+                                   std::function<void()>
+                                       configure,
+                                   std::function<void()>
+                                       restart)
         : app_(app), window_(window), workspace_(workspace), runtime_(runtime), open_request_(std::move(open_request))
     {
         auto pane = std::make_unique<DockItem>();
@@ -75,16 +79,40 @@ namespace StudioProject
         take(pane->set_minimum({300, 240}));
         auto *body = add<Container>(*pane, {.gap = 0}, Flow::Grid);
         take(body->set_grid_columns({GridTrack::star()}));
-        take(body->set_grid_rows({GridTrack::star()}));
-        placeholder_ = add<Container>(*body,
-                                      {.padding              = 16,
-                                       .gap                  = 12,
-                                       .horizontal_alignment = Alignment::Center,
-                                       .vertical_alignment   = Alignment::Center,
-                                       .row                  = 0},
-                                      Flow::Column);
-        status_      = add<TextBlock>(*placeholder_, {.max_width = 320, .horizontal_alignment = Alignment::Center},
-                                      "打开助手以开始对话");
+        take(body->set_grid_rows({GridTrack::pixels(40), GridTrack::star()}));
+        auto *tools    = add<Container>(*body,
+                                        {
+                                            .padding = {8, 4},
+                                            .gap     = 6
+        },
+                                        Flow::Row);
+        auto *settings = add<Button>(*tools,
+                                     {
+                                         .height     = 30,
+                                         .min_height = 0,
+                                         .padding    = {10, 2}
+        },
+                                     "供应商设置");
+        take(settings->set_automation_id("AssistantSettings"));
+        auto *reload = add<Button>(*tools,
+                                   {
+                                       .height     = 30,
+                                       .min_height = 0,
+                                       .padding    = {10, 2}
+        },
+                                   "重启助手");
+        take(reload->set_automation_id("RestartAssistant"));
+        configure_link_ = take(settings->clicked.connect(std::move(configure)));
+        restart_link_   = take(reload->clicked.connect(std::move(restart)));
+        placeholder_    = add<Container>(*body,
+                                         {.padding              = 16,
+                                          .gap                  = 12,
+                                          .horizontal_alignment = Alignment::Center,
+                                          .vertical_alignment   = Alignment::Center,
+                                          .row                  = 1},
+                                         Flow::Column);
+        status_         = add<TextBlock>(*placeholder_, {.max_width = 320, .horizontal_alignment = Alignment::Center},
+                                         "打开助手以开始对话");
         status_->set_center_ink(true);
         retry_ = add<Button>(*placeholder_, {.width = 128, .height = 34, .horizontal_alignment = Alignment::Center},
                              "打开助手");
@@ -95,9 +123,9 @@ namespace StudioProject
         retry_text_ = caption.get();
         take(retry_->set_content(std::move(caption)));
 #ifdef STUDIO_ASSISTANT_WEBVIEW2
-        view_ = add<NativeViewHost>(*body, {.row = 0});
+        view_ = add<NativeViewHost>(*body, {.row = 1});
 #else
-        view_ = add<ExternalView>(*body, {.row = 0});
+        view_ = add<ExternalView>(*body, {.row = 1});
 #endif
         take(view_->set_visibility(Visibility::Hidden));
         take(workspace_.register_item(std::move(pane)));
@@ -109,7 +137,7 @@ namespace StudioProject
             {
                 if (options_)
                 {
-                    start();
+                    this->restart();
                 }
                 else
                 {
@@ -140,7 +168,10 @@ namespace StudioProject
 
     void AssistantPanel::focus()
     {
-        take(workspace_.show("assistant"));
+        if (workspace_.snapshot()->hidden.contains("assistant"))
+        {
+            take(workspace_.show("assistant"));
+        }
         if (auto state = workspace_.snapshot())
         {
             for (const auto &host : state->hosts)
@@ -159,7 +190,7 @@ namespace StudioProject
     {
         options_ = std::move(options);
         focus();
-        if (closing_)
+        if (closing_ || service_restart_)
         {
             return;
         }
@@ -245,9 +276,71 @@ namespace StudioProject
         }
     }
 
+    void AssistantPanel::restart()
+    {
+        if (closing_ || service_restart_)
+        {
+            return;
+        }
+        if (!options_)
+        {
+            open_request_();
+            return;
+        }
+        focus();
+        service_restart_ = true;
+        starting_ = context_pending_ = restart_pending_ = false;
+        pending_url_.clear();
+        if (refresh_)
+        {
+            refresh_->close_stdin();
+            refresh_.reset();
+        }
+        if (process_)
+        {
+            process_->close_stdin();
+        }
+        if (browser_ && !browser_->state().closed)
+        {
+            close_browser();
+        }
+        take(view_->set_visibility(Visibility::Hidden));
+        take(placeholder_->set_visibility(Visibility::Visible));
+        take(status_->set_text("正在重启助手并加载配置…"));
+        take(retry_->set_visibility(Visibility::Collapsed));
+        restart_deadline_ = SteadyClock::now() + 5s;
+    }
+
     void AssistantPanel::update()
     {
         runtime_.pump();
+        if (service_restart_)
+        {
+            if (browser_)
+            {
+                browser_->poll();
+            }
+            bool stopped = !process_;
+            if (process_)
+            {
+                auto state = process_->poll();
+                stopped    = state && bool(*state);
+            }
+            const bool closed = !browser_ || browser_->state().closed;
+            if (stopped && closed)
+            {
+                process_.reset();
+                browser_.reset();
+                service_restart_ = false;
+                start();
+            }
+            else if (SteadyClock::now() >= restart_deadline_)
+            {
+                service_restart_ = false;
+                fail("助手尚未完成退出，请稍后点击重启助手");
+            }
+            return;
+        }
         if (browser_)
         {
             browser_->poll();
@@ -287,9 +380,12 @@ namespace StudioProject
             {
                 take(view_->set_visibility(Visibility::Visible));
                 take(placeholder_->set_visibility(Visibility::Collapsed));
-                if (focus_pending_ && window_.focus(view_->id()))
+                if (focus_pending_)
                 {
-                    focus_pending_ = false;
+                    if (window_.has_overlay() || window_.focus(view_->id()))
+                    {
+                        focus_pending_ = false;
+                    }
                 }
             }
         }
@@ -360,7 +456,10 @@ namespace StudioProject
                  .focus_entered =
                      [this]
                  {
-                     (void)window_.focus(view_->id());
+                     if (!window_.has_overlay())
+                     {
+                         (void)window_.focus(view_->id());
+                     }
                  },
                  .focus_boundary =
                      [this](bool reverse)

@@ -77,6 +77,9 @@ python -X utf8 -B tests/workbench_automation.py build/simple-studio.exe "$env:DE
 
 文件、视图和运行菜单与工具栏共用操作。菜单快捷键由 NativeGui 处理。视图菜单可还原默认布局，运行菜单在配置候选后显示调试与回归。检查器保持独立窗口。
 
+视图菜单提供“助手供应商设置…”与“重启助手”，命令面板也能查找；助手面板顶部有对应按钮。
+供应商地址、模型和认证保存到用户配置，保存后重启助手加载；具体规则见[助手配置](assistant.md#在-studio-中设置)。
+
 ```powershell
 ./build/simple-studio.exe --project examples/properties --entry Main.gui --workspace build/example.workspace
 ./build/simple-studio.exe --workspace build/example.workspace

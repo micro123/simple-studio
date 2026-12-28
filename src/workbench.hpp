@@ -33,6 +33,7 @@ namespace StudioProject
 {
     class AssistantRuntime;
     class AssistantPanel;
+    struct AssistantConfiguration;
     Result<str> run_tool(SubProcessOptions options, const str &target, StopToken stop);
 
     struct Workspace
@@ -533,18 +534,23 @@ namespace StudioProject
             start_preview();
         }
 
-        void                            project_center(str button = {});
-        void                            show_home();
-        void                            show_inspector();
-        DockItem                       *inspector_pane {};
-        std::function<void()>           build_inspector;
-        std::function<nlohmann::json()> inspect_snapshot;
-        ContextMenu                    *output_ask {}, *inspector_ask {};
-        Control                        *inspector_focus {};
-        ContextMenu                    *source_ask {}, *canvas_ask {};
-        void                            ask_assistant(str prompt = {}, bool project = false);
-        SubProcessOptions               project_command(std::vector<str> args);
-        void                            open_project_at(str directory);
+        void                                    project_center(str button = {});
+        void                                    show_home();
+        void                                    show_inspector();
+        DockItem                               *inspector_pane {};
+        std::function<void()>                   build_inspector;
+        std::function<nlohmann::json()>         inspect_snapshot;
+        ContextMenu                            *output_ask {}, *inspector_ask {};
+        Control                                *inspector_focus {};
+        ContextMenu                            *source_ask {}, *canvas_ask {};
+        void                                    ask_assistant(str prompt = {}, bool project = false);
+        void                                    configure_assistant();
+        void                                    restart_assistant();
+        std::unique_ptr<AssistantConfiguration> assistant_configuration;
+        bool                                    assistant_restart_pending {};
+        SteadyTimePoint                         assistant_restart_deadline;
+        SubProcessOptions                       project_command(std::vector<str> args);
+        void                                    open_project_at(str directory);
 
         void                        serve_assistant();
         std::jthread                assistant;

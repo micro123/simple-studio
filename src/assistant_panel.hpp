@@ -41,10 +41,12 @@ namespace StudioProject
     class AssistantPanel
     {
     public:
-        AssistantPanel(Application &, Window &, DockWorkspace &, AssistantRuntime &, std::function<void()>);
+        AssistantPanel(Application &, Window &, DockWorkspace &, AssistantRuntime &, std::function<void()>,
+                       std::function<void()> configure, std::function<void()> restart);
         ~AssistantPanel();
         void open(SubProcessOptions);
         void update();
+        void restart();
         bool prepare_close(WindowCloseRequest &);
 
     private:
@@ -68,6 +70,9 @@ namespace StudioProject
         TextBlock                       *retry_text_ {};
         Button                          *retry_ {};
         Connection                       retry_link_;
+        Connection                       configure_link_, restart_link_;
+        bool                             service_restart_ {};
+        SteadyTimePoint                  restart_deadline_;
         std::optional<SubProcessOptions> options_;
         std::unique_ptr<SubProcess>      process_, refresh_;
         str                              pending_url_;

@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "assistant_configuration.hpp"
 #ifdef STUDIO_ASSISTANT_BROWSER
 #include "assistant_panel.hpp"
 #endif
@@ -969,11 +970,20 @@ namespace StudioProject
         take(workspace->move("main", {"design-tools"}, "main", {.group = "files"}, workspace->revision()));
         take(workspace->hide("main", {"design-tools"}));
 #ifdef STUDIO_ASSISTANT_BROWSER
-        assistant_panel = std::make_unique<AssistantPanel>(app, window, *workspace, *assistant_runtime,
-                                                           [this]
-                                                           {
-                                                               ask_assistant();
-                                                           });
+        assistant_panel = std::make_unique<AssistantPanel>(
+            app, window, *workspace, *assistant_runtime,
+            [this]
+            {
+                ask_assistant();
+            },
+            [this]
+            {
+                configure_assistant();
+            },
+            [this]
+            {
+                restart_assistant();
+            });
 #endif
         take(workspace->hide("main", {"properties"}));
         take(workspace->set_default_layout());
@@ -1091,8 +1101,21 @@ namespace StudioProject
                 nullptr,
                 action
             });
-            shortcut(key, action);
+            if (!key.empty())
+            {
+                shortcut(key, action);
+            }
         };
+        tool_item(view_menu, "助手供应商设置…", "",
+                  [this]
+                  {
+                      configure_assistant();
+                  });
+        tool_item(view_menu, "重启助手", "",
+                  [this]
+                  {
+                      restart_assistant();
+                  });
         auto close_project = std::make_unique<MenuItem>();
         take(close_project->set_text("关闭项目"));
         take(close_project->set_automation_id("CloseProject"));
@@ -2318,6 +2341,7 @@ namespace StudioProject
             assistant_process->close_stdin();
             (void)assistant_process->wait_until(SteadyClock::now() + std::chrono::seconds(2));
         }
+        assistant_configuration.reset();
         console.timer.cancel();
         checkpoint.cancel();
     }
@@ -2776,7 +2800,27 @@ namespace StudioProject
             }
             note(message);
         }
-        if (assistant_process)
+        if (assistant_restart_pending)
+        {
+            bool stopped = !assistant_process;
+            if (assistant_process)
+            {
+                auto state = assistant_process->poll();
+                stopped    = state && bool(*state);
+                if (!stopped && SteadyClock::now() >= assistant_restart_deadline)
+                {
+                    note("助手尚未退出，请等待当前请求结束后重试");
+                    assistant_restart_pending = false;
+                }
+            }
+            if (stopped)
+            {
+                assistant_process.reset();
+                assistant_restart_pending = false;
+                ask_assistant();
+            }
+        }
+        if (assistant_process && !assistant_restart_pending)
         {
             auto exited = assistant_process->poll();
             if (!exited || *exited)

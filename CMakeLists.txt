@@ -100,6 +100,7 @@ find_package(nlohmann_json 3.12 CONFIG REQUIRED)
 studio_executable(
   simple-studio
   src/assistant.cpp
+  src/assistant_settings.cpp
   src/main.cpp
   src/frame_panel.cpp
   src/trace_panel.cpp
