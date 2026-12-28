@@ -24,6 +24,8 @@
 
 namespace StudioProject
 {
+    class AssistantRuntime;
+    class AssistantPanel;
     Result<str> run_tool(SubProcessOptions options, const str &target, StopToken stop);
 
     struct Workspace
@@ -479,7 +481,7 @@ namespace StudioProject
 
     public:
         Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose,
-                  const Workspace &);
+                  const Workspace &, AssistantRuntime *);
 
         void show_preview()
         {
@@ -504,22 +506,13 @@ namespace StudioProject
         Platform::FileSelectionId   folder_request;
         bool                        open_selected_folder {};
         std::unique_ptr<SubProcess>                     assistant_process;
-        std::shared_ptr<Platform::ExternalWindowExport> assistant_parent;
-        TimerHandle                                     assistant_open;
-        void                 launch_assistant(SubProcessOptions options, str message, str token);
+        void                                            launch_assistant(SubProcessOptions options, str message);
         std::shared_ptr<int> assistant_life = std::make_shared<int>();
 
-        ~Workbench()
-        {
-            assistant_open.cancel();
-            if (assistant_process)
-            {
-                assistant_process->close_stdin();
-                (void)assistant_process->wait_until(SteadyClock::now() + std::chrono::seconds(2));
-            }
-            console.timer.cancel();
-            checkpoint.cancel();
-        }
+#ifdef STUDIO_ASSISTANT_CEF
+        std::unique_ptr<AssistantPanel> assistant_panel;
+#endif
+        ~Workbench();
 
         std::function<void(str, str, std::shared_ptr<InspectionClient>, std::optional<AutomationNode>)> inspect_run;
         std::function<void()>                                                                           close_inspector;

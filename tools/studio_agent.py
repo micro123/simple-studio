@@ -260,21 +260,9 @@ def prepare(root, grant, encoded, selection, propose):
 
 
 def run(root, page="", *, serve=False):
-    if (
-        sys.platform == "linux"
-        and not serve
-        and os.environ.pop("STUDIO_ASSISTANT_WINDOW", "")
-    ):
-        from assistant_window import open_window
-
-        request = json.loads(sys.stdin.readline())
-        return assistant.run(
-            sys.modules[__name__],
-            root,
-            page,
-            activation=request["activation"],
-            window_host=lambda url, server, token: open_window(
-                url, server, token, request["backend"], request["parent"]
-            ),
-        )
-    return assistant.run(sys.modules[__name__], root, page, serve=serve)
+    embedded = sys.platform == "linux" and os.environ.pop(
+        "STUDIO_ASSISTANT_EMBEDDED", ""
+    )
+    return assistant.run(
+        sys.modules[__name__], root, page, serve=serve or bool(embedded)
+    )

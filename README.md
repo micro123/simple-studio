@@ -52,6 +52,8 @@ python3 -B tools/studio_project.py center
 
 以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang、nlohmann_json 3.12 以上的 CMake 配置包和框架的 NativeGui 构建依赖。预览快照使用框架的 image 与 crypto 模块，需具备对应的 PNG 和 OpenSSL 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth、xdotool、xrdb、xrandr 和 xclip。
 
+Linux 助手面板使用原版 CEF SDK，配置时还需在下面的 CMake 命令末尾追加 `-DCEF_ROOT=/path/to/cef_binary`，详见[助手说明](docs/assistant.md)。
+
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 6

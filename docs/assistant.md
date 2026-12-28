@@ -4,14 +4,11 @@
 
 在 Linux 桌面上与同级 libsimple 源码联编时，构建 `simple-studio` 会同时生成 `simple-agent`、`simple-agent.d/` 和 `studio-knowledge.sqlite`。安装到其他目录时请保留完整的 bin 和 lib 目录，安装包使用系统的 `/usr/bin/python3`，需要安装 `markdown-it-py`。
 
-按 **Ctrl+Alt+H** 或从「视图」菜单打开助手。Linux 优先用独立工具窗显示原有网页，复用当前项目的服务和会话。
-项目中心显示「项目中心」，不关联当前工作目录。重复唤起会请求聚焦已有窗口。关闭助手后可重新打开，
-关闭所属工作台会停止服务并关闭工具窗。
+按 **Ctrl+Alt+H** 或从「视图」菜单打开助手。Linux 将原有网页显示在工作区的「Studio 助手」面板，复用当前项目的服务和会话。项目中心不关联当前工作目录。重复唤起会更新上下文并聚焦正文；隐藏、浮动和回停靠保留同一网页及草稿。浮动采用 Studio 现有的工作区内浮层策略。
 
-工具窗需要运行助手的 Python 能导入 PyGObject，以及 GTK 4、WebKit 6.0 和对应后端 GdkWayland 或 GdkX11 的类型信息。
-它使用临时浏览会话和软件绘制，限制页面导航、弹窗和权限。Wayland 需支持 xdg-foreign v2，
-按用户操作激活还需 xdg-activation。X11 使用 WM_TRANSIENT_FOR。最终工作区、放置和焦点由桌面决定。
-缺少可选依赖或无法建立父窗关系时会使用默认浏览器，浏览器标签页需自行关闭。
+Linux 构建需要 libsimple 的 `native_gui_cef` 组件和原版 Linux CEF SDK，源码配置增加 `-DCEF_ROOT=/path/to/cef_binary`。构建自动把运行库、资源、语言包和许可证部署到可执行文件旁的 `cef-runtime/`，安装时保持同一布局。无需 GTK/WebKit 工具窗依赖。网页加载失败会在面板显示错误并提供「重试连接」。
+
+CEF 引擎首次打开助手时初始化，默认保持沙箱。开发或隔离验收环境确实无法使用沙箱时，可显式设置 `STUDIO_CEF_DISABLE_SANDBOX=1`；部署环境应配置 CEF 沙箱或可用的用户命名空间。`STUDIO_CEF_RUNTIME` 可指定绝对运行资源目录。关闭工作台时先关闭浏览器，再停止本地服务和引擎。网页地址及鉴权片段不保存到工作区，不输出到 Studio 日志。
 
 打开界面和查阅本地历史无需模型密钥。发送问题前，请按下文配置支持 Responses 的服务，默认配置文件为 `~/.config/simple-studio/agent.json`。开发时可用 `ctest --test-dir build -R '^studio_agent_' --output-on-failure` 验证本地模拟问答、审阅与知识库查询。
 

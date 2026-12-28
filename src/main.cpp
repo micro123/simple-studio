@@ -9,6 +9,9 @@
 #include "source_panel.hpp"
 #include "preview.hpp"
 #include "workbench.hpp"
+#ifdef STUDIO_ASSISTANT_CEF
+#include "assistant_panel.hpp"
+#endif
 #include <libsimple/platform/system_font.hpp>
 #include "record.hpp"
 #include "trace.hpp"
@@ -1254,8 +1257,7 @@ namespace
         }
 
         Studio(Application &host, Window &view, StudioProject::Workbench *documents, str id, str name, bool log,
-               bool light, Subtree root_sample, std::filesystem::path directory,
-               DockItem *pane = nullptr)
+               bool light, Subtree root_sample, std::filesystem::path directory, DockItem *pane = nullptr)
             : app(host), host_window(view), workbench(documents), colors(fluent_palette(!light)), subtree(root_sample),
               scope(take(TaskScope::create(app.runtime().task_environment(), {.max_outstanding_tasks = 1}))),
               project(std::move(directory)), verbose(log)
@@ -1595,6 +1597,14 @@ namespace
 int main(int argc, char **argv)
 try
 {
+    auto studio_arguments = CommandLineArguments::from_argv(argc, argv);
+#ifdef STUDIO_ASSISTANT_CEF
+    const int child = CefEngine::execute_process(argc, argv);
+    if (child >= 0)
+    {
+        return child;
+    }
+#endif
     std::setlocale(LC_CTYPE, "");
     str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
     str     candidate, workspace_path;
@@ -1623,7 +1633,7 @@ try
     take(parser.add_flag("verbose", verbose, 'v', "输出检查状态或预览对比结果"));
     take(parser.add_option("application", application, 'a', "ID", "启动时连接指定应用"));
     take(parser.add_option("endpoint", endpoint, 'e', "NAME", "本机端点名称，默认 native-gui"));
-    take(parser.parse(CommandLineArguments::from_argv(argc, argv)));
+    take(parser.parse(studio_arguments));
     if (help)
     {
         std::cout << parser.help("simple-studio", "检查 NativeGui 应用、编辑项目源码或批量预览本地页面。\n");
@@ -1723,6 +1733,11 @@ try
         options.default_font                    = Platform::Text::FontRegistration {.path       = font.path.to_string(),
                                                                                     .family     = "Studio UI",
                                                                                     .face_index = font.face_index};
+        StudioProject::AssistantRuntime *assistant_context {};
+#ifdef STUDIO_ASSISTANT_CEF
+        StudioProject::AssistantRuntime assistant_runtime(argc, argv);
+        assistant_context = &assistant_runtime;
+#endif
         auto app                                = take(Application::create(std::move(options)));
 #ifdef _WIN32
         auto rounded = app->window().native_window()->set_corner_preference(Platform::CornerPreference::Round);
@@ -1734,7 +1749,7 @@ try
         {
             session.host      = preview_host;
             session.candidate = candidate;
-            StudioProject::Workbench workbench(*app, directory, entry, light, verbose, session);
+            StudioProject::Workbench workbench(*app, directory, entry, light, verbose, session, assistant_context);
             std::unique_ptr<Studio>  embedded;
             workbench.build_inspector = [&]
             {
@@ -1785,6 +1800,9 @@ try
             }
             take(app->run());
         }
+#ifdef STUDIO_ASSISTANT_CEF
+        take(assistant_runtime.shutdown());
+#endif
         take(app->shutdown());
         return 0;
     }

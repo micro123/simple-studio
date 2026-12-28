@@ -1,4 +1,7 @@
 #include "workbench.hpp"
+#ifdef STUDIO_ASSISTANT_CEF
+#include "assistant_panel.hpp"
+#endif
 #include "source.hpp"
 #include "profile.hpp"
 #include "script_language.hpp"
@@ -35,7 +38,7 @@ namespace StudioProject
     }
 
     Workbench::Workbench(Application &host, std::filesystem::path project, std::filesystem::path page_path, bool light,
-                         bool verbose, const Workspace &session)
+                         bool verbose, const Workspace &session, AssistantRuntime *assistant_runtime)
         : app(host), window(app.window()), root(std::move(project)), entry(std::move(page_path)),
           index(entry.empty() ? Index {} : open_project(root, entry, verbose)), colors(fluent_palette(!light)),
           settings(session)
@@ -916,6 +919,13 @@ namespace StudioProject
         }));
         workspace = take(DockWorkspace::create(app, window, *dock, "main",
                                                {.floating_presentation = DockFloatingPresentation::Overlay}));
+#ifdef STUDIO_ASSISTANT_CEF
+        assistant_panel = std::make_unique<AssistantPanel>(app, window, *workspace, *assistant_runtime,
+                                                           [this]
+                                                           {
+                                                               ask_assistant();
+                                                           });
+#endif
         take(workspace->hide("main", {"properties"}));
         take(workspace->set_default_layout());
         take(links.add(workspace->changed.connect(
@@ -988,6 +998,10 @@ namespace StudioProject
                     ask({});
                     return;
                 }
+#ifdef STUDIO_ASSISTANT_CEF
+                if (!assistant_panel->prepare_close(request))
+                    return;
+#endif
                 if (!settings.file.empty())
                 {
                     checkpoint.cancel();
@@ -2222,49 +2236,30 @@ namespace StudioProject
             message += "    " + context.at("type").get<str>() + " " + context.at("name").get<str>() + " · " +
                        context.at("property").at("name").get<str>();
         }
-        assistant_open.cancel();
-#ifdef __linux__
-        if (!assistant_parent)
-        {
-            if (auto lease = window.native_window()->export_parent())
-            {
-                assistant_parent = std::move(*lease);
-            }
-        }
-        if (assistant_parent)
-        {
-            const bool waiting = assistant_parent->request_activation().has_value();
-            if (waiting || !assistant_parent->parent())
-            {
-                auto deadline  = SteadyClock::now() + std::chrono::milliseconds(750);
-                assistant_open = take(app.runtime().scheduler()->schedule_every(
-                    std::chrono::milliseconds(16), PeriodicPolicy::FixedRateSkip, app.runtime().main_executor(),
-                    [this, options = std::move(options), message = std::move(message), waiting, deadline]() mutable
-                    {
-                        if (closing || exiting || !assistant_parent->valid())
-                        {
-                            assistant_open.cancel();
-                            return;
-                        }
-                        auto token =
-                            waiting && assistant_parent->parent() ? assistant_parent->take_activation() : str {};
-                        if ((!assistant_parent->parent() || (waiting && token.empty())) &&
-                            SteadyClock::now() < deadline)
-                        {
-                            return;
-                        }
-                        assistant_open.cancel();
-                        launch_assistant(std::move(options), std::move(message), std::move(token));
-                    }));
-                return;
-            }
-        }
+#ifdef STUDIO_ASSISTANT_CEF
+        assistant_panel->open(std::move(options));
+        note(std::move(message));
+#else
+        launch_assistant(std::move(options), std::move(message));
 #endif
-        launch_assistant(std::move(options), std::move(message), {});
 #endif
     }
 
-    void Workbench::launch_assistant(SubProcessOptions options, str message, str token)
+    Workbench::~Workbench()
+    {
+#ifdef STUDIO_ASSISTANT_CEF
+        assistant_panel.reset();
+#endif
+        if (assistant_process)
+        {
+            assistant_process->close_stdin();
+            (void)assistant_process->wait_until(SteadyClock::now() + std::chrono::seconds(2));
+        }
+        console.timer.cancel();
+        checkpoint.cancel();
+    }
+
+    void Workbench::launch_assistant(SubProcessOptions options, str message)
     {
         if (assistant_process)
         {
@@ -2280,37 +2275,11 @@ namespace StudioProject
             options.stdin_mode = SubProcessStreamMode::Pipe;
             options.environment.emplace_back("STUDIO_AGENT_OWNER_PIPE", "1");
         }
-        str request;
-        if (assistant_parent && assistant_parent->parent())
-        {
-            const auto &parent = *assistant_parent->parent();
-            request =
-                nlohmann::json {
-                    {"backend",    parent.kind == Platform::NativeHandleKind::Wayland ? "wayland" : "x11"},
-                    {"parent",     parent.handle                                                         },
-                    {"activation", std::move(token)                                                      }
-            }
-                    .dump() +
-                "\n";
-            options.environment.emplace_back("STUDIO_ASSISTANT_WINDOW", "1");
-            options.stdin_mode = SubProcessStreamMode::Pipe;
-        }
         auto child = std::make_unique<SubProcess>();
         if (auto result = child->start(std::move(options)); !result)
         {
             note(result.error().message);
             return;
-        }
-        if (!request.empty())
-        {
-            // One bounded pipe message. A stalled guest never blocks the GUI.
-            auto sent =
-                child->write_stdin({reinterpret_cast<const u8 *>(request.data()), request.size()}, SteadyClock::now());
-            if (!sent || *sent != request.size())
-            {
-                note("Studio 助手窗口启动失败，请重试");
-                return;
-            }
         }
         if (own_assistant)
         {
@@ -2704,6 +2673,9 @@ namespace StudioProject
 
     void Workbench::update()
     {
+#ifdef STUDIO_ASSISTANT_CEF
+        assistant_panel->update();
+#endif
         if (edited)
         {
             edited = false;

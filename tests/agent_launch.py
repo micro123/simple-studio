@@ -1,5 +1,9 @@
 """Exercise the Linux project tool, default browser handoff and owner lifetime."""
 
+import json
+import http.client
+import select
+from urllib.parse import urlsplit
 import os
 from pathlib import Path
 import subprocess
@@ -65,20 +69,55 @@ with open("opened", "a") as out:
             if owner.poll() is None:
                 owner.kill()
 
-    # Simulate missing optional GTK bindings without starting a desktop application.
-    (root / "gi.py").write_text('raise ImportError("no optional GTK")\n')
-    env.update(PYTHONPATH=folder, STUDIO_ASSISTANT_WINDOW="1")
-    with subprocess.Popen(command, cwd=root, env=env, stdin=subprocess.PIPE) as owner:
+    # Embedded mode hands one private URL to the host and never opens a browser.
+    env.update(STUDIO_ASSISTANT_EMBEDDED="1")
+    with subprocess.Popen(
+        command,
+        cwd=root,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as owner:
         try:
-            owner.stdin.write(
-                b'{"backend":"wayland","parent":"probe","activation":""}\n'
+            assert select.select([owner.stdout], [], [], 8)[0], "No readiness URL"
+            endpoint = urlsplit(owner.stdout.readline().strip())
+            assert endpoint.hostname == "127.0.0.1" and endpoint.fragment
+            assert (root / "opened").read_text() == "11"
+            context_env = dict(
+                env, STUDIO_ASSISTANT_CONTEXT=json.dumps({"prompt": "Dock context"})
             )
-            owner.stdin.flush()
-            for _ in range(100):
-                if (root / "opened").read_text() == "111" or owner.poll() is not None:
-                    break
-                time.sleep(0.05)
-            assert (root / "opened").read_text() == "111"
+            subprocess.run(
+                command,
+                cwd=root,
+                env=context_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                check=True,
+                timeout=6,
+            )
+            client = http.client.HTTPConnection(
+                endpoint.hostname, endpoint.port, timeout=3
+            )
+            client.request("GET", "/", headers={"Host": endpoint.netloc})
+            response = client.getresponse()
+            assert response.status == 200 and b"textarea" in response.read()
+            client.close()
+            client = http.client.HTTPConnection(
+                endpoint.hostname, endpoint.port, timeout=3
+            )
+            client.request(
+                "POST",
+                "/api",
+                json.dumps({"op": "poll", "version": -1}),
+                {"X-Studio": endpoint.fragment, "Origin": f"http://{endpoint.netloc}"},
+            )
+            response = client.getresponse()
+            assert response.status == 200
+            assert json.loads(response.read())["prompt"] == "Dock context"
+            client.close()
+            assert owner.poll() is None
+            assert (root / "opened").read_text() == "11"
             owner.stdin.close()
             assert owner.wait(5) == 0
             assert not list(root.rglob("active.json"))
