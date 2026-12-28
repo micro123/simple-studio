@@ -262,7 +262,7 @@ def exercise_x11(root, lang):
             check=True,
         )
         xdo("key", "ctrl+v")
-        click(783, 90)
+        click(672, 90)
         wait_for(p, lambda: not ui.visible("Studio Counter"), ui.log)
         wait_for(p, lambda: not list(root.glob("studio-live-*")), ui.log)
         close_window(center)

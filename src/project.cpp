@@ -182,10 +182,9 @@ namespace StudioProject
         if (verbose)
         {
             take(links.add(palette->query_changed.connect(
-                [this](const str &query)
+                [this](const str &)
                 {
-                    std::cout << "palette_bytes=" << query.size() << " selected=" << !palette->current_key().empty()
-                              << std::endl;
+                    report_palette = true;
                 })));
         }
         take(links.add(palette->executed.connect(
@@ -1546,6 +1545,13 @@ namespace StudioProject
                                                  us(frame.timings.render), us(frame.timings.swap),
                                                  us(frame.timings.accept))
                                   << std::flush;
+                    }
+                    // A matching query can still have pending layout. Only report it after presentation.
+                    if (std::exchange(report_palette, false) && suggestions->is_open())
+                    {
+                        const auto &query = palette->query_box().buffer().text();
+                        std::cout << "palette_bytes=" << query.size() << " selected=" << !palette->current_key().empty()
+                                  << std::endl;
                     }
                     if (!report)
                     {

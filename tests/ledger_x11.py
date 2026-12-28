@@ -29,8 +29,8 @@ def create_in_center(project):
     ]
     with launch(command, ui.log, ui.env) as process:
         win = ui.show(process, "Simple Studio - Projects")
-        ui.click(win, 227, 316)  # Ledger, using the default Python backend.
-        ui.click(win, 135, 360)
+        ui.click(win, 227, 296)  # Ledger, using the default Python backend.
+        ui.click(win, 135, 377)
         wait_for_plan(process, ui.env, ui.log)
         assert not list(project.iterdir())
         ui.click(win, 884, 575)

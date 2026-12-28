@@ -223,7 +223,7 @@ namespace StudioProject
         std::map<str, Workspace::Preset> presets;
         std::map<size_t, Tab>            tabs;
         std::optional<size_t>            active, closing;
-        bool                             exiting {}, allow_exit {}, report {}, edited {};
+        bool                             exiting {}, allow_exit {}, report {}, report_palette {}, edited {};
         u64                              revision {};
 
         struct Jump

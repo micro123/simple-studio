@@ -308,7 +308,9 @@ if(TARGET studio-script-examples AND TEST studio_design_x11)
     set_tests_properties(${test_name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 45 RESOURCE_LOCK studio_x11)
   endforeach()
   add_test(NAME studio_project_tools
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_projects.py")
+    COMMAND xvfb-run -a -s "-screen 0 1700x1000x24 -noreset -dpi 96"
+            "${CMAKE_COMMAND}" -E env LIBSIMPLE_PLATFORM_BACKEND=x11
+            "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/m4_projects.py")
   add_test(NAME studio_ledger_x11
     COMMAND xvfb-run -a -s "-screen 0 1700x1000x24 -noreset -dpi 96"
             "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/ledger_x11.py")
@@ -323,7 +325,7 @@ if(TARGET studio-script-examples AND TEST studio_design_x11)
             "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/live_projects.py")
   set_tests_properties(studio_project_tools studio_live_x11 studio_ledger_x11 studio_live_center_x11 studio_live_projects_x11 PROPERTIES
     ENVIRONMENT "STUDIO_BUILD=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 160)
-  set_tests_properties(studio_live_x11 studio_ledger_x11 studio_live_center_x11 studio_live_projects_x11 PROPERTIES RESOURCE_LOCK studio_x11)
+  set_tests_properties(studio_project_tools studio_live_x11 studio_ledger_x11 studio_live_center_x11 studio_live_projects_x11 PROPERTIES RESOURCE_LOCK studio_x11)
 endif()
 
 if(TARGET studio-benchmark)

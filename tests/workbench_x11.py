@@ -33,11 +33,16 @@ def paste(env, text):
     sp.run(["xdotool", "key", "--delay", "70", "ctrl+v"], env=env, check=True)
 
 
+def submit_query(v, query):
+    paste(v.env, query)
+    v.expect(f"palette_bytes={len(query.encode())} selected=1")
+    v.key("Return")
+
+
 def choose(v, shortcut, title, query, result):
     v.key(shortcut)
     v.expect(title)
-    paste(v.env, query)
-    v.key("Return")
+    submit_query(v, query)
     v.expect(result)
 
 
@@ -46,8 +51,7 @@ def commands(args, env, root):
     state = root / "test.workspace"
     with workbench(args, env, project, "--workspace", state) as v:
         choose(v, "ctrl+shift+p", "命令面板", "项目查找", "项目查找")
-        paste(env, "FontSize")
-        v.key("Return")
+        submit_query(v, "FontSize")
         offset = (project / "Parts.gui").read_bytes().index(b"FontSize")
         v.expect(f"file=Parts.gui range={offset}-{offset + 8}")
         v.key("alt+b")
@@ -101,8 +105,7 @@ def scenarios(args, env, root):
             time.sleep(0.35)
             v.click(1045, 426)
             v.expect("主题与资源")
-            paste(env, "交互状态预览")
-            v.key("Return")
+            submit_query(v, "交互状态预览")
             v.expect("预览已显示")
             win = v.xdo(
                 "search", "--onlyvisible", "--name", "^Simple Studio - Preview / Main$"
