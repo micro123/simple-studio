@@ -507,6 +507,37 @@ def picker(d, build, im):
         check(liveActive="v5", report="已导入 2 条")
         with sqlite3.connect(d.root / "DATA_HOME/studio.books/books.sqlite") as db:
             assert db.execute("select count(*) from records").fetchone() == (4,)
+            # Sway does not expose native modality. A visible confirmation must
+            # still prevent actions on the owner, even if the compositor focuses it.
+            d.msg('[title="Books Main"] focus')
+            d.rect = focused("studio.books")["rect"]
+            d.click(495, 170)
+            check(report="window = confirm")
+            confirm = wait_for(
+                p,
+                lambda: next(
+                    (w for w in d.windows() if w["name"] == "Books Confirm"), None
+                ),
+                log,
+            )
+            atomic(rules, rules.read_text() + "\n")
+            check(liveState="等待确认结束", liveActive="v5")
+            d.msg('[title="Books Main"] focus')
+            assert focused("studio.books")["id"] == main["id"]
+            d.click(375, 43)
+            d.msg('[title="Books Confirm"] focus')
+            d.rect = confirm["rect"]
+            d.click(100, 123)
+            check(liveActive="v6")
+            assert db.execute("select count(*) from records").fetchone() == (4,)
+            theme = "select value from preferences where key='theme'"
+            assert db.execute(theme).fetchone() == ("light",)
+            d.msg('[title="Books Main"] focus')
+            d.rect = focused("studio.books")["rect"]
+            d.click(375, 43)
+            check(report="theme    完成")
+            assert db.execute(theme).fetchone() == ("dark",)
+            print("PASS Wayland confirmation blocks owner until cancelled")
         db.close()
         d.msg('[app_id="studio.books"] kill')
         check(liveState="已退出")

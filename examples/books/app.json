@@ -30,7 +30,7 @@
     },
     {
       "id": "confirm",
-      "modal": true,
+      "modal": "auto",
       "page": "Confirm.gui",
       "title": "Books Confirm",
       "component": "Main",
