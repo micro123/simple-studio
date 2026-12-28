@@ -43,6 +43,12 @@ RULES = """你是 Simple Studio 内置使用助手。只解答本工作台、lib
 
 
 class Agent(assistant.Agent):
+    def state(self):
+        data = super().state()
+        if self.root == (STATE / "assistant-home").resolve():
+            data["project"] = "项目中心"
+        return data
+
     def targets(self):
         return [rel.as_posix() for rel in gui_files(self.root)]
 
@@ -254,4 +260,21 @@ def prepare(root, grant, encoded, selection, propose):
 
 
 def run(root, page="", *, serve=False):
+    if (
+        sys.platform == "linux"
+        and not serve
+        and os.environ.pop("STUDIO_ASSISTANT_WINDOW", "")
+    ):
+        from assistant_window import open_window
+
+        request = json.loads(sys.stdin.readline())
+        return assistant.run(
+            sys.modules[__name__],
+            root,
+            page,
+            activation=request["activation"],
+            window_host=lambda url, server, token: open_window(
+                url, server, token, request["backend"], request["parent"]
+            ),
+        )
     return assistant.run(sys.modules[__name__], root, page, serve=serve)

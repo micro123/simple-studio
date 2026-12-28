@@ -64,3 +64,24 @@ with open("opened", "a") as out:
         finally:
             if owner.poll() is None:
                 owner.kill()
+
+    # Simulate missing optional GTK bindings without starting a desktop application.
+    (root / "gi.py").write_text('raise ImportError("no optional GTK")\n')
+    env.update(PYTHONPATH=folder, STUDIO_ASSISTANT_WINDOW="1")
+    with subprocess.Popen(command, cwd=root, env=env, stdin=subprocess.PIPE) as owner:
+        try:
+            owner.stdin.write(
+                b'{"backend":"wayland","parent":"probe","activation":""}\n'
+            )
+            owner.stdin.flush()
+            for _ in range(100):
+                if (root / "opened").read_text() == "111" or owner.poll() is not None:
+                    break
+                time.sleep(0.05)
+            assert (root / "opened").read_text() == "111"
+            owner.stdin.close()
+            assert owner.wait(5) == 0
+            assert not list(root.rglob("active.json"))
+        finally:
+            if owner.poll() is None:
+                owner.kill()

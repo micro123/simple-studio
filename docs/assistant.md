@@ -2,7 +2,16 @@
 
 ## Linux 源码联编
 
-在 Linux 桌面上与同级 libsimple 源码联编时，构建 `simple-studio` 会同时生成 `simple-agent`、`simple-agent.d/` 和 `studio-knowledge.sqlite`。安装到其他目录时请保留完整的 bin 和 lib 目录，安装包使用系统的 `/usr/bin/python3`，需要安装 `markdown-it-py`。按 **Ctrl+Alt+H** 或从「视图」菜单打开助手，界面由默认浏览器显示。单独从项目中心启动时不关联当前工作目录。关闭所属工作台会停止本地服务，浏览器标签页可自行关闭。再次唤起会用默认浏览器打开同一项目的助手。
+在 Linux 桌面上与同级 libsimple 源码联编时，构建 `simple-studio` 会同时生成 `simple-agent`、`simple-agent.d/` 和 `studio-knowledge.sqlite`。安装到其他目录时请保留完整的 bin 和 lib 目录，安装包使用系统的 `/usr/bin/python3`，需要安装 `markdown-it-py`。
+
+按 **Ctrl+Alt+H** 或从「视图」菜单打开助手。Linux 优先用独立工具窗显示原有网页，复用当前项目的服务和会话。
+项目中心显示「项目中心」，不关联当前工作目录。重复唤起会请求聚焦已有窗口。关闭助手后可重新打开，
+关闭所属工作台会停止服务并关闭工具窗。
+
+工具窗需要运行助手的 Python 能导入 PyGObject，以及 GTK 4、WebKit 6.0 和对应后端 GdkWayland 或 GdkX11 的类型信息。
+它使用临时浏览会话和软件绘制，限制页面导航、弹窗和权限。Wayland 需支持 xdg-foreign v2，
+按用户操作激活还需 xdg-activation。X11 使用 WM_TRANSIENT_FOR。最终工作区、放置和焦点由桌面决定。
+缺少可选依赖或无法建立父窗关系时会使用默认浏览器，浏览器标签页需自行关闭。
 
 打开界面和查阅本地历史无需模型密钥。发送问题前，请按下文配置支持 Responses 的服务，默认配置文件为 `~/.config/simple-studio/agent.json`。开发时可用 `ctest --test-dir build -R '^studio_agent_' --output-on-failure` 验证本地模拟问答、审阅与知识库查询。
 

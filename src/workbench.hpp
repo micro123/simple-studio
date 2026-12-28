@@ -503,11 +503,15 @@ namespace StudioProject
         std::jthread         assistant;
         Platform::FileSelectionId   folder_request;
         bool                        open_selected_folder {};
-        std::unique_ptr<SubProcess> assistant_process;
+        std::unique_ptr<SubProcess>                     assistant_process;
+        std::shared_ptr<Platform::ExternalWindowExport> assistant_parent;
+        TimerHandle                                     assistant_open;
+        void                 launch_assistant(SubProcessOptions options, str message, str token);
         std::shared_ptr<int> assistant_life = std::make_shared<int>();
 
         ~Workbench()
         {
+            assistant_open.cancel();
             if (assistant_process)
             {
                 assistant_process->close_stdin();

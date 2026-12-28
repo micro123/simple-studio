@@ -2216,17 +2216,101 @@ namespace StudioProject
         const auto &project_root = entry.empty() ? Workspace::state_dir() / "assistant-home" : root;
         auto        options      = project_command({"assistant", Path {project_root.native()}.path()});
         options.environment.emplace_back("STUDIO_ASSISTANT_CONTEXT", context.dump());
-        bool own_assistant = !assistant_process;
+        str message = "Studio 助手    检查关联范围后发送问题";
+        if (context.contains("property"))
+        {
+            message += "    " + context.at("type").get<str>() + " " + context.at("name").get<str>() + " · " +
+                       context.at("property").at("name").get<str>();
+        }
+        assistant_open.cancel();
+#ifdef __linux__
+        if (!assistant_parent)
+        {
+            if (auto lease = window.native_window()->export_parent())
+            {
+                assistant_parent = std::move(*lease);
+            }
+        }
+        if (assistant_parent)
+        {
+            const bool waiting = assistant_parent->request_activation().has_value();
+            if (waiting || !assistant_parent->parent())
+            {
+                auto deadline  = SteadyClock::now() + std::chrono::milliseconds(750);
+                assistant_open = take(app.runtime().scheduler()->schedule_every(
+                    std::chrono::milliseconds(16), PeriodicPolicy::FixedRateSkip, app.runtime().main_executor(),
+                    [this, options = std::move(options), message = std::move(message), waiting, deadline]() mutable
+                    {
+                        if (closing || exiting || !assistant_parent->valid())
+                        {
+                            assistant_open.cancel();
+                            return;
+                        }
+                        auto token =
+                            waiting && assistant_parent->parent() ? assistant_parent->take_activation() : str {};
+                        if ((!assistant_parent->parent() || (waiting && token.empty())) &&
+                            SteadyClock::now() < deadline)
+                        {
+                            return;
+                        }
+                        assistant_open.cancel();
+                        launch_assistant(std::move(options), std::move(message), std::move(token));
+                    }));
+                return;
+            }
+        }
+#endif
+        launch_assistant(std::move(options), std::move(message), {});
+#endif
+    }
+
+    void Workbench::launch_assistant(SubProcessOptions options, str message, str token)
+    {
+        if (assistant_process)
+        {
+            auto exited = assistant_process->poll();
+            if (exited && *exited)
+            {
+                assistant_process.reset();
+            }
+        }
+        const bool own_assistant = !assistant_process;
         if (own_assistant)
         {
             options.stdin_mode = SubProcessStreamMode::Pipe;
             options.environment.emplace_back("STUDIO_AGENT_OWNER_PIPE", "1");
+        }
+        str request;
+        if (assistant_parent && assistant_parent->parent())
+        {
+            const auto &parent = *assistant_parent->parent();
+            request =
+                nlohmann::json {
+                    {"backend",    parent.kind == Platform::NativeHandleKind::Wayland ? "wayland" : "x11"},
+                    {"parent",     parent.handle                                                         },
+                    {"activation", std::move(token)                                                      }
+            }
+                    .dump() +
+                "\n";
+            options.environment.emplace_back("STUDIO_ASSISTANT_WINDOW", "1");
+            options.stdin_mode = SubProcessStreamMode::Pipe;
         }
         auto child = std::make_unique<SubProcess>();
         if (auto result = child->start(std::move(options)); !result)
         {
             note(result.error().message);
             return;
+        }
+        if (!request.empty())
+        {
+            // One bounded pipe message. A stalled guest never blocks the GUI.
+            auto sent =
+                child->write_stdin({reinterpret_cast<const u8 *>(request.data()), request.size()}, SteadyClock::now());
+            if (!sent || *sent != request.size())
+            {
+                note("Studio 助手窗口启动失败，请重试");
+                return;
+            }
         }
         if (own_assistant)
         {
@@ -2236,14 +2320,7 @@ namespace StudioProject
         {
             (void)child->detach_checked();
         }
-        str message = "Studio 助手    检查关联范围后发送问题";
-        if (context.contains("property"))
-        {
-            message += "    " + context.at("type").get<str>() + " " + context.at("name").get<str>() + " · " +
-                       context.at("property").at("name").get<str>();
-        }
         note(std::move(message));
-#endif
     }
 
     void Workbench::project_center(str button)

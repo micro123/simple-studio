@@ -1,5 +1,21 @@
 # Linux 源码联编验收
 
+## 2026-12-28 助手独立工具窗
+
+以 Studio `e79efa2`、libsimple `bce161d0` 加本轮源码修改联编。需安装[工具窗依赖](assistant.md#linux-源码联编)、
+Pillow、Xvfb、xdotool、xprop 和 Niri。Niri 仅用于隔离测试。构建后在 Studio 源码根目录执行以下命令。
+
+```sh
+ctest --test-dir build -R '^studio_agent_' --output-on-failure
+python3 -B tests/assistant_window_linux.py build/simple-studio ../libsimple
+```
+
+四项助手测试通过，包含浏览器回退。实窗测试在 X11 读回父级并终止主进程确认助手一并退出。
+嵌套 Niri 上，Ctrl+Alt+H 打开同工作区的浮动助手，再次唤起复用原窗，关闭后重建，退出时清理服务标记。
+人工检查深色项目中心及浅色 Counter 项目，确认显示 Main.gui、会话区和输入框。
+点击建议问题可填入中文草稿，连续 Shift+Enter 与键盘输入会扩展输入区，滚轮可返回首行，底栏和焦点框可见。
+两次启动分别验证两个入口，未测试运行中连续切换项目、中文输入法、在线模型、其他桌面或安装版。
+
 ## 2026-12-28 联编复验
 
 Studio 基于 `35af9d0`，相邻的 libsimple 基于 `ae067fe8`，包含本轮修复。Arch Linux x86_64、GCC 16.2.1、Ninja、Release。启用 Lua、Python、三个语言服务器和 Wayland 输入驱动，**38 项 CTest 一次复跑全部通过**。
