@@ -124,6 +124,7 @@ namespace StudioProject
         {
             TextArea     *editor {};
             DockItem     *item {};
+            Container    *body {}, *design_slot {}, *source {};
             Connection    edited, closing;
             str           baseline;
             Point         canvas_scroll {};
@@ -413,8 +414,9 @@ namespace StudioProject
         std::optional<size_t>           design_file;
         u64                             design_revision {};
         size_t                          design_node {};
-        bool                            designing {}, canvas_ready {}, canvas_only {};
-        Container                      *document_area {};
+        bool                            designing {}, canvas_ready {}, canvas_only {}, restore_outline {};
+        Container                      *design_storage {}, *design_parent {};
+        void                            sync_design_layout();
         Button                         *canvas_view {}, *split_view {}, *code_view {}, *gap_less {}, *gap_more {};
         void                            select_view(bool design, bool full);
         void                            adjust_gap(int delta);
@@ -480,6 +482,8 @@ namespace StudioProject
         void remove(size_t id, bool discard_changes = false);
 
     public:
+        std::optional<bool> start_page;
+
         Workbench(Application &, std::filesystem::path project, std::filesystem::path page, bool light, bool verbose,
                   const Workspace &, AssistantRuntime *);
 
@@ -509,7 +513,7 @@ namespace StudioProject
         void                                            launch_assistant(SubProcessOptions options, str message);
         std::shared_ptr<int> assistant_life = std::make_shared<int>();
 
-#ifdef STUDIO_ASSISTANT_CEF
+#ifdef STUDIO_ASSISTANT_BROWSER
         std::unique_ptr<AssistantPanel> assistant_panel;
 #endif
         ~Workbench();

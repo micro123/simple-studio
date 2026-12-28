@@ -2,6 +2,7 @@
 #include <libsimple/core/execution/task_scope.hpp>
 #include <libsimple/native_gui/fluent.hpp>
 #include <libsimple/native_gui/inspection_client.hpp>
+#include <libsimple/native_gui/automation_endpoint.hpp>
 #include <libsimple/native_gui/selection.hpp>
 #include <libsimple/native_gui/tree.hpp>
 #include <libsimple/runtime/app/command_line.hpp>
@@ -9,7 +10,7 @@
 #include "source_panel.hpp"
 #include "preview.hpp"
 #include "workbench.hpp"
-#ifdef STUDIO_ASSISTANT_CEF
+#ifdef STUDIO_ASSISTANT_BROWSER
 #include "assistant_panel.hpp"
 #endif
 #include <libsimple/platform/system_font.hpp>
@@ -1607,7 +1608,7 @@ try
 #endif
     std::setlocale(LC_CTYPE, "");
     str     application, root, preview, project, entry, preview_host, record, output, baseline, endpoint = "native-gui";
-    str     candidate, workspace_path;
+    str               candidate, workspace_path, automation;
     bool              standalone {}, home {};
     bool    help {}, verbose {}, light {}, snapshot_only {}, empty_items {}, auto_preview {};
     Subtree subtree;
@@ -1633,6 +1634,7 @@ try
     take(parser.add_flag("verbose", verbose, 'v', "输出检查状态或预览对比结果"));
     take(parser.add_option("application", application, 'a', "ID", "启动时连接指定应用"));
     take(parser.add_option("endpoint", endpoint, 'e', "NAME", "本机端点名称，默认 native-gui"));
+    take(parser.add_option("automation", automation, 0, "ID", "为工作台显式开放本机自动化、输入、截图与检查端点"));
     take(parser.parse(studio_arguments));
     if (help)
     {
@@ -1720,90 +1722,121 @@ try
             return 2;
         }
         take(register_ui_controls());
-        auto               directory = project.empty() ? std::filesystem::path {} : std::filesystem::canonical(project);
-        ApplicationOptions options;
-        options.window.title = "Simple Studio - Project";
-        options.window.style =
-            Platform::WindowStyle::Bare | Platform::WindowStyle::Resizable | Platform::WindowStyle::CloseButton;
-        options.window.width                    = 1080;
-        options.window.height                   = 740;
-        options.window.size_constraints.minimum = {920, 560};
-        options.rendering                       = take(software_backend());
-        const auto font                         = take(resolve_system_font("sans-serif", U"项目源码"));
-        options.default_font                    = Platform::Text::FontRegistration {.path       = font.path.to_string(),
-                                                                                    .family     = "Studio UI",
-                                                                                    .face_index = font.face_index};
         StudioProject::AssistantRuntime *assistant_context {};
-#ifdef STUDIO_ASSISTANT_CEF
+#ifdef STUDIO_ASSISTANT_BROWSER
         StudioProject::AssistantRuntime assistant_runtime(argc, argv);
         assistant_context = &assistant_runtime;
 #endif
-        auto app                                = take(Application::create(std::move(options)));
+        std::optional<bool> start_page;
+        do
+        {
+            auto directory = project.empty() ? std::filesystem::path {} : std::filesystem::canonical(project);
+            ApplicationOptions options;
+            options.window.title = "Simple Studio - Project";
+            options.window.style =
+                Platform::WindowStyle::Bare | Platform::WindowStyle::Resizable | Platform::WindowStyle::CloseButton;
+            options.window.width                    = 1080;
+            options.window.height                   = 740;
+            options.window.size_constraints.minimum = {920, 560};
+            options.rendering                       = take(software_backend());
+            const auto font                         = take(resolve_system_font("sans-serif", U"项目源码"));
+            options.default_font                    = Platform::Text::FontRegistration {.path       = font.path.to_string(),
+                                                                                        .family     = "Studio UI",
+                                                                                        .face_index = font.face_index};
+            auto app                                = take(Application::create(std::move(options)));
 #ifdef _WIN32
-        auto rounded = app->window().native_window()->set_corner_preference(Platform::CornerPreference::Round);
-        if (!rounded && !rounded.error().is(ErrorKind::Unsupported))
-        {
-            take(std::move(rounded));
-        }
-#endif
-        {
-            session.host      = preview_host;
-            session.candidate = candidate;
-            StudioProject::Workbench workbench(*app, directory, entry, light, verbose, session, assistant_context);
-            std::unique_ptr<Studio>  embedded;
-            workbench.build_inspector = [&]
+            auto rounded = app->window().native_window()->set_corner_preference(Platform::CornerPreference::Round);
+            if (!rounded && !rounded.error().is(ErrorKind::Unsupported))
             {
-                embedded = std::make_unique<Studio>(*app, app->window(), &workbench, "", "native-gui", verbose, light,
-                                                    subtree, directory, workbench.inspector_pane);
-                workbench.inspect_snapshot = [&]
-                {
-                    return embedded->assistant_sample();
-                };
-            };
-            if (auto_preview && !entry.empty())
-            {
-                workbench.show_preview();
+                take(std::move(rounded));
             }
-            std::unique_ptr<Studio> inspector;
-            Connection              retired;
-            workbench.close_inspector = [&]
+#endif
             {
-                if (embedded)
+                session.host      = preview_host;
+                session.candidate = candidate;
+                StudioProject::Workbench workbench(*app, directory, entry, light, verbose, session, assistant_context);
+                std::unique_ptr<AutomationEndpoint> driver;
+                if (!automation.empty())
                 {
-                    embedded->bind_candidate("", "native-gui", {}, {});
+                    driver = take(AutomationEndpoint::start(*app, {.application_id           = automation,
+                                                                   .allow_input              = true,
+                                                                   .allow_read_content       = true,
+                                                                   .allow_actions            = true,
+                                                                   .allow_edit               = true,
+                                                                   .allow_window_management  = true,
+                                                                   .allow_screenshots        = true,
+                                                                   .allow_inspection_control = true}));
                 }
-            };
-            workbench.inspect_run = [&](str app_id, str endpoint_name, std::shared_ptr<InspectionClient> client,
-                                        std::optional<AutomationNode> failure)
-            {
-                workbench.show_inspector();
-                embedded->bind_candidate(std::move(app_id), std::move(endpoint_name), std::move(client), failure);
-            };
-            if (!application.empty())
-            {
-                WindowOptions view;
-                view.window.title                    = "Simple Studio - Inspector";
-                view.window.width                    = 1060;
-                view.window.height                   = 810;
-                view.window.size_constraints.minimum = {850, 550};
-                auto *window                         = take(app->create_window(std::move(view)));
-                inspector = std::make_unique<Studio>(*app, *window, &workbench, application, endpoint, verbose, light,
-                                                     subtree, directory);
-                retired   = take(app->close_finished.connect(
-                    [&, id = window->id()](const WindowCloseResult &result)
+                std::unique_ptr<Studio> embedded;
+                workbench.build_inspector = [&]
+                {
+                    embedded = std::make_unique<Studio>(*app, app->window(), &workbench, "", "native-gui", verbose,
+                                                        light, subtree, directory, workbench.inspector_pane);
+                    workbench.inspect_snapshot = [&]
                     {
-                        if (result.result && std::ranges::find(result.windows, id) != result.windows.end())
+                        return embedded->assistant_sample();
+                    };
+                };
+                if (auto_preview && !entry.empty())
+                {
+                    workbench.show_preview();
+                }
+                std::unique_ptr<Studio> inspector;
+                Connection              retired;
+                workbench.close_inspector = [&]
+                {
+                    if (embedded)
+                    {
+                        embedded->bind_candidate("", "native-gui", {}, {});
+                    }
+                };
+                workbench.inspect_run = [&](str app_id, str endpoint_name, std::shared_ptr<InspectionClient> client,
+                                            std::optional<AutomationNode> failure)
+                {
+                    workbench.show_inspector();
+                    embedded->bind_candidate(std::move(app_id), std::move(endpoint_name), std::move(client), failure);
+                };
+                if (!application.empty())
+                {
+                    WindowOptions view;
+                    view.window.title                    = "Simple Studio - Inspector";
+                    view.window.width                    = 1060;
+                    view.window.height                   = 810;
+                    view.window.size_constraints.minimum = {850, 550};
+                    auto *window                         = take(app->create_window(std::move(view)));
+                    inspector = std::make_unique<Studio>(*app, *window, &workbench, application, endpoint, verbose,
+                                                         light, subtree, directory);
+                    retired   = take(app->close_finished.connect(
+                        [&, id = window->id()](const WindowCloseResult &result)
                         {
-                            inspector.reset();
-                        }
-                    }));
+                            if (result.result && std::ranges::find(result.windows, id) != result.windows.end())
+                            {
+                                inspector.reset();
+                            }
+                        }));
+                }
+                take(app->run());
+                start_page = workbench.start_page;
             }
-            take(app->run());
-        }
-#ifdef STUDIO_ASSISTANT_CEF
-        take(assistant_runtime.shutdown());
+#ifdef STUDIO_ASSISTANT_BROWSER
+            if (!start_page)
+            {
+                take(assistant_runtime.shutdown());
+            }
 #endif
-        take(app->shutdown());
+            take(app->shutdown());
+            if (start_page)
+            {
+                light = *start_page;
+                project.clear();
+                entry.clear();
+                preview_host.clear();
+                candidate.clear();
+                application.clear();
+                session = {};
+            }
+        }
+        while (start_page);
         return 0;
     }
     if (!record.empty())

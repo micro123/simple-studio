@@ -60,14 +60,12 @@ class Provider(BaseHTTPRequestHandler):
             "越权调用",
         ):
             multiple = last["content"] == "让计数器每次加二"
-            assert ("propose_edits" in {t["name"] for t in body["tools"]}) == (
-                last["content"] != "越权调用"
-            )
+            assert "propose_edits" in {t["name"] for t in body["tools"]}
             if last["content"] == "越权调用":
                 output = [
                     {
                         "type": "function_call",
-                        "name": "propose_edits",
+                        "name": "write_file",
                         "arguments": "{}",
                         "call_id": "blocked",
                     }
@@ -125,14 +123,14 @@ class Provider(BaseHTTPRequestHandler):
                 }
             ]
         elif last.get("content") == "为什么没有生效？":
-            selection = json.loads(body["input"][0]["content"].split(" ", 1)[1])[
-                "工作台选区"
-            ]
+            selection = json.JSONDecoder().raw_decode(
+                body["input"][0]["content"].split(" ", 1)[1]
+            )[0]["工作台选区"]
             assert selection["property"]["name"] == "Flex"
             assert selection["property"]["designerValue"] == 1
             assert selection["parent"]["name"] == "Stack"
             assert selection["revision"] == 6 and selection["id"] == 2
-            assert "project_query" not in [tool["name"] for tool in body["tools"]]
+            assert "project_query" in [tool["name"] for tool in body["tools"]]
             output = [
                 {
                     "type": "function_call",
@@ -155,7 +153,7 @@ class Provider(BaseHTTPRequestHandler):
             ]
         elif last.get("content") == "诊断构建":
             names = {t["name"] for t in body["tools"]}
-            assert "studio_diagnose" in names and "project_query" not in names
+            assert {"studio_diagnose", "project_query"} <= names
             output = [
                 {
                     "type": "function_call",
@@ -350,6 +348,21 @@ def answered(n=1):
     expect(p.locator("#question")).to_have_value("")
 
 
+def activate(context):
+    port = int(p.url.split(":")[2].split("/")[0])
+    marker = next(
+        json.loads(path.read_bytes())
+        for path in (out / "state").rglob("active.json")
+        if json.loads(path.read_bytes())["port"] == port
+    )
+    response = p.request.post(
+        p.url.split("/#")[0] + "/api",
+        data=json.dumps({"op": "open", "context": context}),
+        headers={"X-Studio": marker["launch"]},
+    )
+    assert response.ok
+
+
 with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright() as pw:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     browser = pw.chromium.launch(
@@ -385,7 +398,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         shot("logs")
         click("logs")
         expect(p.locator("#feed")).to_be_visible()
-        assert "project_query" not in [t["name"] for t in requests[0]["tools"]]
+        assert {"project_query", "workbench_snapshot", "propose_edits"} <= {
+            t["name"] for t in requests[0]["tools"]
+        }
+        for control in ("include", "choose", "inspect", "propose"):
+            expect(p.locator("#" + control)).to_be_hidden()
         assert "script.increment" not in requests[0]["input"][0]["content"]
         assert "OtherPanel" not in str(requests[0])
         assert json.loads(json.loads(requests[1]["input"][-2]["output"])["text"])[
@@ -412,13 +429,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
             .replace("Panel Root", "Panel Updated"),
             encoding="utf8",
         )
-        click("include")
         send("如何调试？")
         answered(2)
         assert "Panel Updated" in requests[-2]["input"][0]["content"]
-        assert "script.increment" in requests[-2]["input"][0]["content"]
+        assert "script.increment" not in requests[-2]["input"][0]["content"]
         assert requests[-2]["input"][-2]["role"] == "assistant"
-        expect(p.locator("#include")).not_to_be_checked()
         click("new")
         expect(p.locator("article")).to_have_count(0)
         p.locator("#question").fill("另一会话的草稿")
@@ -426,6 +441,18 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         answered(2)
         p.locator("#chats button", has_text="新会话").click()
         expect(p.locator("#question")).to_have_value("另一会话的草稿")
+        activate({"file": "Main.gui", "prompt": "解释当前控件的布局。"})
+        expect(p.locator("#question")).to_have_value(
+            "另一会话的草稿\n解释当前控件的布局。"
+        )
+        activate({"file": "Main.gui", "prompt": "解释当前控件的布局。"})
+        expect(p.locator("#question")).to_have_value(
+            "另一会话的草稿\n解释当前控件的布局。"
+        )
+        activate({"file": "Main.gui"})
+        expect(p.locator("#question")).to_have_value(
+            "另一会话的草稿\n解释当前控件的布局。"
+        )
         expect(p.locator("article")).to_have_count(0)
         send("未开放工具")
         expect(p.locator("#notice")).to_contain_text("拒绝")
@@ -453,32 +480,29 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         assert "Increment" not in str(requests[-2])
         click("project")
         expect(p.locator("#path")).to_contain_text("整个项目")
-        click("choose")
-        p.locator("#content input").first.check()
-        p.locator("#content input").last.check()
-        click("ok")
-        expect(p.locator("#choose")).to_contain_text("已选 2 个页面")
         send("分析页面之间的关系")
         answered()
         assert (
             len(requests[-2]["input"]) == 2
-            and "OtherPanel" in str(requests[-2])
-            and "script.increment" in str(requests[-2])
+            and "views/Main.gui" in str(requests[-2])
+            and "OtherPanel" not in str(requests[-2])
+            and "script.increment" not in str(requests[-2])
         )
-        assert "counter.lua" in str(requests[-2]) and "Studio Counter" not in str(
-            requests[-2]
-        )
+        assert "Studio Counter" not in str(requests[-2])
         p.locator("#pages button", has_text="theme.gui").click()
         expect(p.locator("#path")).to_contain_text("theme.gui")
         send("后台问题")
         assert started.wait(4)
+        activate({"file": "theme.gui", "prompt": "再解释当前页面。"})
+        expect(p.locator("#question")).to_be_disabled()
         click("project")
         expect(p.locator("#path")).to_contain_text("整个项目")
         p.locator("#question").fill("工程草稿")
         finish.set()
         p.locator("#pages button", has_text="theme.gui").click()
         expect(p.locator("#path")).to_contain_text("theme.gui")
-        answered()
+        expect(p.locator("article")).to_have_count(1)
+        expect(p.locator("#question")).to_have_value("再解释当前页面。")
         expect(p.locator(".question")).to_contain_text("后台问题")
         click("project")
         expect(p.locator("#path")).to_contain_text("整个项目")
@@ -487,6 +511,13 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         shot("project")
         p.set_viewport_size({"width": 390, "height": 720})
         shot("small")
+        p.set_viewport_size({"width": 390, "height": 420})
+        p.locator("#question").fill("请说明当前页面的布局和控件关系。\n" * 12)
+        assert p.locator("#question").bounding_box()["height"] < 80
+        assert p.locator("#feed").bounding_box()["height"] > 80
+        expect(p.locator("#send")).to_be_in_viewport()
+        shot("short-composer")
+        p.set_viewport_size({"width": 390, "height": 720})
         click("toggle")
         shot("drawer")
     with app(project, True) as p:
@@ -512,13 +543,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         send("独立项目")
         answered()
         assert len(requests[-2]["input"]) == 2
-        click("inspect")
         send("事件来源")
         answered(2)
         expect(p.locator("article").last).to_contain_text(
             "Main.gui#6 on Click { script.increment() }"
         )
-        expect(p.locator("#inspect")).not_to_be_checked()
         shot("event")
         expect(p.locator("#diagnose")).to_be_hidden()
         click("project")
@@ -593,17 +622,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
     gui, lua = edits / "Main.gui", edits / "counter.lua"
     initial, script = gui.read_bytes(), lua.read_bytes()
     with app(edits) as p:
-        click("inspect")
         send("越权调用")
         expect(p.locator("#notice")).to_contain_text("拒绝")
-        click("propose")
         send("跨页写入")
         expect(p.locator("#notice")).to_contain_text("修改目标不在本轮授权")
         send("缺少理由")
         expect(p.locator("#notice")).to_contain_text("原因")
         send("把标题改为中文")
         answered()
-        expect(p.locator("#propose")).not_to_be_checked()
         expect(p.locator("article")).to_contain_text("中文用户")
         shot("proposal")
         p.get_by_role("button", name="查看差异", exact=True).press("Enter")
@@ -627,18 +653,6 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
     with app(edits, True) as p:
         click("project")
         expect(p.locator("#path")).to_contain_text("整个项目")
-        click("propose")
-        expect(p.locator("#inspect")).to_be_checked()
-        click("propose")
-        expect(p.locator("#inspect")).not_to_be_checked()
-        click("inspect")
-        click("propose")
-        click("propose")
-        expect(p.locator("#inspect")).to_be_checked()
-        click("propose")
-        click("inspect")
-        expect(p.locator("#propose")).not_to_be_checked()
-        click("propose")
         send("让计数器每次加二")
         answered()
         p.get_by_text("查看差异", exact=True).click()

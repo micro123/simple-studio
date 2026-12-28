@@ -13,6 +13,10 @@ cmake --build build --target simple-studio
 
 用 Ctrl+P 打开脚本、原生代码、配置和图片标签，Ctrl+Alt+O 打开构建与动作调试面板。文档操作、冲突处理和调试输入见 [混合文档与调试](m42-windows.md)。
 
+文件菜单的“关闭项目”会结束当前项目会话并返回起始页；有未保存文档时可取消关闭或放弃修改。
+取消后保留所有草稿，确认关闭后释放项目、预览与助手。起始页没有项目时，该菜单项不可用。
+从起始页打开或新建项目后，原起始窗口会关闭；从项目中的“项目中心”打开其他项目后，只移除该起始页签。
+
 ## 图标
 
 - 标题栏的应用标志用 `ImageView` 加载 `@bin:/ui/Studio.png`，保留原图颜色和透明度。需要给 `Icon` 提供位图时，可以用 `Bitmap: model.icon_frame` 绑定已经解码的 RGBA8 帧。
@@ -40,6 +44,26 @@ cmake --build build --target simple-studio
 ## 实现边界
 
 [项目控制器](../src/project.cpp) 通过 `UiDocument` 实例化页面并绑定控件。文件、文档大纲、属性与绑定是三个独立的 `DockItem` 组件。它们和动态创建的文档共用 NativeGui 的 `DockLayout` 和 `DockWorkspace`。初始分组、分割比例、命令回调和文档会话由 C++ 管理。编辑器复用 `UiSourceBuffer::tokens()` 和 `TextArea` 的文字着色接口，编辑、撤销和保存仍操作同一文档。
+
+设计画布位于活动文档的中央编辑区。设计模式仅在中央隐藏源码，拆分模式在中央上下显示画布和源码，左右工具面板保留完整高度。控件树与工具箱停靠在左侧；进入设计时暂时收起重复的文档大纲，退出后恢复。画布工具栏复用 `CommandBar` 的溢出菜单。画布通过 `Container::move_child` 在文档槽位间保活移交，源码编辑器、撤销历史、画布缩放和滚动仍属于原文档。
+
+## 使用本机 Automation 验收
+
+以 `--automation ID` 显式发布工作台自身的本机端点，例如：
+
+```powershell
+./build/simple-studio.exe --project examples/counter --entry Main.gui --automation studio-workbench-check
+```
+
+端点复用 NativeGui `AutomationEndpoint`，开放同用户的结构、内容、语义动作、编辑、输入、窗口管理、截图及检查控制；普通启动不发布该端点。窗口关闭时撤回。`--application` 用于连接被检查的应用，与发布自身的 `--automation` 含义不同。只有在受信任的本机验收会话中使用。
+
+将 SDK 的 `share/libsimple/automation` 和 Pillow 模块目录加入 `PYTHONPATH` 后运行：
+
+```powershell
+python -X utf8 -B tests/workbench_automation.py build/simple-studio.exe "$env:DEVTOOLS" build-workbench-check/run
+```
+
+`DEVTOOLS` 指向同批 SDK 的 `simple-native-devtools`，其依赖目录须在 `PATH` 中。脚本使用原生控件身份、真实输入路径和成功帧，检查深浅主题、设计／拆分／源码、跨文档草稿与缩放、按钮裁切、右键命令、最大化还原和正常关闭。输出到指定的新构建目录，需复跑生成。截图不包含 WebView2 浏览器像素，助手网页须另做 Web 回归并查看实际嵌入画面；几何断言不能代替 UI/UX 查看。
 
 ## S6 工作区和菜单
 

@@ -45,19 +45,8 @@ namespace StudioProject
             restore_canvas = design;
         }
         cancel_drag();
-        if (!design && design_tools.docked)
-        {
-            toggle_tool_panel(true);
-        }
-        canvas_only = full;
-        take(dock->set_visibility(full ? Visibility::Collapsed : Visibility::Visible));
+        canvas_only = design && full;
         sync_panels();
-        take(document_area->set_grid_rows({GridTrack::pixels(38), GridTrack::pixels(1),
-                                           full ? GridTrack::star() : GridTrack::automatic(),
-                                           full ? GridTrack::pixels(0) : GridTrack::star()}));
-        auto layout   = design_surface->layout();
-        layout.height = full ? std::optional<float> {} : std::optional<float> {288};
-        take(design_surface->set_layout(layout));
         for (auto button : {canvas_view, split_view, code_view})
         {
             const bool current = button == (full ? canvas_view : design ? split_view : code_view);
@@ -67,7 +56,7 @@ namespace StudioProject
         }
         if (designing == design)
         {
-            if (!full && !inspecting)
+            if (!inspecting)
             {
                 toggle_panel("properties");
             }
@@ -77,19 +66,28 @@ namespace StudioProject
         }
         if (!designing)
         {
+            restore_outline = outlining;
+            if (outlining)
+            {
+                take(workspace->hide("main", {"outline"}));
+            }
             take(design_surface->set_visibility(Visibility::Visible));
             take(window.set_preview_scope(
                 canvas->id(),
                 {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
             take(window.set_design_mode(true));
             take(design_button->set_style({.foreground = colors.info_text, .background = colors.info_surface}));
-            if (!inspecting && !full)
+            if (!inspecting)
             {
                 toggle_panel("properties");
             }
         }
         else
         {
+            if (restore_outline)
+            {
+                take(workspace->show("outline"));
+            }
             cancel_extract();
             projection.reset();
             take(window.preview_highlight(0));
@@ -103,6 +101,15 @@ namespace StudioProject
             }
         }
         designing = !designing;
+        if (designing)
+        {
+            take(workspace->show("design-tools"));
+            take(dock->select("design-tools"));
+        }
+        else if (design_tools.docked)
+        {
+            take(workspace->hide("main", {"design-tools"}));
+        }
         pending_attribute_focus.clear();
         properties->clear_target();
         grid_node.reset();
@@ -466,6 +473,27 @@ namespace StudioProject
         note(std::format("控件树    {} 行", tree_rows.size()));
     }
 
+    void Workbench::sync_design_layout()
+    {
+        auto *destination = designing && active ? tabs.at(*active).design_slot : design_storage;
+        if (design_parent != destination)
+        {
+            if (auto moved = design_parent->move_child(design_surface->id(), *destination); !moved)
+            {
+                note(moved.error().message);
+                return;
+            }
+            design_parent = destination;
+        }
+        for (auto &[id, tab] : tabs)
+        {
+            const bool canvas = designing && active == id;
+            take(tab.body->set_grid_rows({canvas ? GridTrack::star(3) : GridTrack::pixels(0),
+                                          canvas && canvas_only ? GridTrack::pixels(0) : GridTrack::star(2)}));
+            take(tab.source->set_visibility(canvas && canvas_only ? Visibility::Collapsed : Visibility::Visible));
+        }
+    }
+
     void Workbench::sync_design()
     {
         if (!active)
@@ -476,14 +504,6 @@ namespace StudioProject
         if (edited)
         {
             return;
-        }
-        // Leave enough vertical space for a property row, its editor and actions on small displays.
-        auto        layout = design_surface->layout();
-        const float height = std::clamp(float(window.native_window()->size().y) - 377.f, 183.f, 288.f);
-        if (!canvas_only && layout.height != height)
-        {
-            layout.height = height;
-            take(design_surface->set_layout(layout));
         }
         auto &doc    = *index.files[*active].session.document();
         auto  source = doc.snapshot();

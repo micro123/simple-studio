@@ -1,8 +1,9 @@
-"""Exercise the Linux project tool, default browser handoff and owner lifetime."""
+"""Exercise project-tool browser handoff and embedded owner lifetime."""
 
 import json
 import http.client
-import select
+import queue
+import threading
 from urllib.parse import urlsplit
 import os
 from pathlib import Path
@@ -45,29 +46,36 @@ with open("opened", "a") as out:
         XDG_CONFIG_HOME=folder,
         STUDIO_AGENT_OWNER_PIPE="1",
     )
-    with subprocess.Popen(command, cwd=root, env=env, stdin=subprocess.PIPE) as owner:
-        try:
-            for _ in range(100):
-                if (root / "opened").exists() or owner.poll() is not None:
-                    break
-                time.sleep(0.05)
-            assert (root / "opened").read_text() == "1"
-            subprocess.run(
-                command,
-                cwd=root,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                check=True,
-                timeout=6,
-            )
-            assert (root / "opened").read_text() == "11"
-            assert owner.poll() is None
-            owner.stdin.close()
-            assert owner.wait(5) == 0
-            assert not list(root.rglob("active.json"))
-        finally:
-            if owner.poll() is None:
-                owner.kill()
+    if os.name != "nt":
+        with subprocess.Popen(
+            command, cwd=root, env=env, stdin=subprocess.PIPE
+        ) as owner:
+            try:
+                for _ in range(100):
+                    if (root / "opened").exists() or owner.poll() is not None:
+                        break
+                    time.sleep(0.05)
+                assert (root / "opened").read_text() == "1"
+                subprocess.run(
+                    command,
+                    cwd=root,
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    check=True,
+                    timeout=6,
+                )
+                assert (
+                    (root / "opened").read_text() == "11"
+                    if os.name != "nt"
+                    else not (root / "opened").exists()
+                )
+                assert owner.poll() is None
+                owner.stdin.close()
+                assert owner.wait(5) == 0
+                assert not list(root.rglob("active.json"))
+            finally:
+                if owner.poll() is None:
+                    owner.kill()
 
     # Embedded mode hands one private URL to the host and never opens a browser.
     env.update(STUDIO_ASSISTANT_EMBEDDED="1")
@@ -80,10 +88,17 @@ with open("opened", "a") as out:
         text=True,
     ) as owner:
         try:
-            assert select.select([owner.stdout], [], [], 8)[0], "No readiness URL"
-            endpoint = urlsplit(owner.stdout.readline().strip())
+            ready = queue.Queue()
+            threading.Thread(
+                target=lambda: ready.put(owner.stdout.readline()), daemon=True
+            ).start()
+            endpoint = urlsplit(ready.get(timeout=8).strip())
             assert endpoint.hostname == "127.0.0.1" and endpoint.fragment
-            assert (root / "opened").read_text() == "11"
+            assert (
+                (root / "opened").read_text() == "11"
+                if os.name != "nt"
+                else not (root / "opened").exists()
+            )
             context_env = dict(
                 env, STUDIO_ASSISTANT_CONTEXT=json.dumps({"prompt": "Dock context"})
             )
@@ -117,7 +132,11 @@ with open("opened", "a") as out:
             assert json.loads(response.read())["prompt"] == "Dock context"
             client.close()
             assert owner.poll() is None
-            assert (root / "opened").read_text() == "11"
+            assert (
+                (root / "opened").read_text() == "11"
+                if os.name != "nt"
+                else not (root / "opened").exists()
+            )
             owner.stdin.close()
             assert owner.wait(5) == 0
             assert not list(root.rglob("active.json"))

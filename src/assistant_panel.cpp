@@ -1,4 +1,5 @@
 #include "assistant_panel.hpp"
+#include "workbench.hpp"
 #include <array>
 #include <cstdlib>
 #include <filesystem>
@@ -9,6 +10,7 @@ namespace StudioProject
 {
     using namespace std::chrono_literals;
 
+#ifndef STUDIO_ASSISTANT_WEBVIEW2
     Result<CefEngine *> AssistantRuntime::engine(bool wayland)
     {
         if (!engine_)
@@ -48,6 +50,16 @@ namespace StudioProject
         }
         return {};
     }
+#endif
+
+    void AssistantPanel::close_browser()
+    {
+#ifdef STUDIO_ASSISTANT_WEBVIEW2
+        browser_->close();
+#else
+        browser_->close(true);
+#endif
+    }
 
     AssistantPanel::AssistantPanel(Application      &app,
                                    Window           &window,
@@ -63,11 +75,31 @@ namespace StudioProject
         take(pane->set_minimum({300, 240}));
         auto *body = add<Container>(*pane, {.gap = 0}, Flow::Grid);
         take(body->set_grid_columns({GridTrack::star()}));
-        take(body->set_grid_rows({GridTrack::automatic(), GridTrack::automatic(), GridTrack::star()}));
-        status_ = add<TextBlock>(*body, {.height = 36, .row = 0}, "打开助手以开始对话");
-        retry_  = add<Button>(*body, {.height = 32, .row = 1}, "重试连接");
-        take(retry_->set_text("打开助手"));
-        view_ = add<ExternalView>(*body, {.row = 2});
+        take(body->set_grid_rows({GridTrack::star()}));
+        placeholder_ = add<Container>(*body,
+                                      {.padding              = 16,
+                                       .gap                  = 12,
+                                       .horizontal_alignment = Alignment::Center,
+                                       .vertical_alignment   = Alignment::Center,
+                                       .row                  = 0},
+                                      Flow::Column);
+        status_      = add<TextBlock>(*placeholder_, {.max_width = 320, .horizontal_alignment = Alignment::Center},
+                                      "打开助手以开始对话");
+        status_->set_center_ink(true);
+        retry_ = add<Button>(*placeholder_, {.width = 128, .height = 34, .horizontal_alignment = Alignment::Center},
+                             "打开助手");
+        auto caption = std::make_unique<TextBlock>(retry_->text());
+        caption->set_center_ink(true);
+        take(caption->set_layout({.horizontal_alignment = Alignment::Center, .vertical_alignment = Alignment::Center}));
+        take(caption->set_hit_test_visible(false));
+        retry_text_ = caption.get();
+        take(retry_->set_content(std::move(caption)));
+#ifdef STUDIO_ASSISTANT_WEBVIEW2
+        view_ = add<NativeViewHost>(*body, {.row = 0});
+#else
+        view_ = add<ExternalView>(*body, {.row = 0});
+#endif
+        take(view_->set_visibility(Visibility::Hidden));
         take(workspace_.register_item(std::move(pane)));
         take(workspace_.move("main", {"assistant"}, "main", {.group = "fields"}, workspace_.revision()));
         take(workspace_.hide("main", {"assistant"}));
@@ -90,7 +122,7 @@ namespace StudioProject
     {
         if (browser_)
         {
-            browser_->close(true);
+            close_browser();
             // The control and Application are still alive while CEF releases its borrow.
             while (!browser_->state().closed)
             {
@@ -168,7 +200,7 @@ namespace StudioProject
         }
         if (browser_ && !browser_->state().closed)
         {
-            browser_->close(true);
+            close_browser();
             // Restart is completed at an ordinary checkpoint after OnBeforeClose.
             restart_pending_ = true;
             return;
@@ -176,7 +208,9 @@ namespace StudioProject
         browser_.reset();
         process_.reset();
         pending_url_.clear();
+        take(view_->set_visibility(Visibility::Hidden));
         take(status_->set_text("正在连接本地助手…"));
+        take(placeholder_->set_visibility(Visibility::Visible));
         take(status_->set_visibility(Visibility::Visible));
         take(retry_->set_visibility(Visibility::Collapsed));
         take(app_.set_checkpoint_interval(16ms));
@@ -197,9 +231,12 @@ namespace StudioProject
     void AssistantPanel::fail(const char *message)
     {
         starting_ = false;
+        take(view_->set_visibility(Visibility::Hidden));
+        take(placeholder_->set_visibility(Visibility::Visible));
         take(status_->set_text(message));
         take(status_->set_visibility(Visibility::Visible));
         take(retry_->set_text("重试连接"));
+        take(retry_text_->set_text(retry_->text()));
         take(retry_->set_visibility(Visibility::Visible));
         pending_url_.clear();
         if (process_)
@@ -235,12 +272,21 @@ namespace StudioProject
             }
             if (state.error)
             {
+                if (status_->text() != "助手页面加载失败，可重试连接")
+                {
+                    std::cerr << "Studio browser: " << state.error->describe() << '\n';
+                }
                 fail("助手页面加载失败，可重试连接");
                 return;
             }
-            if (state.cpu_frames && !state.loading)
+#ifdef STUDIO_ASSISTANT_WEBVIEW2
+            if (process_ && state.ready && !state.loading)
+#else
+            if (process_ && state.cpu_frames && !state.loading)
+#endif
             {
-                take(status_->set_visibility(Visibility::Collapsed));
+                take(view_->set_visibility(Visibility::Visible));
+                take(placeholder_->set_visibility(Visibility::Collapsed));
                 if (focus_pending_ && window_.focus(view_->id()))
                 {
                     focus_pending_ = false;
@@ -287,7 +333,11 @@ namespace StudioProject
         if (newline != str::npos)
         {
             // This pipe is private. Reject every origin except the generated loopback endpoint.
-            auto                       url    = pending_url_.substr(0, newline);
+            auto url = pending_url_.substr(0, newline);
+            if (url.ends_with('\r'))
+            {
+                url.pop_back();
+            }
             constexpr std::string_view prefix = "http://127.0.0.1:";
             auto                       path   = url.find('/', prefix.size());
             auto port = path == str::npos ? str {} : url.substr(prefix.size(), path - prefix.size());
@@ -298,7 +348,28 @@ namespace StudioProject
                 return;
             }
             const auto origin = url.substr(0, path + 1);
-            auto       engine =
+#ifdef STUDIO_ASSISTANT_WEBVIEW2
+            auto created = WebView2View::create(
+                *view_, std::move(url),
+                {.user_data_directory = Path {(Workspace::state_dir() / "webview2").native()}.path(),
+                 .navigation_allowed =
+                     [origin](std::string_view address)
+                 {
+                     return address.starts_with(origin);
+                 },
+                 .focus_entered =
+                     [this]
+                 {
+                     (void)window_.focus(view_->id());
+                 },
+                 .focus_boundary =
+                     [this](bool reverse)
+                 {
+                     (void)window_.focus(view_->id());
+                     (void)view_->traverse(reverse);
+                 }});
+#else
+            auto engine =
                 runtime_.engine(window_.native_window()->native_handle().kind == Platform::NativeHandleKind::Wayland);
             if (!engine)
             {
@@ -328,10 +399,12 @@ namespace StudioProject
                                                           }
                                                           return std::move(data->text);
                                                       }});
+#endif
             pending_url_.clear();
             if (!created)
             {
-                fail("助手浏览器创建失败，可重试连接");
+                fail(created.error().is(ErrorKind::NotFound) ? "未安装 WebView2 Runtime，请安装后重试连接"
+                                                             : "助手浏览器创建失败，可重试连接");
                 return;
             }
             browser_  = std::move(*created);
@@ -353,7 +426,7 @@ namespace StudioProject
         if (browser_ && !browser_->state().closed)
         {
             closing_ = true;
-            browser_->close(true);
+            close_browser();
             request.reject("正在关闭助手浏览器");
             return false;
         }

@@ -1,5 +1,5 @@
 #include "workbench.hpp"
-#ifdef STUDIO_ASSISTANT_CEF
+#ifdef STUDIO_ASSISTANT_BROWSER
 #include "assistant_panel.hpp"
 #endif
 #include "source.hpp"
@@ -228,8 +228,9 @@ namespace StudioProject
             take(target->set_selection_border_visible(false));
             take(target->set_row_colors({.hover = colors.hover, .selection = colors.info_surface}));
         };
-        named(document_area, "DocumentArea");
         named(design_surface, "DesignSurface");
+        named(design_storage, "DesignStorage");
+        design_parent = design_storage;
         canvas_view = command("CanvasView",
                               [this]
                               {
@@ -919,7 +920,16 @@ namespace StudioProject
         }));
         workspace = take(DockWorkspace::create(app, window, *dock, "main",
                                                {.floating_presentation = DockFloatingPresentation::Overlay}));
-#ifdef STUDIO_ASSISTANT_CEF
+        auto tools_pane = std::make_unique<DockItem>();
+        take(tools_pane->set_key("design-tools"));
+        take(tools_pane->set_header("控件树与工具箱"));
+        take(tools_pane->set_minimum({230, 240}));
+        design_tools.destination = add<Border>(*tools_pane, {});
+        take(workspace->register_item(std::move(tools_pane)));
+        take(design_tools.slot->move_child(design_tools.content->id(), *design_tools.destination));
+        take(workspace->move("main", {"design-tools"}, "main", {.group = "files"}, workspace->revision()));
+        take(workspace->hide("main", {"design-tools"}));
+#ifdef STUDIO_ASSISTANT_BROWSER
         assistant_panel = std::make_unique<AssistantPanel>(app, window, *workspace, *assistant_runtime,
                                                            [this]
                                                            {
@@ -998,7 +1008,7 @@ namespace StudioProject
                     ask({});
                     return;
                 }
-#ifdef STUDIO_ASSISTANT_CEF
+#ifdef STUDIO_ASSISTANT_BROWSER
                 if (!assistant_panel->prepare_close(request))
                     return;
 #endif
@@ -1044,6 +1054,21 @@ namespace StudioProject
             });
             shortcut(key, action);
         };
+        auto close_project = std::make_unique<MenuItem>();
+        take(close_project->set_text("关闭项目"));
+        take(close_project->set_automation_id("CloseProject"));
+        take(close_project->set_enabled(!entry.empty()));
+        take(links.add(close_project->clicked.connect(
+            [this]
+            {
+                pending.push_back(
+                    [this]
+                    {
+                        start_page = !dark;
+                        app.request_close();
+                    });
+            })));
+        take(file_menu->append_item(std::move(close_project)));
         tool_item(view_menu, "项目查找", "Ctrl+Shift+F",
                   [this]
                   {
@@ -1762,13 +1787,13 @@ namespace StudioProject
         if (panel.docked)
         {
             take(workspace->hide("main", {key}));
-            note(tools ? "工具箱与控件树已归还画布" : "测试结果已归还底栏");
+            note(tools ? "已收起控件树与工具箱" : "测试结果已归还底栏");
             return;
         }
         if (tools)
         {
             select_view(true, false);
-            if (!designing || canvas_only)
+            if (!designing)
             {
                 return;
             }
@@ -1785,24 +1810,15 @@ namespace StudioProject
         {
             auto pane = std::make_unique<DockItem>();
             take(pane->set_key(key));
-            take(pane->set_header(tools ? "工具箱与控件树" : "测试结果"));
+            take(pane->set_header("测试结果"));
             take(pane->set_can_float(false));
             take(pane->set_can_auto_hide(false));
-            take(pane->set_minimum(tools ? Point {260, 200} : Point {600, 140}));
-            if (tools)
-            {
-                panel.destination = add<Border>(*pane, {});
-            }
-            else
-            {
-                auto *scroll      = add<ScrollView>(*pane, {});
-                panel.destination = add<Border>(*scroll, {.min_width = 840, .min_height = 138, .flex = 1});
-            }
+            take(pane->set_minimum({600, 140}));
+            auto *scroll      = add<ScrollView>(*pane, {});
+            panel.destination = add<Border>(*scroll, {.min_width = 840, .min_height = 138, .flex = 1});
             take(workspace->register_item(std::move(pane)));
-            auto result = workspace->move(
-                "main", {key}, "main",
-                {.group = tools ? "editors" : "", .side = tools ? Docking::Side::Left : Docking::Side::Bottom},
-                workspace->revision());
+            auto result =
+                workspace->move("main", {key}, "main", {.side = Docking::Side::Bottom}, workspace->revision());
             if (!result)
             {
                 note(result.error().message);
@@ -1859,7 +1875,14 @@ namespace StudioProject
             return;
         }
         take(child.detach_checked());
-        note("已请求打开    " + directory);
+        if (entry.empty())
+        {
+            app.request_close();
+        }
+        else
+        {
+            take(workspace->remove_item("home"));
+        }
     }
 
     void Workbench::show_home()
@@ -1904,6 +1927,7 @@ namespace StudioProject
             auto *path = add<TextBox>(*row, {.height = 36, .min_width = 0, .padding = 6});
             take(path->set_style({.background = colors.canvas, .border = colors.border, .border_width = 1}));
             path->set_semantics("项目目录", Role::TextBox);
+            take(path->set_automation_id("ProjectDirectory"));
             if (!entry.empty())
             {
                 take(path->set_text(Path {root.native()}.path()));
@@ -2236,7 +2260,7 @@ namespace StudioProject
             message += "    " + context.at("type").get<str>() + " " + context.at("name").get<str>() + " · " +
                        context.at("property").at("name").get<str>();
         }
-#ifdef STUDIO_ASSISTANT_CEF
+#ifdef STUDIO_ASSISTANT_BROWSER
         assistant_panel->open(std::move(options));
         note(std::move(message));
 #else
@@ -2247,7 +2271,7 @@ namespace StudioProject
 
     Workbench::~Workbench()
     {
-#ifdef STUDIO_ASSISTANT_CEF
+#ifdef STUDIO_ASSISTANT_BROWSER
         assistant_panel.reset();
 #endif
         if (assistant_process)
@@ -2533,16 +2557,19 @@ namespace StudioProject
             take(pane->set_header("\ue614  " + file.name));
             take(pane->set_can_float(false));
             take(pane->set_can_auto_hide(false));
-            Container *body = pane.get();
-            if (file.image)
-            {
-                body = add<Container>(*pane, {.flex = 1}, Flow::Column);
-            }
-            auto *editor = add<TextArea>(*body, {
-                                                    .padding = {10, 8},
-                                                    .flex    = 1
+            auto *body = add<Container>(*pane, {.gap = 0, .flex = 1}, Flow::Grid);
+            take(body->set_grid_columns({GridTrack::star()}));
+            take(body->set_grid_rows({GridTrack::pixels(0), GridTrack::star()}));
+            auto *design_slot = add<Border>(*body, {.row = 0});
+            auto *source      = add<Container>(*body, {.gap = 0, .row = 1}, Flow::Grid);
+            take(source->set_grid_columns({GridTrack::star()}));
+            take(source->set_grid_rows({GridTrack::star()}));
+            auto *editor = add<TextArea>(*source, {
+                                                      .padding = {10, 8},
+                                                      .row     = 0
             });
             editor->set_wrap(false);
+            take(editor->set_automation_id("source:" + file.name));
             editor->set_retain_selection_on_blur(true);
             take(editor->set_accepts_return(true));
             take(editor->set_accepts_tab(true));
@@ -2558,10 +2585,13 @@ namespace StudioProject
                 take(editor->set_text_font(mono));
             }
             Tab tab {editor, pane.get()};
+            tab.body        = body;
+            tab.design_slot = design_slot;
+            tab.source      = source;
             if (file.image)
             {
                 take(editor->set_visibility(Visibility::Collapsed));
-                tab.image = add<ImageView>(*body, {.flex = 1});
+                tab.image = add<ImageView>(*source, {.row = 0});
                 take(tab.image->set_stretch(Stretch::Uniform));
                 tab.loaded = take(tab.image->loaded.connect(
                     [this, id]
@@ -2673,7 +2703,7 @@ namespace StudioProject
 
     void Workbench::update()
     {
-#ifdef STUDIO_ASSISTANT_CEF
+#ifdef STUDIO_ASSISTANT_BROWSER
         assistant_panel->update();
 #endif
         if (edited)
@@ -2726,8 +2756,9 @@ namespace StudioProject
         {
             action();
         }
-        // Transfer the whole component outside docking callbacks, retaining its input state.
-        for (auto *panel : {&design_tools, &test_results})
+        sync_design_layout();
+        // Transfer the results component outside docking callbacks, retaining its input state.
+        for (auto *panel : {&test_results})
         {
             bool attach = panel->docked && !canvas_only;
             if (attach == panel->attached)
@@ -2742,19 +2773,6 @@ namespace StudioProject
                 continue;
             }
             panel->attached = attach;
-            if (panel == &design_tools)
-            {
-                take(design_surface->set_grid_columns(
-                    {GridTrack::pixels(attach ? 0 : 260), GridTrack::pixels(attach ? 0 : 1), GridTrack::star()}));
-                if (designing)
-                {
-                    pending.push_back(
-                        [this]
-                        {
-                            window.focus(structure->id());
-                        });
-                }
-            }
         }
         if (!closing && !exiting)
         {
@@ -3135,8 +3153,9 @@ namespace StudioProject
                                            {
                                                return f.session.document()->dirty();
                                            });
-        take(question->set_text(tab ? index.files[*tab].name + " 有未保存的修改，放弃并关闭？"
-                                    : std::format("有 {} 份未保存的文档，放弃全部修改并退出？", count)));
+        take(question->set_text(
+            tab ? index.files[*tab].name + " 有未保存的修改，放弃并关闭？"
+                : std::format("有 {} 份未保存的文档，放弃全部修改并{}？", count, start_page ? "关闭项目" : "退出")));
         take(caption->set_visibility(Visibility::Collapsed));
         take(bar->set_visibility(Visibility::Collapsed));
         take(body->set_enabled(false));
@@ -3160,6 +3179,7 @@ namespace StudioProject
             app.request_close();
             return;
         }
+        start_page.reset();
         if (discard_changes && id)
         {
             remove(*id, true);
@@ -3185,6 +3205,14 @@ namespace StudioProject
         {
             ask(id);
             return;
+        }
+        if (design_parent == tabs.at(id).design_slot)
+        {
+            remember_canvas();
+            cancel_drag();
+            window.focus(0);
+            take(design_parent->move_child(design_surface->id(), *design_storage));
+            design_parent = design_storage;
         }
         if (auto result = workspace->remove_item(tabs.at(id).item->key()); !result)
         {
