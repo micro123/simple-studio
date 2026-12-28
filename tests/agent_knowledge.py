@@ -8,18 +8,20 @@ from pathlib import Path
 
 
 def check(build):
-    installed = (build / "simple-app-host.exe").is_file()
+    installed = (build / "tools/studio_agent.py").is_file()
     root = build if installed else Path(__file__).resolve().parents[1]
     with subprocess.Popen(
         [
-            build / "simple-agent.exe",
+            build / ("simple-agent.exe" if os.name == "nt" else "simple-agent"),
             "--mcp",
         ],
         env=dict(
             os.environ,
             STUDIO_BUILD=str(build),
             SIMPLE_AGENT_PYTHON=str(
-                build / "python.exe" if installed else sys.executable
+                build / "python.exe"
+                if installed and os.name == "nt"
+                else sys.executable
             ),
             SIMPLE_AGENT_ADAPTER=str(root / "tools/studio_mcp.py"),
         ),

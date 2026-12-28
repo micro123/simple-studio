@@ -1704,18 +1704,25 @@ namespace StudioProject
         auto              directory = take(current_module_path()).parent();
         auto              tool      = str {STUDIO_PROJECT_TOOL};
         options.executable          = Path {STUDIO_PYTHON};
-#ifdef _WIN32
         if (fs::u8path(directory.path()) != fs::u8path(STUDIO_BUILD_DIR))
         {
+#ifdef _WIN32
             options.executable = directory / "python.exe";
-            tool               = (directory / "tools" / "studio_project.py").path();
-            if (!fs::exists(fs::u8path(tool)) || !fs::exists(fs::u8path(options.executable.path())))
+            if (!fs::is_regular_file(fs::u8path(options.executable.path())))
             {
-                note("安装目录缺少 python.exe 或 tools/studio_project.py");
+                note("安装目录缺少 python.exe");
+                return {};
+            }
+#else
+            options.executable = Path {"/usr/bin/python3"};
+#endif
+            tool = (directory / "tools" / "studio_project.py").path();
+            if (!fs::is_regular_file(fs::u8path(tool)))
+            {
+                note("安装目录缺少 tools/studio_project.py");
                 return {};
             }
         }
-#endif
         options.arguments = {"-X", "utf8", "-B", tool};
         options.arguments.insert(options.arguments.end(), args.begin(), args.end());
         options.environment = {
@@ -2205,17 +2212,11 @@ namespace StudioProject
             prompt          = "工具箱中的 " + type + " 如何使用？请给出示例。";
         }
         context["prompt"] = prompt;
-        auto options = project_command({"assistant", Path {root.native()}.path()});
+        // The project center has no project. Never inspect the process working directory.
+        const auto &project_root = entry.empty() ? Workspace::state_dir() / "assistant-home" : root;
+        auto        options      = project_command({"assistant", Path {project_root.native()}.path()});
         options.environment.emplace_back("STUDIO_ASSISTANT_CONTEXT", context.dump());
         bool own_assistant = !assistant_process;
-        if (assistant_process)
-        {
-            if (auto status = assistant_process->poll(); status && status->has_value())
-            {
-                assistant_process.reset();
-                own_assistant = true;
-            }
-        }
         if (own_assistant)
         {
             options.stdin_mode = SubProcessStreamMode::Pipe;
@@ -2656,6 +2657,21 @@ namespace StudioProject
                 message += "    导入已更改，保存后按 F5 重新读取";
             }
             note(message);
+        }
+        if (assistant_process)
+        {
+            auto exited = assistant_process->poll();
+            if (!exited || *exited)
+            {
+                if (!exited || !(*exited)->succeeded())
+                {
+                    note(exited ? std::format(
+                                      "Studio 助手异常退出，请检查默认浏览器、Python 和 markdown-it-py    退出码 {}",
+                                      (*exited)->exit_code)
+                                : exited.error().message);
+                }
+                assistant_process.reset();
+            }
         }
         for (auto &action : std::exchange(pending, {}))
         {

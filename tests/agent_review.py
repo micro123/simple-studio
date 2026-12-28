@@ -9,7 +9,7 @@ from pathlib import Path
 build = Path(sys.argv[1]).resolve()
 kit = (
     build
-    if (build / "simple-app-host.exe").is_file()
+    if (build / "tools/studio_agent.py").is_file()
     else Path(__file__).resolve().parents[1]
 )
 sys.path.insert(0, str(kit / "tools"))

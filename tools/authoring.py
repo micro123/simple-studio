@@ -13,9 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALLED = (ROOT / "simple-studio.exe").is_file()
 BUILD = (
     ROOT
-    if INSTALLED
+    if INSTALLED or (ROOT / "simple-studio").is_file()
     else Path(os.environ.get("STUDIO_BUILD", ROOT / "build")).resolve()
 )
+AGENT_APP = BUILD / ("simple-agent" if os.name == "nt" else "simple-agent.d") / "app"
 if INSTALLED:
     os.environ.update(
         STUDIO_BUILD=str(ROOT), STUDIO_PYTHON_HOME=str(ROOT), PYTHONUTF8="1"

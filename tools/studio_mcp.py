@@ -7,7 +7,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(os.environ["STUDIO_BUILD"]) / "simple-agent/app"))
+from authoring import AGENT_APP, BUILD
+
+sys.path.insert(0, str(AGENT_APP))
 from knowledge import lookup, tool, STRING, TOOLS as SDK_TOOLS
 
 HELP = {
@@ -89,7 +91,7 @@ def call(name, args, catalog):
         return catalog or "当前没有可用的 SDK 控件目录。不要推测属性和事件。"
     if name == "studio_help":
         return HELP[args["topic"]]
-    db = Path(os.environ["STUDIO_BUILD"]) / "studio-knowledge.sqlite"
+    db = BUILD / "studio-knowledge.sqlite"
     with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
         return lookup(conn, name, args)
 

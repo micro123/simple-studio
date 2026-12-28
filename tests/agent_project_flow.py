@@ -12,9 +12,9 @@ from pathlib import Path
 
 build = Path(sys.argv[1]).resolve()
 source = Path(__file__).resolve().parents[1]
-installed = (build / "simple-app-host.exe").is_file()
+installed = (build / "tools/studio_agent.py").is_file()
 kit = build if installed else source
-python = build / "python.exe" if installed else sys.executable
+python = build / "python.exe" if installed and os.name == "nt" else sys.executable
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -82,7 +82,7 @@ def ask(root, question, calls, scope="", **grant):
     server.results = []
     os.environ["STUDIO_BUILD"] = str(build)
     sys.path.insert(0, str(kit / "tools"))
-    from studio_agent import prepare, assistant
+    from studio_agent import EXECUTABLE, prepare, assistant
 
     job = prepare(root, dict(root=str(root), scope=scope, **grant), "{}", {}, False)
     job["environment"]["SIMPLE_AGENT_PYTHON"] = str(python)
@@ -90,7 +90,7 @@ def ask(root, question, calls, scope="", **grant):
         job, root, 1, [dict(role="user", content=question)]
     )
     proc = subprocess.Popen(
-        [build / "simple-agent.exe", "--run"],
+        [EXECUTABLE, "--run"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         env=dict(

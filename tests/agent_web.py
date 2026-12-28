@@ -13,9 +13,9 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 build, out = (Path(arg).resolve() for arg in sys.argv[1:])
-installed = (build / "simple-app-host.exe").exists()
+installed = (build / "tools/studio_agent.py").is_file()
 root = build if installed else Path(__file__).resolve().parents[1]
-python = build / "python.exe" if installed else sys.executable
+python = build / "python.exe" if installed and os.name == "nt" else sys.executable
 out.mkdir(parents=True)
 requests = []
 slow = threading.Event()
@@ -353,7 +353,7 @@ def answered(n=1):
 with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright() as pw:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     browser = pw.chromium.launch(
-        channel="msedge",
+        channel="msedge" if os.name == "nt" else "chrome",
         headless=True,
         env={k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY"},
     )

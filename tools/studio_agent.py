@@ -7,20 +7,29 @@ from pathlib import Path
 import site
 import sys
 
-from authoring import BUILD, INSTALLED, ROOT, STATE, Plan, atomic, gui_files, parse
+from authoring import (
+    AGENT_APP,
+    BUILD,
+    INSTALLED,
+    ROOT,
+    STATE,
+    Plan,
+    atomic,
+    gui_files,
+    parse,
+)
 from agent_edits import Review
 from agent_project import Project
 
 if not INSTALLED:
     site.addsitedir(str(BUILD / "modules"))
-HOME = BUILD / "simple-agent/app"
-sys.path.insert(0, str(HOME))
+sys.path.insert(0, str(AGENT_APP))
 import assistant
 
 NAME = "Studio"
 CONFIG = "STUDIO_AGENT_CONFIG"
 APP_ID = "simple-studio"
-EXECUTABLE = BUILD / "simple-agent.exe"
+EXECUTABLE = BUILD / ("simple-agent.exe" if os.name == "nt" else "simple-agent")
 OWNER_PIPE = "STUDIO_AGENT_OWNER_PIPE"
 CONTEXT = "STUDIO_ASSISTANT_CONTEXT"
 LIGHT = "STUDIO_LIGHT"

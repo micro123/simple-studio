@@ -1,5 +1,11 @@
 # Studio 助手与本地 Agent
 
+## Linux 源码联编
+
+在 Linux 桌面上与同级 libsimple 源码联编时，构建 `simple-studio` 会同时生成 `simple-agent`、`simple-agent.d/` 和 `studio-knowledge.sqlite`。安装到其他目录时请保留完整的 bin 和 lib 目录，安装包使用系统的 `/usr/bin/python3`，需要安装 `markdown-it-py`。按 **Ctrl+Alt+H** 或从「视图」菜单打开助手，界面由默认浏览器显示。单独从项目中心启动时不关联当前工作目录。关闭所属工作台会停止本地服务，浏览器标签页可自行关闭。再次唤起会用默认浏览器打开同一项目的助手。
+
+打开界面和查阅本地历史无需模型密钥。发送问题前，请按下文配置支持 Responses 的服务，默认配置文件为 `~/.config/simple-studio/agent.json`。开发时可用 `ctest --test-dir build -R '^studio_agent_' --output-on-failure` 验证本地模拟问答、审阅与知识库查询。
+
 ## Windows 安装版与联编版
 
 工作台、助手和脚本宿主使用同一批 SDK。独立安装构建需要带 Python、Lua、NativeGui、Crypto、助手和 HostTools 的 SDK。设置 `libsimple_DIR` 指向安装目录内的包配置，`STUDIO_LIBSIMPLE_SOURCE_DIR` 留空，`STUDIO_RUNTIME_DIRS` 包含 SDK 的 bin。使用配套的嵌入式 Python 和模块目录，在开发者终端执行以下命令。
