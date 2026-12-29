@@ -181,8 +181,13 @@ namespace StudioProject
         const auto property = std::ranges::find(names, std::string_view(field.name));
         if (canvas_ready && mounted.contains(design_node))
         {
-            const auto  id   = mounted.at(design_node);
-            const auto &view = *std::ranges::find(design_tree.nodes, id, &DiagnosticNode::id);
+            const auto id    = mounted.at(design_node);
+            const auto found = std::ranges::find(design_tree.nodes, id, &DiagnosticNode::id);
+            if (found == design_tree.nodes.end())
+            {
+                return;
+            }
+            const auto &view = *found;
             for (const auto &binding : view.bindings)
             {
                 if (binding.property == field.name)

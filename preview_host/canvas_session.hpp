@@ -57,6 +57,8 @@ namespace StudioPreview
         void                                           mode(bool);
         void                                           sample();
         Simple::NativeGui::Window                     &window_;
+        Simple::NativeGui::Application                &app_;
+        std::string                                    clipboard_;
         Simple::NativeGui::UiHost                     &page_;
         std::filesystem::path                          snapshot_;
         Simple::NativeGui::FluentPalette               colors_;

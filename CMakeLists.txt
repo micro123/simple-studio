@@ -23,11 +23,11 @@ if(STUDIO_LIBSIMPLE_SOURCE_DIR)
   endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(LIBSIMPLE_BUILD_NATIVE_GUI_CEF ON)
-    set(LIBSIMPLE_BUILD_GPU ON)
   elseif(WIN32)
     set(LIBSIMPLE_BUILD_NATIVE_GUI_WEBVIEW2 ON)
   endif()
   set(LIBSIMPLE_BUILD_NATIVE_GUI ON)
+  set(LIBSIMPLE_BUILD_GPU ON)
   set(LIBSIMPLE_BUILD_NATIVE_GUI_SCRIPT ON)
   set(LIBSIMPLE_BUILD_CRYPTO ON)
   set(LIBSIMPLE_BUILD_TESTS OFF)
@@ -37,7 +37,7 @@ if(STUDIO_LIBSIMPLE_SOURCE_DIR)
   include(
     "${STUDIO_LIBSIMPLE_SOURCE_DIR}/cmake/LibsimpleRuntimeDeployment.cmake")
 else()
-  set(studio_components native_gui native_gui_script image Crypto)
+  set(studio_components native_gui native_gui_gpu native_gui_script image Crypto)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND studio_components native_gui_cef)
   elseif(WIN32)
@@ -158,8 +158,16 @@ if(studio_script_plugins)
               "$<TARGET_FILE_DIR:simple-studio-preview>/libsimple/plugins"
       VERBATIM)
     add_dependencies(studio-script-backends ${plugin})
-    install(FILES "$<TARGET_FILE:${plugin}>"
-            DESTINATION "${CMAKE_INSTALL_BINDIR}/libsimple/plugins")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND STUDIO_LIBSIMPLE_SOURCE_DIR)
+      get_target_property(studio_plugin_target ${plugin} ALIASED_TARGET)
+      set_property(TARGET ${studio_plugin_target} PROPERTY INSTALL_RPATH
+                   "$ORIGIN/../../../${CMAKE_INSTALL_LIBDIR}")
+      install(TARGETS ${studio_plugin_target}
+              LIBRARY DESTINATION "${CMAKE_INSTALL_BINDIR}/libsimple/plugins")
+    else()
+      install(FILES "$<TARGET_FILE:${plugin}>"
+              DESTINATION "${CMAKE_INSTALL_BINDIR}/libsimple/plugins")
+    endif()
   endforeach()
   if(TARGET libsimple::script_python_plugin AND Python3_STDLIB)
     get_filename_component(studio_python_home "${Python3_STDLIB}" DIRECTORY)
@@ -196,7 +204,7 @@ studio_configure_test(src/replay.hpp.in generated/replay.hpp)
 target_include_directories(simple-studio
                            PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(
-  simple-studio PRIVATE nlohmann_json::nlohmann_json libsimple::image
+  simple-studio PRIVATE nlohmann_json::nlohmann_json libsimple::image libsimple::native_gui_gpu
                         libsimple::crypto libsimple::ipc)
 set_target_properties(
   simple-studio simple-studio-preview
@@ -254,6 +262,7 @@ else()
     native_gui
     native_gui_script
     native_gui_cef
+    native_gui_gpu
     gpu
     runtime
     platform
@@ -265,7 +274,10 @@ else()
     core
     config
     plugin
+    script
     script_backend
+    remote
+    communication
     canvas_support
     node_graph_support
     dep_avoid
@@ -292,6 +304,26 @@ if(NOT STUDIO_LIBSIMPLE_SOURCE_DIR)
 endif()
 
 if(BUILD_TESTING)
+  if(STUDIO_LIBSIMPLE_SOURCE_DIR
+     AND TARGET libsimple::native_gui_gpu
+     AND TARGET libsimple::volk)
+    studio_executable(
+      studio-shared-canvas-tests
+      "${STUDIO_LIBSIMPLE_SOURCE_DIR}/tests/native_gui/shared_canvas_probe.cpp")
+    target_link_libraries(
+      studio-shared-canvas-tests PRIVATE libsimple::native_gui_gpu libsimple::ipc
+                                        nlohmann_json::nlohmann_json)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+      add_test(
+        NAME studio_shared_gpu_canvas
+        COMMAND
+          ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY
+          --unset=WAYLAND_SOCKET $<TARGET_FILE:studio-shared-canvas-tests>)
+    else()
+      add_test(NAME studio_shared_gpu_canvas COMMAND studio-shared-canvas-tests)
+    endif()
+    set_tests_properties(studio_shared_gpu_canvas PROPERTIES TIMEOUT 40)
+  endif()
   studio_executable(studio-level-preview examples/preview-project/host.cpp)
   target_link_libraries(studio-level-preview PRIVATE studio-preview-host)
   studio_executable(studio-project-tests tests/project_tests.cpp

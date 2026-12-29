@@ -1,6 +1,7 @@
 #include "workbench.hpp"
 #include "profile.hpp"
 #include "canvas_protocol.hpp"
+#include "canvas_texture.hpp"
 #include <libsimple/core/utils/uuid.hpp>
 #include <libsimple/core/encoding/utf8.hpp>
 #include <fstream>
@@ -53,9 +54,9 @@ namespace StudioProject
     void Workbench::stop_preview(str message)
     {
         preview.reset();
-        if (native_canvas && native_canvas->host())
+        if (native_canvas)
         {
-            (void)native_canvas->host()->detach();
+            native_canvas->set_connected(false);
         }
         canvas_ready = false;
         mounted.clear();
@@ -163,6 +164,11 @@ namespace StudioProject
         }
         if (editing && settings.host.empty())
         {
+            if (window.statistics().renderer_api == RenderApi::OpenGl)
+            {
+                preview_note("当前宿主使用 GL，尚不支持共享 GPU 画布；请使用支持 Vulkan 呈现的环境。");
+                return;
+            }
             if (!designing)
             {
                 select_view(true, false);
@@ -172,18 +178,9 @@ namespace StudioProject
                 preview->requested_mode = !*editing;
                 return;
             }
-            if (!native_canvas->host())
-            {
-                requested_canvas_mode = editing;
-                preview_note("正在准备中央画布");
-                return;
-            }
         }
         preview.reset();
-        if (native_canvas->host())
-        {
-            (void)native_canvas->host()->detach();
-        }
+        native_canvas->set_connected(false);
         if (index.imports_changed)
         {
             preview_note("导入已更改，请先保存并按 F5 重新读取项目");
@@ -191,8 +188,14 @@ namespace StudioProject
         }
         auto            session = std::make_unique<Preview>();
         std::error_code ec;
-        auto            dir = fs::temp_directory_path(ec) / ("studio-preview-" + Guid {}.to_string());
-        if (ec || !fs::create_directory(dir, ec))
+        auto            runtime_directory = ProcessRuntimeDirectory::open({"studio.preview"});
+        if (!runtime_directory)
+        {
+            preview_note("预览失败，无法创建用户私有运行目录：" + runtime_directory.error().message);
+            return;
+        }
+        auto dir = fs::path(runtime_directory->path().path()) / ("studio-preview-" + Guid {}.to_string());
+        if (!fs::create_directory(dir, ec))
         {
             preview_note("预览失败，无法创建临时目录");
             return;
@@ -212,10 +215,17 @@ namespace StudioProject
         if (editing)
         {
             options.arguments.push_back("--editor");
-            const auto handle = native_canvas->host()->native_handle();
-            options.arguments.insert(options.arguments.end(),
-                                     {"--parent", std::to_string(handle.window), "--parent-kind",
-                                      std::to_string(static_cast<unsigned>(handle.kind))});
+            session->texture_id    = "sc-" + Guid().to_string().substr(0, 8);
+            session->texture_scale = native_canvas->output_scale() * viewport->zoom();
+            options.arguments.insert(
+                options.arguments.end(),
+                {"--canvas", session->texture_id, "--canvas-scale", std::to_string(session->texture_scale)});
+            if (window.statistics().renderer_api == RenderApi::Software)
+            {
+                options.arguments.push_back("--software");
+            }
+            take(native_canvas->set_source(native_canvas->source() + 1));
+            native_canvas->set_connected(true);
             if (!*editing)
             {
                 options.arguments.push_back("--run");
@@ -321,7 +331,7 @@ namespace StudioProject
         }
         session->deadline = SteadyClock::now() + 10s;
         auto &runtime     = app.runtime();
-        auto  timer = runtime.scheduler()->schedule_every(100ms, PeriodicPolicy::FixedRateSkip, runtime.main_executor(),
+        auto  timer = runtime.scheduler()->schedule_every(16ms, PeriodicPolicy::FixedRateSkip, runtime.main_executor(),
                                                           [this]
                                                           {
                                                              poll_preview();
@@ -353,8 +363,21 @@ namespace StudioProject
 
     void Workbench::poll_preview()
     {
+        using namespace std::chrono_literals;
         auto           &session = *preview;
         std::error_code ec;
+        if (session.editing && session.ready)
+        {
+            const auto scale = native_canvas->output_scale() * viewport->zoom();
+            if (scale != session.texture_scale)
+            {
+                session.texture_scale = scale;
+                canvas_command({
+                    {"op",    "scale"},
+                    {"scale", scale  }
+                });
+            }
+        }
         for (auto &[file, stamp] : session.watched)
         {
             auto next = fs::last_write_time(file, ec);
@@ -471,14 +494,92 @@ namespace StudioProject
                 {
                     continue;
                 }
-                if (line.starts_with("NATIVE ") && session.editing)
+                if ((line.starts_with("TEXTURE ") || line.starts_with("PIXELS ")) && session.editing)
                 {
-                    const auto handle   = native_canvas->host()->native_handle();
-                    auto       attached = native_canvas->host()->attach({handle.kind, std::stoull(line.substr(7))});
-                    if (!attached)
+                    try
                     {
-                        stop_preview("无法嵌入画布：" + attached.error().message);
+                        const bool software = line.starts_with("PIXELS ");
+                        const auto serial   = std::stoull(line.substr(software ? 7 : 8));
+                        const auto file     = session.snapshot / ("texture-" + std::to_string(serial) + ".json");
+                        auto       info     = nlohmann::json::parse(std::ifstream(file));
+                        fs::remove(file);
+                        Gpu::SharedTexture texture;
+                        texture.info = info.at("texture").get<Gpu::SharedTextureInfo>();
+                        if (software)
+                        {
+                            const auto path = session.snapshot / ("pixels-" + std::to_string(serial));
+                            auto       data = std::make_shared<std::vector<std::byte>>();
+                            {
+                                MappedFile mapped(Path {path.native()});
+                                const auto bytes = u64(texture.info.width) * texture.info.height * 4;
+                                if (!mapped.is_opened() || !texture.info.width || !texture.info.height ||
+                                    texture.info.width > 8192 || texture.info.height > 8192 ||
+                                    bytes > 64u * 1024 * 1024 || mapped.size() != bytes)
+                                {
+                                    throw std::runtime_error("软件共享画布尺寸无效");
+                                }
+                                const auto *start = static_cast<const std::byte *>(mapped.data());
+                                data->assign(start, start + mapped.size());
+                            }
+                            fs::remove(path);
+                            for (size_t offset = 0; offset < data->size(); offset += 4)
+                            {
+                                const auto alpha = std::to_integer<unsigned>((*data)[offset + 3]);
+                                for (unsigned channel = 0; channel < 3; ++channel)
+                                {
+                                    (*data)[offset + channel] = std::byte(
+                                        alpha ? std::min(255u,
+                                                         (std::to_integer<unsigned>((*data)[offset + channel]) * 255 +
+                                                          alpha / 2) /
+                                                             alpha)
+                                              : 0);
+                                }
+                            }
+                            take(native_canvas->set_frame(native_canvas->source(), serial,
+                                                          {data, *data, texture.info.width, texture.info.height, 0, 0,
+                                                           size_t(texture.info.width) * 4},
+                                                          info.at("size").get<Point>()));
+                        }
+                        else
+                        {
+                            if (!session.texture_stream.open())
+                            {
+                                session.texture_stream = StudioCanvas::connect_texture(session.texture_id);
+                            }
+                            texture.memory = take(session.texture_stream.read_handle(SteadyClock::now() + 2s));
+                            take(import_canvas_texture(window, *native_canvas, native_canvas->source(), serial, texture,
+                                                       info.at("size").get<Point>()));
+                            u8 accepted = 1;
+                            if (take(session.texture_stream.write_some({&accepted, 1}, SteadyClock::now() + 2s)) != 1)
+                            {
+                                throw std::runtime_error("无法确认 GPU 画布");
+                            }
+                        }
+                        take(native_canvas->set_text_input(info.at("caret").get<std::optional<Rect>>()));
+                        take(native_canvas->set_semantics(
+                            serial, info.at("semantics").get<std::vector<ExternalSemanticNode>>()));
+                    }
+                    catch (const std::exception &error)
+                    {
+                        auto ended = session.child.poll();
+                        if (ended && *ended && !(*ended)->succeeded())
+                        {
+                            stop_preview(std::format("预览进程异常退出（{}），按 F7 重试", (*ended)->exit_code));
+                        }
+                        else
+                        {
+                            stop_preview("GPU 画布接入失败：" + str(error.what()));
+                        }
                         return;
+                    }
+                    continue;
+                }
+                if (line.starts_with("CLIPBOARD ") && session.editing)
+                {
+                    auto text = nlohmann::json::parse(line.substr(10)).get<str>();
+                    if (auto written = app.write_clipboard({.text = std::move(text)}); !written)
+                    {
+                        preview_note("画布剪贴板写入失败：" + written.error().message);
                     }
                     continue;
                 }
@@ -498,9 +599,12 @@ namespace StudioProject
                     auto local = window.inspect({.root = native_canvas->id()});
                     if (local && !local->nodes.empty() && session.frame && input.stamp == session.frame->stamp)
                     {
-                        const auto bounds = local->nodes.front().bounds;
-                        input.event.position.x += bounds.x;
-                        input.event.position.y += bounds.y;
+                        const auto bounds    = local->nodes.front().bounds;
+                        const auto factor    = bounds.width / session.frame->size.x;
+                        input.event.position = {bounds.x + input.event.position.x * factor,
+                                                bounds.y + input.event.position.y * factor};
+                        input.event.delta.x *= factor;
+                        input.event.delta.y *= factor;
                         input.event.root_position = input.event.position;
                         input.stamp               = canvas_stamp();
                         if (canvas_running())
@@ -593,10 +697,6 @@ namespace StudioProject
                     }
                     else
                     {
-                        if (native_canvas->host())
-                        {
-                            native_canvas->host()->release_focus();
-                        }
                         window.focus(structure->id());
                     }
                     if (current_design() && design_node)

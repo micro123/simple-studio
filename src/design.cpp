@@ -278,7 +278,7 @@ namespace StudioProject
         {
             map_canvas();
         }
-        else if (native_canvas->host())
+        else
         {
             start_preview(false, true, true);
         }

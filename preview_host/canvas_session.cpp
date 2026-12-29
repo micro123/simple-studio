@@ -9,7 +9,7 @@ using namespace Simple::NativeDesigner;
 namespace fs = std::filesystem;
 
 StudioPreview::CanvasSession::CanvasSession(Application &app, UiHost &page, const fs::path &snapshot, bool dark)
-    : window_(app.window()), page_(page), snapshot_(snapshot), colors_(fluent_palette(dark))
+    : window_(app.window()), app_(app), page_(page), snapshot_(snapshot), colors_(fluent_palette(dark))
 {
     page_.set_focusable(true);
     take(links_.add(window_.design_input.connect(
@@ -257,7 +257,7 @@ void StudioPreview::CanvasSession::sample()
     }
     auto sample =
         window_.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = page_.id()});
-    if (!sample || sample->truncated)
+    if (!sample || sample->truncated || sample->nodes.empty() || !sample->nodes.front().has_layout)
     {
         return;
     }
@@ -299,7 +299,7 @@ void StudioPreview::CanvasSession::sample()
     frame.stamp   = window_.preview_stamp();
     frame.running = running_;
     frame.picking = picking_;
-    // Native child coordinates are already scaled by its Viewbox; Studio only translates the origin.
+    // Geometry stays in worker dp; Studio applies viewport scale and translation.
     if (auto native = window_.native_window())
     {
         auto size  = native->size();
@@ -386,7 +386,93 @@ void StudioPreview::CanvasSession::update()
         fs::remove(path);
         ++command_;
         const auto op = message.at("op").get<str>();
-        if (op == "validate")
+        if (op == "input")
+        {
+            using namespace Platform;
+            const auto input = message.at("event").get<InputEvent>();
+            if (input.kind == InputEvent::Kind::Cancel)
+            {
+                window_.reset_external_input();
+                continue;
+            }
+            if (input.kind == InputEvent::Kind::Focus)
+            {
+                (void)window_.native_window()->focus();
+                take(window_.dispatch_external(event::FocusChanged {0, true}));
+                continue;
+            }
+            if (input.kind == InputEvent::Kind::Blur)
+            {
+                take(window_.dispatch_external(event::FocusChanged {0, false}));
+                continue;
+            }
+            std::optional<Event> event;
+            switch (input.kind)
+            {
+            case InputEvent::Kind::Move:
+                event = event::MouseMoved {
+                    0, input.position.x, input.position.y, input.delta.x, input.delta.y, input.modifiers};
+                break;
+            case InputEvent::Kind::Down:
+            case InputEvent::Kind::DoubleClick:
+            case InputEvent::Kind::Up:
+                event = event::MouseButtonChanged {0,
+                                                   input.button,
+                                                   input.kind != InputEvent::Kind::Up,
+                                                   input.position.x,
+                                                   input.position.y,
+                                                   input.clicks,
+                                                   input.modifiers};
+                break;
+            case InputEvent::Kind::Context:
+                take(window_.dispatch_external(
+                    event::MouseButtonChanged {0, 1, true, input.position.x, input.position.y, 1, input.modifiers}));
+                event = event::MouseButtonChanged {0, 1, false, input.position.x, input.position.y, 1, input.modifiers};
+                break;
+            case InputEvent::Kind::Wheel:
+                take(window_.dispatch_external(
+                    event::MouseMoved {0, input.position.x, input.position.y, 0, 0, input.modifiers}));
+                event = event::MouseWheel {0, -input.wheel.x, -input.wheel.y, true, input.modifiers};
+                break;
+            case InputEvent::Kind::Key:
+                event = event::KeyChanged {0, 0, input.key, 0, input.pressed, input.repeat, input.modifiers};
+                break;
+            case InputEvent::Kind::Text:
+                event = event::TextCommitted {0, input.text};
+                break;
+            case InputEvent::Kind::Composition:
+                event = event::TextComposition {0, input.text, input.selection_begin, input.selection_length};
+                break;
+            case InputEvent::Kind::PointerEnter:
+            case InputEvent::Kind::PointerLeave:
+                event = event::MouseEnterChanged {0, input.kind == InputEvent::Kind::PointerEnter, input.modifiers};
+                break;
+            default:
+                break;
+            }
+            if (event)
+            {
+                take(window_.dispatch_external(*event));
+            }
+        }
+        else if (op == "clipboard")
+        {
+            clipboard_ = message.at("text").get<str>();
+            take(app_.write_clipboard({.text = clipboard_}));
+        }
+        else if (op == "scale")
+        {
+            auto changed = window_.native_window()->set_offscreen_scale(message.at("scale").get<float>());
+            if (!changed)
+            {
+                notify("画布缩放未接纳：" + changed.error().message);
+            }
+        }
+        else if (op == "semantic")
+        {
+            (void)window_.perform_external_semantic(message.at("node").get<NodeId>(), message.at("focus").get<bool>());
+        }
+        else if (op == "validate")
         {
             auto result = validate(message.at("files").get<std::map<str, str>>());
             StudioCanvas::publish(snapshot_, "validation-" + std::to_string(message.at("request").get<u64>()) + ".json",
@@ -428,6 +514,11 @@ void StudioPreview::CanvasSession::update()
                                                                               : Visibility::Visible);
             }
         }
+    }
+    if (auto clipboard = app_.read_clipboard(); clipboard && clipboard->text != clipboard_)
+    {
+        clipboard_ = std::move(clipboard->text);
+        std::cout << "CLIPBOARD " << StudioCanvas::Json(clipboard_).dump() << std::endl;
     }
     const auto now = SteadyClock::now();
     if (now - sampled_ >= std::chrono::milliseconds(100))

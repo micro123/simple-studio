@@ -81,21 +81,39 @@ namespace StudioProject
     {
         take(NativeDesigner::register_preview_models());
         canvas        = add<UiHost>(*viewport, {.width = 640, .height = 360}, window);
-        native_canvas = add<NativeViewHost>(*canvas, {.width = 640, .height = 360});
+        native_canvas = add<ExternalView>(*canvas, {.width = 640, .height = 360});
         take(native_canvas->set_automation_id("ProjectCanvas"));
-        take(links.add(native_canvas->ready.connect(
-            [this]
+        take(links.add(native_canvas->forwarded.connect(
+            [this](const InputEvent &event)
             {
-                pending.push_back(
-                    [this]
+                const bool paste = event.kind == InputEvent::Kind::Key && event.pressed &&
+                                   ((event.key == Platform::Key::V &&
+                                     Platform::has_flag(event.modifiers, Platform::ModifierFlags::Control)) ||
+                                    (event.key == Platform::Key::Insert &&
+                                     Platform::has_flag(event.modifiers, Platform::ModifierFlags::Shift)));
+                if (paste || event.kind == InputEvent::Kind::Focus || event.kind == InputEvent::Kind::Context)
+                {
+                    if (auto clipboard = app.read_clipboard())
                     {
-                        if (designing && !preview && settings.host.empty())
-                        {
-                            auto editing = requested_canvas_mode.value_or(true);
-                            requested_canvas_mode.reset();
-                            start_preview(false, true, editing);
-                        }
-                    });
+                        canvas_command({
+                            {"op",   "clipboard"    },
+                            {"text", clipboard->text}
+                        });
+                    }
+                }
+                canvas_command({
+                    {"op",    "input"},
+                    {"event", event  }
+                });
+            })));
+        take(links.add(native_canvas->semantic_requested.connect(
+            [this](u64 node, ExternalSemanticAction action)
+            {
+                canvas_command({
+                    {"op",    "semantic"                             },
+                    {"node",  node                                   },
+                    {"focus", action == ExternalSemanticAction::Focus}
+                });
             })));
 
         guides = add<Guides>(grid, {.row = 2, .column = 0});
@@ -175,8 +193,8 @@ namespace StudioProject
                 }
             })));
         take(tree->set_factory(
-            [this, tree, tip, hint](const SequenceRow           &source,
-                                    Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
+            [this, tree, tip,
+             hint](const SequenceRow &source, Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
             {
                 const auto &item = tree_rows.at(source.source_row);
                 auto        row  = take(tree->make_list_row(source, snapshot->info(), item.caption,

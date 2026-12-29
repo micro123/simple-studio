@@ -10,8 +10,8 @@ target_include_directories(
   PRIVATE ../src)
 target_link_libraries(
   studio-preview-host
-  PUBLIC libsimple::native_gui libsimple::native_gui_script
-  PRIVATE nlohmann_json::nlohmann_json)
+  PUBLIC libsimple::native_gui libsimple::native_gui_script libsimple::native_gui_gpu
+  PRIVATE nlohmann_json::nlohmann_json libsimple::ipc)
 if(MSVC)
   target_compile_options(studio-preview-host PRIVATE /utf-8)
 endif()

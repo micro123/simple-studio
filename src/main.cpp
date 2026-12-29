@@ -3,6 +3,8 @@
 #include <libsimple/native_gui/fluent.hpp>
 #include <libsimple/native_gui/inspection_client.hpp>
 #include <libsimple/native_gui/automation_endpoint.hpp>
+#include <libsimple/native_gui/vulkan_backend.hpp>
+#include <libsimple/native_gui/gpu_controls.hpp>
 #include <libsimple/native_gui/selection.hpp>
 #include <libsimple/native_gui/tree.hpp>
 #include <libsimple/runtime/app/command_line.hpp>
@@ -1721,7 +1723,7 @@ try
             std::cerr << "工作台需要 --project 和 --entry，可用 --application 连接目标。\n";
             return 2;
         }
-        take(register_ui_controls());
+        take(register_gpu_controls());
         StudioProject::AssistantRuntime *assistant_context {};
 #ifdef STUDIO_ASSISTANT_BROWSER
         StudioProject::AssistantRuntime assistant_runtime(argc, argv);
@@ -1738,7 +1740,7 @@ try
             options.window.width                    = 1080;
             options.window.height                   = 740;
             options.window.size_constraints.minimum = {920, 560};
-            options.rendering                       = take(software_backend());
+            options.rendering                       = take(automatic_backend(take(vulkan_backend())));
             const auto font                         = take(resolve_system_font("sans-serif", U"项目源码"));
             options.default_font                    = Platform::Text::FontRegistration {.path       = font.path.to_string(),
                                                                                         .family     = "Studio UI",

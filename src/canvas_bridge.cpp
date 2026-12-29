@@ -135,6 +135,14 @@ namespace StudioProject
             return;
         }
         const bool first = !canvas_ready;
+        auto       sample =
+            canvas_sample({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = canvas->id()});
+        if (!sample)
+        {
+            canvas_ready = false;
+            return;
+        }
+        design_tree = std::move(*sample);
         mounted.clear();
         hit_nodes.clear();
         for (const auto &node : frame.nodes)
@@ -158,12 +166,6 @@ namespace StudioProject
         }
         design_generation = frame.stamp.dependencies;
         canvas_ready      = true;
-        auto sample =
-            canvas_sample({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = canvas->id()});
-        if (sample)
-        {
-            design_tree = std::move(*sample);
-        }
         if (first)
         {
             if (!canvas_running())
@@ -219,11 +221,15 @@ namespace StudioProject
         {
             return result;
         }
+        if (!placement->nodes.front().has_layout)
+        {
+            return std::unexpected(Error {ErrorKind::Stale, "studio.canvas", 0, "等待画布成功布局"});
+        }
         const auto bounds = placement->nodes.front().bounds, clip = placement->nodes.front().clip;
+        const auto factor    = bounds.width / preview->frame->size.x;
         auto       translate = [&](Rect r)
         {
-            r.x += bounds.x;
-            r.y += bounds.y;
+            r = {bounds.x + r.x * factor, bounds.y + r.y * factor, r.width * factor, r.height * factor};
             return r;
         };
         auto source = [&](UiSourceLocation &location)
@@ -308,15 +314,15 @@ namespace StudioProject
         }
         auto result = *node->geometry;
         auto sample = window.inspect({.root = native_canvas->id()});
-        if (!sample || sample->nodes.empty())
+        if (!sample || sample->nodes.empty() || !sample->nodes.front().has_layout)
         {
             return std::unexpected(Error {ErrorKind::Stale, "studio.canvas", 0, "画布未呈现"});
         }
-        auto bounds    = sample->nodes.front().bounds;
-        auto translate = [&](Rect &r)
+        auto       bounds    = sample->nodes.front().bounds;
+        const auto factor    = bounds.width / preview->frame->size.x;
+        auto       translate = [&](Rect &r)
         {
-            r.x += bounds.x;
-            r.y += bounds.y;
+            r = {bounds.x + r.x * factor, bounds.y + r.y * factor, r.width * factor, r.height * factor};
         };
         translate(result.content);
         translate(result.clip);
@@ -329,6 +335,8 @@ namespace StudioProject
             translate(r);
         }
         result.stamp = canvas_stamp();
+        result.local_scale.x *= factor;
+        result.local_scale.y *= factor;
         return result;
     }
 
@@ -356,8 +364,10 @@ namespace StudioProject
             {
                 return {};
             }
-            bounds->x -= sample->nodes.front().bounds.x;
-            bounds->y -= sample->nodes.front().bounds.y;
+            const auto area   = sample->nodes.front().bounds;
+            const auto factor = preview->frame->size.x / area.width;
+            *bounds           = {(bounds->x - area.x) * factor, (bounds->y - area.y) * factor, bounds->width * factor,
+                                 bounds->height * factor};
         }
         canvas_command({
             {"op",     "outline"                                                          },
@@ -393,10 +403,6 @@ namespace StudioProject
         });
         if (pick)
         {
-            if (native_canvas->host())
-            {
-                native_canvas->host()->release_focus();
-            }
             window.focus(structure->id());
         }
         else

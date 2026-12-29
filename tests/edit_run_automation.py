@@ -1,4 +1,4 @@
-"""Windows acceptance for isolated edit/run, live property persistence and crash recovery."""
+"""Acceptance for isolated edit/run, live property persistence and crash recovery."""
 
 import argparse
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from PIL import Image
+from PIL import Image, ImageGrab
 from native_gui_automation import Client
 
 
@@ -41,6 +41,39 @@ def capture(window, output, name):
     Image.frombytes("RGBA", (meta["width"], meta["height"]), pixels).save(
         output / (name + ".png")
     )
+    # The shared canvas must appear in the framework capture. Keep desktop
+    # composition too, including clipping, focus and host chrome.
+    if os.environ.get("STUDIO_TEST_COMPOSITOR_CONTROL") and os.environ.get("ZCOMPSOCK"):
+        subprocess.run(
+            [
+                os.environ["STUDIO_TEST_COMPOSITOR_CONTROL"],
+                "-s",
+                os.environ["ZCOMPSOCK"],
+                "screenshot path=" + str(output / (name + "-desktop.png")),
+            ],
+            check=True,
+            timeout=8,
+            stdout=subprocess.DEVNULL,
+        )
+    elif os.name != "nt" and os.environ.get("LIBSIMPLE_PLATFORM_BACKEND") == "x11":
+        ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).save(
+            output / (name + "-desktop.png")
+        )
+    elif os.environ.get("LIBSIMPLE_PLATFORM_BACKEND") == "wayland" and os.environ.get(
+        "NIRI_SOCKET"
+    ):
+        subprocess.run(
+            [
+                "niri",
+                "msg",
+                "action",
+                "screenshot-window",
+                "--path",
+                str(output / (name + "-desktop.png")),
+            ],
+            check=True,
+            timeout=8,
+        )
 
 
 def make_project(output, light, language):
@@ -106,11 +139,19 @@ class Counter(Model):
     return project
 
 
-def exercise(studio, devtools, directory, light, language):
+def exercise(
+    studio,
+    devtools,
+    directory,
+    light,
+    language,
+    native_input=False,
+    initialize_input=None,
+):
     output = directory / (language + ("-light" if light else "-dark"))
     output.mkdir(parents=True, exist_ok=True)
     project = make_project(output, light, language)
-    app_id = "studio-integrated-" + language + str(light) + "-" + str(os.getpid())
+    app_id = "se-" + language[0] + str(int(light)) + "-" + str(os.getpid())
     args = [
         str(studio),
         "--project",
@@ -134,7 +175,13 @@ def exercise(studio, devtools, directory, light, language):
     try:
         parent = connect(app_id, devtools, process)
         (workbench,) = parent.windows()
-        workbench.find_one(automation_id="EditSession").click()
+        workbench.layout_stable()
+        native_keyboard = (
+            initialize_input(process.pid, workbench) if initialize_input else None
+        )
+        source = workbench.find_one(automation_id="source:Main.gui")
+        source.focus()
+        source.key(296, 2)
         workbench.locator(automation_id="PreviewStatus").wait(
             lambda n: "预览已显示" in n["value"], timeout=15
         )
@@ -143,6 +190,49 @@ def exercise(studio, devtools, directory, light, language):
 
         def control(name):
             return window.find_one(automation_id=name)
+
+        def xdo(*args):
+            if native_keyboard and args[0] in ("key", "type", "mousemove"):
+                native_keyboard(*args)
+                return ""
+            return subprocess.check_output(
+                ["xdotool", *map(str, args)], text=True, timeout=8
+            ).strip()
+
+        def native_click(element, parent_window=False):
+            xid = xdo(
+                "search",
+                "--name",
+                "^Simple Studio - Project$",
+            ).splitlines()[-1]
+            x, y, width, height = element.describe()["bounds"]
+            if not parent_window:
+                cx, cy, cw, ch = workbench.find_one(
+                    automation_id="ProjectCanvas"
+                ).describe()["bounds"]
+                x, y, width, height = (
+                    cx + x * cw / 480,
+                    cy + y * ch / 360,
+                    width * cw / 480,
+                    height * ch / 360,
+                )
+            xdo(
+                "mousemove",
+                "--window",
+                xid,
+                round(x + width / 2),
+                round(y + height / 2),
+                "click",
+                1,
+            )
+
+        def host_write_text(element, value):
+            if not native_input:
+                write_text(workbench, element, value)
+                return
+            native_click(element, parent_window=True)
+            xdo("key", "ctrl+a")
+            xdo("type", "--clearmodifiers", "--delay", "20", value)
 
         def source(file="Main.gui"):
             return workbench.find_one(automation_id="source:" + file)
@@ -155,13 +245,19 @@ def exercise(studio, devtools, directory, light, language):
 
         def property_edit(name, value):
             search = workbench.find_one(automation_id="AttributeSearch")
-            write_text(workbench, search, name)
+            host_write_text(search, name)
             workbench.locator(automation_id="Properties").wait("enabled", timeout=12)
             field = workbench.locator(automation_id="value." + name).wait(
                 "enabled", timeout=12
             )
-            write_text(workbench, field, value)
-            field.key(257)
+            host_write_text(field, value)
+            if native_input:
+                native_click(
+                    workbench.find_one(automation_id="ApplyAttribute"),
+                    parent_window=True,
+                )
+            else:
+                field.key(257)
 
         assert not any(
             n["automation_id"].startswith("Session") for n in window.snapshot()["nodes"]
@@ -171,8 +267,13 @@ def exercise(studio, devtools, directory, light, language):
         capture(workbench, output, "edit-workbench")
         capture(window, output, "edit-canvas")
         select("Advance · Button")
+        original_width = workbench.find_one(automation_id="ProjectCanvas").describe()[
+            "bounds"
+        ][2]
         workbench.find_one(automation_id="ZoomIn").click()
-        window.locator(automation_id="Advance").wait(lambda n: n["bounds"][2] > 170)
+        workbench.locator(automation_id="ProjectCanvas").wait(
+            lambda n: n["bounds"][2] > original_width * 1.2
+        )
         window.layout_stable()
         control("Advance").click()
         workbench.locator(automation_id="SelectionLabel").wait(
@@ -181,13 +282,18 @@ def exercise(studio, devtools, directory, light, language):
         assert control("Counter").describe()["value"] == "0"
         window.layout_stable()
         workbench.find_one(automation_id="ZoomOut").click()
-        window.locator(automation_id="Advance").wait(lambda n: n["bounds"][2] < 150)
+        workbench.locator(automation_id="ProjectCanvas").wait(
+            lambda n: n["bounds"][2] < original_width * 1.05
+        )
         # Existing canvas gestures consume the worker's exact layout; no local project controls exist.
         workbench.layout_stable()
         print("integrated edit mounted and scaled picking passed", flush=True)
         workbench.find_one(automation_id="Preview").click()
         workbench.locator(automation_id="PickElement").wait("enabled", timeout=12)
-        control("Advance").click()
+        if native_input:
+            native_click(control("Advance"))
+        else:
+            control("Advance").click()
         window.locator(automation_id="Counter").wait(
             lambda n: n["value"] == "1", timeout=10
         )
@@ -195,15 +301,58 @@ def exercise(studio, devtools, directory, light, language):
             assert not workbench.find_one(automation_id=name).info["enabled"], name
         workbench.find_one(automation_id="ProjectCanvas").focus()
         draft = control("Draft")
-        write_text(window, draft, "Unsaved runtime input")
+        if native_input:
+            native_click(draft)
+            workbench.until(
+                lambda _: workbench.find_one(automation_id="ProjectCanvas").describe()[
+                    "text_input_ready"
+                ]
+            )
+            xdo("key", "ctrl+a")
+            xdo("type", "--clearmodifiers", "--delay", "20", "Unsaved runtime input")
+            window.locator(automation_id="Draft").wait(
+                lambda n: n["value"] == "Unsaved runtime input"
+            )
+        else:
+            draft.focus()
+            canvas_input = workbench.find_one(automation_id="ProjectCanvas")
+            canvas_input.focus()
+            workbench.until(lambda _: canvas_input.describe()["text_input_ready"])
+            canvas_input.key(65, 2)
+            canvas_input.text("跨进程文字输入")
+            window.locator(automation_id="Draft").wait(
+                lambda n: n["value"] == "跨进程文字输入"
+            )
+            canvas_input.key(65, 2)
+            canvas_input.text("Unsaved runtime input")
+            window.locator(automation_id="Draft").wait(
+                lambda n: n["value"] == "Unsaved runtime input"
+            )
         draft_id = draft.info["node"]
-        draft.key(295)
+        if native_input:
+            xdo("key", "F6")
+        else:
+            workbench.find_one(automation_id="ProjectCanvas").key(295)
         workbench.until(
             lambda sample: any(
                 n["focused"] and n["automation_id"] != "ProjectCanvas"
                 for n in sample["nodes"]
             )
         )
+        if native_input:
+            parent_xid = xdo(
+                "search", "--name", "^Simple Studio - Project$"
+            ).splitlines()[-1]
+            # A real shortcut must reach the workbench after F6; checking the
+            # exact XID would reject its legitimate text-input receiver window.
+            xdo("key", "ctrl+shift+p")
+            workbench.locator(automation_id="Status").wait(
+                lambda n: n["value"] == "命令面板"
+            )
+            xdo("key", "Escape")
+            # Subsequent property operations use the parent automation endpoint;
+            # move the OS pointer back as a real property-panel click would.
+            xdo("mousemove", "--window", parent_xid, "950", "170")
         workbench.find_one(automation_id="PickElement").click()
         # A picked click must select without invoking the script action.
         time.sleep(0.3)
@@ -263,9 +412,7 @@ def exercise(studio, devtools, directory, light, language):
         capture(workbench, output, "runtime-workbench")
         capture(window, output, "runtime-canvas")
         select("Counter · TextBlock")
-        write_text(
-            workbench, workbench.find_one(automation_id="AttributeSearch"), "Text"
-        )
+        host_write_text(workbench.find_one(automation_id="AttributeSearch"), "Text")
         bound = workbench.locator(automation_id="value.Text").wait("visible")
         assert bound.info["read_only"] or not bound.info["enabled"], bound.info
         control("BadgeText").click()
@@ -392,6 +539,11 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--language", choices=("lua", "python"), default="lua")
     parser.add_argument("--light", action="store_true")
+    parser.add_argument(
+        "--native-input",
+        action="store_true",
+        help="Use real X11 pointer and keyboard for runtime input at 96 DPI",
+    )
     args = parser.parse_args()
     exercise(
         args.studio.resolve(),
@@ -399,4 +551,5 @@ if __name__ == "__main__":
         args.output.resolve(),
         args.light,
         args.language,
+        args.native_input,
     )

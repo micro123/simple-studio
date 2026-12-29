@@ -72,9 +72,9 @@ def check_invalid_inputs(host, root):
             check=False,
         )
         output = result.stdout.decode("utf-8")
-        assert result.returncode == 1 and reason in output and "READY" not in output, (
-            output
-        )
+        assert (
+            result.returncode == 1 and reason in output and "READY" not in output
+        ), output
 
     rejected("../Outside.gui", "需要项目内")
     for bad, reason in [
@@ -134,7 +134,8 @@ def exercise(exe, root, font):
         wait("预览已显示    Main  520 × 288 dp  zh-CN")
         window, pid = preview_window(log)
         assert pid != process.pid and win32gui.IsWindowVisible(window)
-        assert len(list(root.glob("studio-preview-*"))) == 1
+        # Preview snapshots and forwarded input belong to the private runtime directory.
+        assert not list(root.glob("studio-preview-*"))
         # Select the second file, then use the outline to edit the custom type.
         view.click(98, 166)
         wait("file=Meter.gui range=0-0")

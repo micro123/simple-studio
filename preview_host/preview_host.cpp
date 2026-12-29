@@ -1,5 +1,6 @@
 #include "preview_host.hpp"
 #include "canvas_session.hpp"
+#include "canvas_texture.hpp"
 #include "script_session.hpp"
 #include <libsimple/native_gui/automation_endpoint.hpp>
 #include "source.hpp"
@@ -7,10 +8,13 @@
 #include "widgets.hpp"
 #include <libsimple/native_gui/preview_settings.hpp>
 #include <libsimple/native_gui/ui_catalog.hpp>
+#include <libsimple/native_gui/vulkan_backend.hpp>
+#include <libsimple/native_gui/gpu_controls.hpp>
 #include <libsimple/platform/system_font.hpp>
 #include <libsimple/runtime/app/command_line.hpp>
 #include <iostream>
 #include <fstream>
+#include <cstring>
 
 using namespace StudioUi;
 using namespace Simple::NativeDesigner;
@@ -26,8 +30,9 @@ try
 {
     str               directory, project, page;
     bool              alternate {}, editor_mode {}, running {};
-    str               automation, parent;
-    unsigned          parent_kind {};
+    str               automation, canvas_id;
+    float             canvas_scale {1};
+    bool              software {};
     CommandLineParser parser;
     take(parser.add_option("snapshot", directory, 's', "DIR", "工作台临时快照"));
     take(parser.add_option("project", project, 'p', "DIR", "项目资源目录"));
@@ -36,8 +41,9 @@ try
     take(parser.add_flag("editor", editor_mode, 0, "工作台中央画布会话"));
     take(parser.add_flag("run", running, 0, "以运行模式开始会话"));
     take(parser.add_option("automation", automation, 0, "ID", "显式开放本机会话自动化"));
-    take(parser.add_option("parent", parent, 0, "HANDLE", "中央画布区域"));
-    take(parser.add_option("parent-kind", parent_kind, 0, "KIND", "画布后端"));
+    take(parser.add_option("canvas", canvas_id, 0, "ID", "共享 GPU 画布会话"));
+    take(parser.add_option<float>("canvas-scale", canvas_scale, 0, "SCALE", "画布像素比例"));
+    take(parser.add_flag("software", software, 0, "宿主没有 GPU 后端，使用软件画布"));
     bool force_dark {}, force_light {};
     str  sample_mode;
     str  language;
@@ -59,7 +65,7 @@ try
         throw std::runtime_error("需要项目内的入口文件");
     }
     const auto source = take(StudioSource::resolve(snapshot, Path {(snapshot / entry).native()}));
-    take(register_ui_controls());
+    take(register_gpu_controls());
     take(register_preview_models());
     auto document = take(UiDocument::load(Path {source.native()}));
     auto frozen   = take(document.freeze_imports(
@@ -139,16 +145,22 @@ try
         {
             throw std::runtime_error("自定义包装宿主尚不支持编辑会话");
         }
-        if (parent.empty())
+        if (canvas_id.empty())
         {
             throw std::runtime_error("编辑与运行会话需要 Studio 画布");
         }
-        options.window.native_child_parent =
-            Platform::ExternalParent {static_cast<Platform::NativeHandleKind>(parent_kind), parent};
-        options.window.style   = Platform::WindowStyle::Bare;
-        options.window.visible = true;
+        options.platform.offscreen_scale = canvas_scale;
+        options.window.style             = Platform::WindowStyle::Bare;
+        options.window.visible           = true;
     }
-    options.rendering = take(software_backend());
+    options.rendering = software      ? take(software_backend())
+                        : editor_mode ? take(vulkan_backend())
+                                      : take(automatic_backend(take(vulkan_backend())));
+    std::unique_ptr<StudioCanvas::TextureServer> textures;
+    if (editor_mode && !software)
+    {
+        textures = std::make_unique<StudioCanvas::TextureServer>(canvas_id);
+    }
     FontSource font;
     if (config.contains("font_file"))
     {
@@ -220,11 +232,6 @@ try
                 editor->loaded(frozen);
             }
             current = live->component();
-        }
-        if (editor)
-        {
-            const auto handle = window.native_window()->native_handle();
-            std::cout << "NATIVE " << handle.window << std::endl;
         }
         auto script          = std::make_shared<ScriptSession>();
         auto active_document = frozen;
@@ -388,9 +395,110 @@ try
         };
         auto displayed = sources(frozen);
         bool announced = false;
-        str  refreshed;
-        bool check    = false;
-        auto timer    = take(app->runtime().scheduler()->schedule_every(std::chrono::milliseconds(100),
+        auto announce  = [&]
+        {
+            if (announced || !failure.empty())
+            {
+                return;
+            }
+            announced = true;
+            for (const auto &name : extra)
+            {
+                std::cout << "CONTROL " << name << '\n';
+            }
+            std::cout << "READY " << component << "  " << settings.width << " × " << settings.height << " dp  "
+                      << settings.language << "  " << font.path.filename() << (alternate ? "  B" : "  A")
+                      << (dark ? "  深色" : "  浅色")
+                      << (editor ? (software ? "  软件画布（宿主无 GPU 后端）" : "  共享 GPU 画布") : "") << std::endl;
+        };
+        str                         refreshed;
+        bool                        check = false;
+        u64                         texture_frame {};
+        std::optional<ScreenshotId> software_capture;
+        auto                        texture_update = take(app->updating.connect(
+            [&]
+            {
+                if (!editor || !failure.empty() || !window.submitted_frames())
+                {
+                    return;
+                }
+                try
+                {
+                    std::optional<Screenshot> pixels;
+                    if (software)
+                    {
+                        if (!software_capture)
+                        {
+                            if (window.submitted_frames() != texture_frame)
+                            {
+                                software_capture = take(window.request_screenshot());
+                            }
+                            return;
+                        }
+                        pixels = take(window.take_screenshot(*software_capture));
+                        if (!pixels)
+                        {
+                            return;
+                        }
+                        software_capture.reset();
+                    }
+                    else if (window.submitted_frames() == texture_frame)
+                    {
+                        return;
+                    }
+                    std::optional<Gpu::SharedTexture> texture;
+                    if (!software)
+                    {
+                        texture = take(export_canvas_texture(window));
+                    }
+                    const auto                        size = window.native_window()->size();
+                    std::vector<ExternalSemanticNode> semantics;
+                    for (const auto &node : window.semantics())
+                    {
+                        semantics.push_back({node.id, node.parent, node.role, node.name, node.value, node.bounds,
+                                             node.enabled, node.focused, node.focusable, node.invokable,
+                                             node.editable});
+                    }
+                    texture_frame = window.submitted_frames();
+                    auto info     = texture ? texture->info : Gpu::SharedTextureInfo {};
+                    if (pixels)
+                    {
+                        info.width         = pixels->pixels.width;
+                        info.height        = pixels->pixels.height;
+                        const auto    file = snapshot / ("pixels-" + std::to_string(texture_frame));
+                        const auto   &data = pixels->pixels.pixels;
+                        // File-backed shared pages are immutable after notification; the consumer removes this frame.
+                        std::ofstream output(file, std::ios::binary);
+                        output.seekp(std::streamoff(data.size() - 1));
+                        output.put('\0');
+                        output.close();
+                        MappedFile mapped(Path {file.native()}, MappedFile::eReadWrite);
+                        if (!mapped.is_opened())
+                        {
+                            throw std::runtime_error("无法映射软件画布");
+                        }
+                        std::memcpy(mapped.data(), data.data(), data.size());
+                    }
+                    StudioCanvas::publish(snapshot, "texture-" + std::to_string(texture_frame) + ".json",
+                                          {
+                                              {"texture",   info                                },
+                                              {"size",      Point {float(size.x), float(size.y)}},
+                                              {"caret",     window.external_text_input_area()   },
+                                              {"semantics", semantics                           }
+                    });
+                    std::cout << (software ? "PIXELS " : "TEXTURE ") << texture_frame << std::endl;
+                    if (texture)
+                    {
+                        textures->send(*texture);
+                    }
+                    announce();
+                }
+                catch (const std::exception &error)
+                {
+                    fail(Error {ErrorKind::Io, "studio.gpu-canvas", 0, error.what()});
+                }
+            }));
+        auto timer    = take(app->runtime().scheduler()->schedule_every(std::chrono::milliseconds(16),
                                                                         PeriodicPolicy::FixedRateSkip,
                                                                         app->runtime().main_executor(),
                                                                         [&]
@@ -522,18 +630,10 @@ try
                 {
                     std::cout << "SHOWN " << std::exchange(refreshed, {}) << std::endl;
                 }
-                if (announced || !failure.empty())
+                if (!editor)
                 {
-                    return;
+                    announce();
                 }
-                announced = true;
-                for (const auto &name : extra)
-                {
-                    std::cout << "CONTROL " << name << '\n';
-                }
-                std::cout << "READY " << component << "  " << settings.width << " × " << settings.height << " dp  "
-                          << settings.language << "  " << font.path.filename() << (alternate ? "  B" : "  A")
-                          << (dark ? "  深色" : "  浅色") << std::endl;
             }));
 
         take(app->run());

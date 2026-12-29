@@ -1,4 +1,6 @@
 #pragma once
+#include <libsimple/native_gui/external_view.hpp>
+#include <libsimple/ipc/stream.hpp>
 #include "project_properties.hpp"
 #include <libsimple/native_gui/property_grid.hpp>
 #include "selection_properties.hpp"
@@ -154,6 +156,9 @@ namespace StudioProject
             bool                  ready {}, stale {}, alternate {}, canvas_state {}, live {}, in_flight {};
             std::optional<bool>   editing, requested_mode;
             u64                   command {};
+            str                   texture_id;
+            IpcStream             texture_stream;
+            float                 texture_scale {};
             std::shared_ptr<StudioCanvas::Frame> frame;
 
             struct Edit
@@ -273,6 +278,7 @@ namespace StudioProject
 
         std::vector<WorkbenchAction>                actions;
         std::vector<str>                            recent_files;
+        std::vector<str>                            project_files;
         void                                        quick_open(const str &kind);
         void                                        open_local(str name, str member = {});
         void                                        disk_changes(bool reload);
@@ -411,8 +417,7 @@ namespace StudioProject
         void                            show_origin(const SelectionProperty &field);
         void                            follow_origin();
         UiHost                         *canvas {};
-        NativeViewHost                 *native_canvas {};
-        std::optional<bool>             requested_canvas_mode;
+        ExternalView                   *native_canvas {};
         bool                            canvas_running() const;
         void                            canvas_command(const nlohmann::json &);
         void                            canvas_frame(u64 serial);

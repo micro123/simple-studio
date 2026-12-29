@@ -1,6 +1,8 @@
 #pragma once
 #include <libsimple/native_gui/diagnostics.hpp>
 #include <libsimple/native_gui/source_inspector.hpp>
+#include <libsimple/native_gui/external_view.hpp>
+#include <libsimple/gpu/shared_texture.hpp>
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <fstream>
@@ -111,9 +113,16 @@ namespace Simple::NativeGui
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PreviewStamp, revision, dependencies, frame)
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PreviewLayout, node, stamp, flow, content, clip, local_scale, columns, rows)
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(InputEvent, kind, position, key, modifiers, pressed, wheel, source, button,
-                                       clicks, root_position, delta, repeat)
+                                       clicks, root_position, delta, repeat, text, selection_begin, selection_length)
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PreviewInput, event, hit, stamp, handle)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ExternalSemanticNode, id, parent, role, name, value, bounds, enabled, focused,
+                                       focusable, invokable, editable)
 } // namespace Simple::NativeGui
+
+namespace Simple::Gpu
+{
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(SharedTextureInfo, device_uuid, width, height, memory_type, allocation_size)
+}
 
 namespace StudioCanvas
 {

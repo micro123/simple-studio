@@ -76,12 +76,20 @@ set(STUDIO_ASSISTANT_WAYLAND_INPUT_DRIVER
     "${STUDIO_WAYLAND_INPUT_DRIVER}"
     CACHE
       FILEPATH
-      "Native Wayland input driver for the private Niri assistant acceptance test"
+      "Native Wayland input driver for private assistant acceptance"
 )
+set(STUDIO_ASSISTANT_WAYLAND_COMPOSITOR
+    ""
+    CACHE FILEPATH "Hardware-capable private Wayland compositor for GPU Studio tests")
+set(STUDIO_ASSISTANT_WAYLAND_CONTROLLER
+    ""
+    CACHE FILEPATH "Controller for the private Wayland compositor")
 if(BUILD_TESTING
    AND STUDIO_LIBSIMPLE_SOURCE_DIR
    AND LIBSIMPLE_PLATFORM_WAYLAND
-   AND STUDIO_ASSISTANT_WAYLAND_INPUT_DRIVER)
+   AND STUDIO_ASSISTANT_WAYLAND_INPUT_DRIVER
+   AND STUDIO_ASSISTANT_WAYLAND_COMPOSITOR
+   AND STUDIO_ASSISTANT_WAYLAND_CONTROLLER)
   add_test(
     NAME studio_assistant_dock_wayland
     COMMAND
@@ -90,7 +98,9 @@ if(BUILD_TESTING
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/assistant_dock_x11.py"
       "$<TARGET_FILE:simple-studio>" "${STUDIO_LIBSIMPLE_SOURCE_DIR}"
       "${CMAKE_CURRENT_BINARY_DIR}/assistant-wayland-artifacts" --wayland
-      --input-driver "${STUDIO_ASSISTANT_WAYLAND_INPUT_DRIVER}")
+      --input-driver "${STUDIO_ASSISTANT_WAYLAND_INPUT_DRIVER}"
+      --compositor "${STUDIO_ASSISTANT_WAYLAND_COMPOSITOR}"
+      --controller "${STUDIO_ASSISTANT_WAYLAND_CONTROLLER}")
   set_tests_properties(
     studio_assistant_dock_wayland PROPERTIES TIMEOUT 150 RESOURCE_LOCK
                                              studio_x11 LABELS wayland)

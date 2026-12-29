@@ -1,5 +1,9 @@
 # 工作台中的外部编辑与运行画布
 
+当前中央画布传输方案见[共享 GPU 画布设计](design/shared-gpu-canvas.md)。普通页面改用完整离屏
+Window、GPU 外部内存和 ExternalView，替代本文初始实现的原生子窗口接合。
+本文原有 Windows 结果属于下述历史基线，不能作为新版共享纹理路径的 Windows 验收。
+
 实现基线为 Studio `74d9787`、libsimple `ede2f3e2` 加本次改动。本次验收平台为 Windows。
 
 ## 界面与状态
@@ -71,3 +75,11 @@ Studio 沿当前文档摘要和声明范围映射选区，不按名称猜测，�
 
 复跑命令与结果见[验收记录](reviews/integrated-edit-run-windows.md)。
 运行产物输出到已忽略的 `build-windows-embed/`，需要复跑生成，不随文档交付。
+
+## Linux 验收补充：系统文字焦点
+
+真实 X11 输入的焦点检查须识别系统文字输入接收子窗，不能要求焦点 XID 严格等于工作台顶层。F6 返回需同时验证工作台逻辑焦点，并用真实键盘打开工作台命令面板，再继续编辑工作台属性。焦点接收子窗不代表新业务窗口，不为满足测试而改变正式文字输入合同。
+
+## Linux 验证
+
+2026-12-29 的[Linux 验收记录](reviews/integrated-edit-run-linux.md)通过 X11 的通用编辑／运行、真实键鼠与安装版专项；原生 Wayland 中央画布尚不支持，7 项既有回归仍失败，因此没有判定 Linux 全部验收通过。
