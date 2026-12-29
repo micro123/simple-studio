@@ -731,8 +731,7 @@ namespace StudioProject
                         const bool software = line.starts_with("PIXELS ");
                         const auto serial   = std::stoull(line.substr(software ? 7 : 8));
                         const auto file     = session.snapshot / ("texture-" + std::to_string(serial) + ".json");
-                        auto       info     = nlohmann::json::parse(std::ifstream(file));
-                        fs::remove(file);
+                        auto               info     = StudioCanvas::consume(file);
                         Gpu::SharedTexture texture;
                         texture.info = info.at("texture").get<Gpu::SharedTextureInfo>();
                         if (software)

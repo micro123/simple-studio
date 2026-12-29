@@ -1,4 +1,5 @@
 #pragma once
+#include <libsimple/core/io/mapped_file.hpp>
 #include <libsimple/native_gui/diagnostics.hpp>
 #include <libsimple/native_gui/source_inspector.hpp>
 #include <libsimple/native_gui/external_view.hpp>
@@ -147,6 +148,24 @@ namespace StudioCanvas
         bool                               running {}, picking {};
     };
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Frame, stamp, sources, nodes, size, running, picking)
+
+    // A renamed message can already be visible while the publisher still holds
+    // the rename handle. MappedFile shares delete access on Windows.
+    inline Json consume(const std::filesystem::path &path)
+    {
+        Json message;
+        {
+            const Simple::MappedFile file(Simple::Path {path.native()});
+            if (!file.is_opened())
+            {
+                throw std::runtime_error("无法读取画布消息 " + path.filename().string());
+            }
+            const auto *first = static_cast<const char *>(file.data());
+            message           = Json::parse(first, first + file.size());
+        }
+        std::filesystem::remove(path);
+        return message;
+    }
 
     inline void publish(const std::filesystem::path &directory, const std::string &name, const Json &value)
     {

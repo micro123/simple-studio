@@ -46,11 +46,21 @@ def run(args):
                                  "panes": [doc], "active": doc}]}}],
     }
     workspace = output / "restore.workspace"
-    workspace.write_text(json.dumps({
-        "format": "simple-studio.workspace", "project": str(project), "entry": "Main.gui",
-        "host": "", "candidate": "", "light": False, "active": "Main.gui", "documents": ["Main.gui"],
-        "tools_open": True, "layout": layout,
-    }))
+    workspace.write_text(
+        json.dumps(
+            {
+                "format": "simple-studio.workspace",
+                "project": str(project),
+                "entry": "Main.gui",
+                "host": "",
+                "candidate": "",
+                "light": False,
+                "active": "Main.gui",
+                "documents": ["Main.gui"],
+                "layout": layout,
+            }
+        )
+    )
     env = dict(os.environ, XDG_STATE_HOME=str(output / "state"),
                XDG_CONFIG_HOME=str(output / "config"), LIBSIMPLE_PLATFORM_BACKEND="x11")
     if args.resume_last:
@@ -79,6 +89,9 @@ def run(args):
                 print("opening", name, flush=True)
                 window.find_one(node=rows[0]["node"]).click()
                 try:
+                    if name.endswith(".gui"):
+                        window.locator(automation_id="Artboard").wait("visible")
+                        window.find_one(automation_id="SplitView").invoke()
                     window.locator(automation_id="source:" + name).wait("visible")
                 except TimeoutError:
                     capture(window, output, "open-failed")

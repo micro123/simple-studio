@@ -73,7 +73,6 @@ namespace StudioProject
         candidate                 = path("candidate");
         light                     = data.at("light").get<bool>();
         active                    = data.at("active").get<str>();
-        tools_open                = data.value("tools_open", false);
         results_open              = data.value("results_open", false);
         console_open              = data.value("console", false);
         recent                    = data.value("recent", std::vector<str>());
@@ -352,7 +351,6 @@ namespace StudioProject
             {"presets",              layouts                                                           },
             {"pinned",               pinned                                                            },
             {"views",                views                                                             },
-            {"tools_open",           design_tools.docked                                               },
             {"results_open",         test_results.docked                                               },
             {"console",              console.output && !state->hidden.contains("console")              },
             {"recent",               recent_files                                                      },

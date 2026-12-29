@@ -56,8 +56,7 @@ namespace StudioProject
     void Workbench::canvas_validated(u64 serial)
     {
         const auto path     = preview->snapshot / ("validation-" + std::to_string(serial) + ".json");
-        auto       response = nlohmann::json::parse(std::ifstream(path));
-        std::filesystem::remove(path);
+        auto       response = StudioCanvas::consume(path);
         if (!preview->edit || preview->edit->request != serial)
         {
             return;
@@ -94,8 +93,7 @@ namespace StudioProject
     void Workbench::canvas_frame(u64 serial)
     {
         auto path  = preview->snapshot / ("frame-" + std::to_string(serial) + ".json");
-        auto frame = nlohmann::json::parse(std::ifstream(path)).get<StudioCanvas::Frame>();
-        std::filesystem::remove(path);
+        auto       frame = StudioCanvas::consume(path).get<StudioCanvas::Frame>();
         const bool changed =
             !preview->frame || preview->frame->stamp != frame.stamp || preview->frame->sources != frame.sources;
         if (!preview->frame || preview->frame->running != frame.running || preview->frame->picking != frame.picking)

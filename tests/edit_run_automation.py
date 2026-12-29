@@ -179,6 +179,8 @@ def exercise(
         native_keyboard = (
             initialize_input(process.pid, workbench) if initialize_input else None
         )
+        workbench.find_one(automation_id="SplitView").invoke()
+        workbench.layout_stable()
         source = workbench.find_one(automation_id="source:Main.gui")
         source.focus()
         source.key(296, 2)

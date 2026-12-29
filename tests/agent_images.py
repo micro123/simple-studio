@@ -303,6 +303,8 @@ with ExitStack() as stack:
         stack.callback(client.close)
         (workbench,) = client.windows()
         workbench.layout_stable()
+        workbench.find_one(automation_id="SplitView").invoke()
+        workbench.layout_stable()
         source = workbench.find_one(automation_id="source:Main.gui")
         source.focus()
         source.key(296, 2)

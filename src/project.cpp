@@ -1765,6 +1765,7 @@ namespace StudioProject
         presets = settings.presets;
         if (settings.layout)
         {
+            restoring_workspace = true;
             for (const auto &name : settings.documents)
             {
                 if (std::ranges::find(index.files, name, &File::name) == index.files.end())
@@ -1788,11 +1789,6 @@ namespace StudioProject
                 show_console();
             }
             auto current = std::ranges::find(index.files, settings.active, &File::name);
-            if (settings.tools_open && current != index.files.end() && current->page())
-            {
-                open(current - index.files.begin());
-                select_view(true, false);
-            }
             if (settings.results_open && run_session)
             {
                 toggle_tool_panel(false);
@@ -1808,6 +1804,11 @@ namespace StudioProject
             {
                 open(0);
             }
+            restoring_workspace = false;
+            if (active && index.files[*active].page())
+            {
+                select_view(true, true);
+            }
             if (inspecting && active)
             {
                 sync_properties(true);
@@ -1822,7 +1823,7 @@ namespace StudioProject
         else
         {
             open(0);
-            window.focus(files->id());
+            window.focus(designing ? structure->id() : files->id());
         }
         if (settings.layout)
         {
@@ -2598,9 +2599,14 @@ namespace StudioProject
     void Workbench::open(size_t id, std::optional<UiSourceRange> range, bool focus)
     {
         auto      &file = index.files[id];
+        const bool switching = active != id;
         const auto key =
             "doc-" + Crypto::hex_encode(
                          take(Crypto::sha256({reinterpret_cast<const u8 *>(file.name.data()), file.name.size()})));
+        if (switching && active && index.files[*active].page() && !restoring_workspace)
+        {
+            tabs.at(*active).view = canvas_only ? Tab::View::Canvas : designing ? Tab::View::Split : Tab::View::Code;
+        }
         if (!file.page() && designing)
         {
             select_view(false, false);
@@ -2737,9 +2743,20 @@ namespace StudioProject
             select_project_file(file.name, true);
             outline_for(id);
         }
+        if (file.page() && !restoring_workspace)
+        {
+            if (switching)
+            {
+                select_view(tab.view != Tab::View::Code, tab.view == Tab::View::Canvas && !range);
+            }
+            else if (range && focus && canvas_only)
+            {
+                select_view(true, false);
+            }
+        }
         if (focus && !file.image)
         {
-            window.focus(tab.editor->id());
+            window.focus(canvas_only ? structure->id() : tab.editor->id());
         }
         str hint = file.name + (doc.dirty() ? "    未保存" : "");
         if (range)

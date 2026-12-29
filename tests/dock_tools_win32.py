@@ -78,7 +78,6 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
             v.close()
             assert p.wait(7) == 0
         saved = json.loads(state.read_bytes())
-        assert saved["tools_open"]
         groups = saved["layout"]["hosts"][0]["root"]["children"]
         editors = next(g for g in groups if g["id"] == "editors")
         assert len(editors["panes"]) == 2 and editors["active"] == "design-tools"

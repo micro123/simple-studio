@@ -61,6 +61,8 @@ def run(args):
     try:
         client = connect("settings-test", args.devtools.resolve(), process)
         (window,) = client.windows()
+        window.find_one(automation_id="CodeView").invoke()
+        window.layout_stable()
         source = window.find_one(automation_id="source:Main.gui")
         source.focus()
         source.key(72, 6)
@@ -86,7 +88,10 @@ def run(args):
         db.commit()
 
         def field(name, text):
-            write_text(window, window.find_one(automation_id=name), text)
+            editor = window.find_one(automation_id=name)
+            editor.scroll_into_view()
+            window.layout_stable()
+            write_text(window, editor, text)
             window.layout_stable()
             capture(window, output, name)
 
@@ -108,6 +113,8 @@ def run(args):
 
         def mode(key):
             box = window.find_one(automation_id="AssistantAuthentication")
+            box.scroll_into_view()
+            window.layout_stable()
             box.click()
             window.locator(value=key, role="Button", visible=True).wait(
                 "visible"

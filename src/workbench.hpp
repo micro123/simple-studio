@@ -70,7 +70,7 @@ namespace StudioProject
         std::set<str>                favorites, favorite_properties;
         PropertyGridTableState       property_table;
         std::map<str, View>          views;
-        bool                         console_open {}, tools_open {}, results_open {};
+        bool                         console_open {}, results_open {};
         bool                         light {}, grouped {true}, filtering {};
         void                         load();
         static std::filesystem::path state_dir();
@@ -135,8 +135,15 @@ namespace StudioProject
 
         struct Tab
         {
+            enum class View
+            {
+                Canvas,
+                Split,
+                Code
+            };
             TextArea     *editor {};
             DockItem     *item {};
+            View          view {View::Canvas};
             Container    *body {}, *design_slot {}, *source {};
             Connection    edited, closing;
             str           baseline;
@@ -311,6 +318,7 @@ namespace StudioProject
         std::vector<str>                            project_documents() const;
         std::vector<std::pair<Control *, Button *>> menu_buttons;
         const Workspace                            &settings;
+        bool                                        restoring_workspace {};
         TimerHandle                                 checkpoint;
         bool                                        recovery_pending {}, recovery_blocked {};
         void                                        save_workspace(bool checkpoint_drafts);

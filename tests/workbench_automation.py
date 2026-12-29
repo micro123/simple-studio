@@ -84,6 +84,11 @@ def exercise(studio, devtools, output, light):
             ).save(output / (name + ".png"))
             return sample
 
+        shot("default-design")
+        assert control("Artboard").info["visible"]
+        assert not control("source:Main.gui").info["visible"]
+        control("CodeView").click()
+        window.layout_stable()
         source = control("source:Main.gui")
         source_identity = source.info["node"]
         source.focus()
@@ -130,14 +135,22 @@ def exercise(studio, devtools, output, light):
             not control("Artboard").info["visible"]
             and control("Outline").info["visible"]
         )
-        control("Files").item(1).click()
-        window.locator(automation_id="source:Other.gui").wait("visible")
-        control("SplitView").click()
+        if not control("Files").info["visible"]:
+            control("Explorer").invoke()
+        window.locator(automation_id="Files").wait("visible")
+        window.find_one(role="Button", name__contains="Other.gui").select()
+        window.locator(automation_id="Artboard").wait("visible")
+        window.layout_stable()
+        assert not control("source:Other.gui").info["visible"]
+        control("SplitView").invoke()
         shot("other-split")
         assert control("Artboard").info["visible"]
         control("CodeView").click()
         window.layout_stable()
-        control("Files").item(0).click()
+        if not control("Files").info["visible"]:
+            control("Explorer").invoke()
+        window.locator(automation_id="Files").wait("visible")
+        window.find_one(role="Button", name__contains="Main.gui").select()
         window.locator(automation_id="source:Main.gui").wait("visible")
         control("SplitView").click()
         window.layout_stable()
@@ -178,9 +191,15 @@ def exercise(studio, devtools, output, light):
         shot("maximized")
         window.manage("restore")
         shot("restored")
+        # Return from the embedded browser to the native properties pane before editing.
+        control("Inspect").invoke()
+        window.locator(automation_id="StudioAssistantWeb").wait("hidden")
         # The close-project command uses the same dirty confirmation as window exit.
         source = control("source:Main.gui")
         source.focus()
+        window.locator(automation_id="source:Main.gui").wait(
+            lambda n: n["text_input_ready"]
+        )
         source.key(268, 2)
         window.locator(automation_id="source:Main.gui").wait(
             lambda n: n["text_input_ready"]
@@ -230,7 +249,11 @@ def exercise(studio, devtools, output, light):
         client = None
         assert process.wait(10) == 0
         assert main.read_bytes() == original
-        assert not (output / "studio.log").read_text(encoding="utf-8").strip()
+        for line in (output / "studio.log").read_text(encoding="utf-8").splitlines():
+            assert not line.strip() or (
+                line.startswith("[libsimple.gui.render] [Info ")
+                and "native Vulkan device:" in line
+            ), line
         print(
             theme,
             "geometry, input, mode/document retention, context menu and lifecycle passed",

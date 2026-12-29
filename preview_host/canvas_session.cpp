@@ -383,33 +383,36 @@ void StudioPreview::CanvasSession::update()
         {
             break;
         }
-        auto message = StudioCanvas::Json::parse(std::ifstream(path));
-        fs::remove(path);
+        auto message = StudioCanvas::consume(path);
         ++command_;
         const auto op = message.at("op").get<str>();
         if (op == "input")
         {
             using namespace Platform;
-            const auto input = message.at("event").get<InputEvent>();
-            if (input.kind == InputEvent::Kind::Cancel)
+            const auto input    = message.at("event").get<InputEvent>();
+            auto       dispatch = [this](const Event &event)
             {
-                window_.reset_external_input();
-                continue;
-            }
-            if (input.kind == InputEvent::Kind::Focus)
-            {
-                (void)window_.native_window()->focus();
-                take(window_.dispatch_external(event::FocusChanged {0, true}));
-                continue;
-            }
-            if (input.kind == InputEvent::Kind::Blur)
-            {
-                take(window_.dispatch_external(event::FocusChanged {0, false}));
-                continue;
-            }
+                auto result = window_.dispatch_external(event);
+                if (!result)
+                {
+                    window_.reset_external_input();
+                    notify("画布输入未接纳：" + result.error().message);
+                }
+                return bool(result);
+            };
             std::optional<Event> event;
             switch (input.kind)
             {
+            case InputEvent::Kind::Cancel:
+                window_.reset_external_input();
+                break;
+            case InputEvent::Kind::Focus:
+                (void)window_.native_window()->focus();
+                event = event::FocusChanged {0, true};
+                break;
+            case InputEvent::Kind::Blur:
+                event = event::FocusChanged {0, false};
+                break;
             case InputEvent::Kind::Move:
                 event = event::MouseMoved {
                     0, input.position.x, input.position.y, input.delta.x, input.delta.y, input.modifiers};
@@ -426,17 +429,25 @@ void StudioPreview::CanvasSession::update()
                                                    input.modifiers};
                 break;
             case InputEvent::Kind::Context:
-                take(window_.dispatch_external(
-                    event::MouseButtonChanged {0, 1, true, input.position.x, input.position.y, 1, input.modifiers}));
-                event = event::MouseButtonChanged {0, 1, false, input.position.x, input.position.y, 1, input.modifiers};
+                if (dispatch(
+                        event::MouseButtonChanged {0, 1, true, input.position.x, input.position.y, 1, input.modifiers}))
+                {
+                    event =
+                        event::MouseButtonChanged {0, 1, false, input.position.x, input.position.y, 1, input.modifiers};
+                }
                 break;
             case InputEvent::Kind::Wheel:
-                take(window_.dispatch_external(
-                    event::MouseMoved {0, input.position.x, input.position.y, 0, 0, input.modifiers}));
-                event = event::MouseWheel {0, -input.wheel.x, -input.wheel.y, true, input.modifiers};
+                if (dispatch(event::MouseMoved {0, input.position.x, input.position.y, 0, 0, input.modifiers}))
+                {
+                    event = event::MouseWheel {0, -input.wheel.x, -input.wheel.y, true, input.modifiers};
+                }
                 break;
             case InputEvent::Kind::Key:
-                event = event::KeyChanged {0, 0, input.key, 0, input.pressed, input.repeat, input.modifiers};
+                // IME process keys have no logical key. Text and composition arrive independently.
+                if (input.key != Key::Unknown)
+                {
+                    event = event::KeyChanged {0, 0, input.key, 0, input.pressed, input.repeat, input.modifiers};
+                }
                 break;
             case InputEvent::Kind::Text:
                 event = event::TextCommitted {0, input.text};
@@ -453,7 +464,7 @@ void StudioPreview::CanvasSession::update()
             }
             if (event)
             {
-                take(window_.dispatch_external(*event));
+                dispatch(*event);
             }
         }
         else if (op == "clipboard")

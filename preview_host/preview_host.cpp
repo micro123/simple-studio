@@ -189,9 +189,9 @@ try
                                                              .family     = settings.font_family,
                                                              .face_index = font.face_index};
     std::cout << "PHASE create-renderer" << std::endl;
-    auto app             = take(Application::create(std::move(options)));
+    auto app = take(Application::create(std::move(options)));
     std::cout << "PHASE mount-component" << std::endl;
-    str  failure;
+    str failure;
     {
         auto      &window = app->window();
         const auto colors = fluent_palette(dark);
@@ -527,9 +527,17 @@ try
                                                                              window.request_redraw();
                                                                          }
                                                                         }));
-        auto updating = take(app->updating.connect(
+        auto                        updating = take(app->updating.connect(
             [&]
             {
+                // A failed periodic callback will never poll another command. Let Studio
+                // retire this session and offer a restart instead of displaying a frozen frame.
+                if (auto error = timer.terminal_error())
+                {
+                    failure = "预览更新失败：" + error->describe();
+                    app->request_close();
+                    return;
+                }
                 if (!std::exchange(check, false))
                 {
                     return;

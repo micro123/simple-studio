@@ -166,6 +166,8 @@ with ExitStack() as stack:
                 time.sleep(0.08)
 
     native_commands((f"move {rect['x'] + 400} {rect['y'] + 200}", "down", "up"))
+    window.find_one(automation_id="SplitView").invoke()
+    window.layout_stable()
     source = window.find_one(automation_id="source:Main.gui")
     source.focus()
     source.key(296, 2)
@@ -175,8 +177,6 @@ with ExitStack() as stack:
     with connect("component-review-preview", devtools, process) as preview:
         (page,) = preview.windows()
         page.locator(automation_id="Root").wait()
-    window.find_one(automation_id="SplitView").invoke()
-    window.layout_stable()
 
     def component_ready(name):
         try:
@@ -244,7 +244,8 @@ with ExitStack() as stack:
         if node["name"].startswith(("\ue60e", "\ue611", "\ue613"))
     ]
     window.find_one(role="Button", name__contains="Orders.gui").select()
-    window.locator(automation_id="source:Orders.gui").wait()
+    window.find_one(automation_id="SplitView").invoke()
+    window.locator(automation_id="source:Orders.gui").wait("visible")
     until(
         lambda: "OrdersRoot" in (output / "studio.log").read_text()
         or parse({}, workbench=str(project), scope="", inspect=True).get("active")
@@ -277,7 +278,8 @@ with ExitStack() as stack:
     capture(window, output, "folders-orders")
 
     window.find_one(role="Button", name__contains="Rows.gui").select()
-    window.locator(automation_id="source:parts/Rows.gui").wait()
+    window.find_one(automation_id="SplitView").invoke()
+    window.locator(automation_id="source:parts/Rows.gui").wait("visible")
     until(
         lambda: parse({}, workbench=str(project), scope="", inspect=True).get("active")
         == "parts/Rows.gui"
