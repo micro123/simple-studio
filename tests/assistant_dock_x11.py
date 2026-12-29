@@ -44,6 +44,8 @@ def main():
     parser.add_argument("--wayland", action="store_true")
     parser.add_argument("--ime", action="store_true")
     parser.add_argument("--input-driver", type=Path)
+    parser.add_argument("--compositor", type=Path)
+    parser.add_argument("--controller", type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     with ExitStack() as stack:
@@ -93,7 +95,78 @@ def main():
 
             start_rime(stack, env, private / "config", log)
         env.pop("NO_AT_BRIDGE", None)
-        if args.wayland:
+        if args.wayland and args.compositor:
+            sys.path.insert(0, str(args.libsimple.resolve() / "tests/platform_tests"))
+            from private_wayland_display import headless_display
+
+            display_env, display_request = stack.enter_context(
+                headless_display(
+                    args.compositor,
+                    args.controller,
+                    args.output,
+                    2000,
+                    1400,
+                    1.5,
+                    renderer="gles2",
+                )
+            )
+            env.update(
+                {
+                    k: v
+                    for k, v in display_env.items()
+                    if k
+                    in (
+                        "WAYLAND_DISPLAY",
+                        "XDG_RUNTIME_DIR",
+                        "ZCOMPSOCK",
+                        "WLR_BACKENDS",
+                        "WLR_RENDERER",
+                        "WLR_RENDERER_ALLOW_SOFTWARE",
+                    )
+                }
+            )
+            env.pop("LIBGL_ALWAYS_SOFTWARE", None)
+            env.pop("DISPLAY", None)
+            env.update(LIBSIMPLE_PLATFORM_BACKEND="wayland", XDG_SESSION_TYPE="wayland")
+            output = next(o for o in display_request("get_outputs") if o["active"])
+            driver = sp.Popen(
+                [
+                    str(args.input_driver.resolve()),
+                    output["name"],
+                    str(round(output["rect"]["width"] / output["scale"])),
+                    str(round(output["rect"]["height"] / output["scale"])),
+                ],
+                env=env,
+                stdin=sp.PIPE,
+                stdout=sp.PIPE,
+                stderr=log,
+                text=True,
+            )
+            stack.callback(stop, driver)
+            assert (
+                select.select([driver.stdout], [], [], 8)[0]
+                and driver.stdout.readline().strip() == "ready"
+            )
+
+            def send(command):
+                print(command, file=driver.stdin, flush=True)
+                assert (
+                    select.select([driver.stdout], [], [], 6)[0]
+                    and driver.stdout.readline().strip() == "ok"
+                )
+                time.sleep(0.04)
+
+            def hosted_window():
+                return next(
+                    (
+                        w
+                        for w in display_request("get_windows")
+                        if w["pid"] == studio.pid and w["mapped"]
+                    ),
+                    None,
+                )
+
+        elif args.wayland:
             env.pop("WAYLAND_DISPLAY", None)
             env.pop("WAYLAND_SOCKET", None)
             runtime = private / "runtime"
@@ -305,9 +378,13 @@ def main():
             if not args.wayland:
                 xdo("mousemove", x, y, "click", button)
             else:
-                layout = hosted_window()["layout"]
-                ox, oy = layout["tile_pos_in_workspace_view"]
-                dx, dy = layout.get("window_offset_in_tile", [0, 0])
+                if args.compositor:
+                    rect = hosted_window()["rect"]
+                    ox, oy, dx, dy = rect["x"], rect["y"], 0, 0
+                else:
+                    layout = hosted_window()["layout"]
+                    ox, oy = layout["tile_pos_in_workspace_view"]
+                    dx, dy = layout.get("window_offset_in_tile", [0, 0])
                 send(f"move {round(ox+dx+x)} {round(oy+dy+y)}")
                 send("right-down" if button == 3 else "down")
                 send("right-up" if button == 3 else "up")
@@ -326,7 +403,11 @@ def main():
             return Atspi.Text.get_text(editor(), 0, -1)
 
         def screenshot(name):
-            if args.wayland:
+            if args.wayland and args.compositor:
+                display_request(
+                    "screenshot path=" + str((args.output / name).resolve())
+                )
+            elif args.wayland:
                 niri(
                     "action",
                     "screenshot-window",
@@ -345,7 +426,10 @@ def main():
 
         if args.wayland:
             window = wait(hosted_window, "Studio Wayland window")
-            niri("action", "focus-window", "--id", window["id"])
+            if args.compositor:
+                display_request(f"window pid={studio.pid} focus")
+            else:
+                niri("action", "focus-window", "--id", window["id"])
         else:
             window = wait(
                 lambda: (

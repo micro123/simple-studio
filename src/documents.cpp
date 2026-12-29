@@ -18,8 +18,9 @@ namespace StudioProject
 
     static bool document_name(const str &name)
     {
-        static constexpr std::string_view extensions[] = {".py",   ".lua", ".cpp", ".cc",  ".c",   ".h",  ".hpp",
-                                                          ".json", ".xml", ".po",  ".pot", ".txt", ".md", ".svg"};
+        static constexpr std::string_view extensions[] = {
+            ".gui", ".py", ".lua", ".cpp",   ".cc",   ".c",   ".h",    ".hpp", ".json", ".xml", ".po",  ".pot",
+            ".txt", ".md", ".svg", ".cmake", ".yaml", ".yml", ".toml", ".ini", ".csv",  ".js",  ".css", ".html"};
         return picture(name) || std::ranges::any_of(extensions,
                                                     [&](auto suffix)
                                                     {
@@ -30,6 +31,10 @@ namespace StudioProject
     std::vector<str> Workbench::project_documents() const
     {
         std::vector<str> names;
+        if (root.empty())
+        {
+            return names;
+        }
         for (auto &file : index.files)
         {
             names.push_back(file.name);
@@ -493,10 +498,7 @@ namespace StudioProject
                 note(moved.error().message);
             }
         }
-        if (workspace->snapshot()->hidden.contains("console"))
-        {
-            take(workspace->show("console"));
-        }
+        take(workspace->show("console"));
         take(dock->select("console"));
         window.focus(console.command->id());
         note("构建、输出与动作调试");
@@ -803,8 +805,8 @@ namespace StudioProject
             {
                 continue;
             }
-            auto line    = event["line"].get<size_t>();
-            auto reason  = event["reason"].get<str>();
+            auto line     = event["line"].get<size_t>();
+            auto reason   = event["reason"].get<str>();
             c.paused      = event.value("paused", false);
             auto filename = event.value("file", c.source);
             auto summary  = std::format("{}    {}:{}    {}", reason, filename, line, event["function"].get<str>());

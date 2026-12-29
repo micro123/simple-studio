@@ -67,7 +67,6 @@ namespace StudioProject
 #endif
         Container                       *placeholder_ {};
         TextBlock                       *status_ {};
-        TextBlock                       *retry_text_ {};
         Button                          *retry_ {};
         Connection                       retry_link_;
         Connection                       configure_link_, restart_link_;

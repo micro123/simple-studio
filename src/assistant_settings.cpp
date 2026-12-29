@@ -3,6 +3,7 @@
 #ifdef STUDIO_ASSISTANT_BROWSER
 #include "assistant_panel.hpp"
 #endif
+#include <libsimple/core/fs/vfs.hpp>
 #include <libsimple/core/utils/uuid.hpp>
 #include <fstream>
 #include <cstdlib>
@@ -39,7 +40,8 @@ namespace StudioProject
             {
                 directory = value("APPDATA");
             }
-            path = directory.empty() ? Path::standard_dir(StandardPathType::Home) / ".config" : Path {directory};
+            path = directory.empty() ? Path {Vfs::physical_path(Path::standard_dir(StandardPathType::Home))} / ".config"
+                                     : Path {directory};
             path = path / "simple-studio/agent.json";
         }
         if (!fs::u8path(path.path()).is_absolute())
@@ -164,7 +166,7 @@ namespace StudioProject
             take(config.form->set_cancel_text("取消"));
             take(config.form->set_options(
                 {.mode = OverlayMode::Modal, .placement = OverlayPlacement::Centered, .dismiss_on_outside = false}));
-            take(config.form->set_layout({.width = 540, .max_width = 600, .max_height = 620, .padding = 16}));
+            take(config.form->set_layout({.width = 540, .padding = 16, .max_width = 600, .max_height = 620}));
             auto &content = config.form->body();
             auto  layout  = content.layout();
             layout.gap    = 6;
@@ -365,7 +367,9 @@ namespace StudioProject
         }
         else if (observed.error().kind != ErrorKind::NotFound)
         {
-            note("无法读取助手配置，请检查访问权限");
+            note(observed.error().kind == ErrorKind::PermissionDenied
+                     ? "无法读取助手配置，请检查文件或所在目录的访问权限"
+                     : "无法读取助手配置：" + observed.error().message);
             return;
         }
         auto env = [](const char *name, const char *fallback) -> str

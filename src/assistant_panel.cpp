@@ -116,12 +116,6 @@ namespace StudioProject
         status_->set_center_ink(true);
         retry_ = add<Button>(*placeholder_, {.width = 128, .height = 34, .horizontal_alignment = Alignment::Center},
                              "打开助手");
-        auto caption = std::make_unique<TextBlock>(retry_->text());
-        caption->set_center_ink(true);
-        take(caption->set_layout({.horizontal_alignment = Alignment::Center, .vertical_alignment = Alignment::Center}));
-        take(caption->set_hit_test_visible(false));
-        retry_text_ = caption.get();
-        take(retry_->set_content(std::move(caption)));
 #ifdef STUDIO_ASSISTANT_WEBVIEW2
         view_ = add<NativeViewHost>(*body, {.row = 1});
 #else
@@ -168,10 +162,7 @@ namespace StudioProject
 
     void AssistantPanel::focus()
     {
-        if (workspace_.snapshot()->hidden.contains("assistant"))
-        {
-            take(workspace_.show("assistant"));
-        }
+        take(workspace_.show("assistant"));
         if (auto state = workspace_.snapshot())
         {
             for (const auto &host : state->hosts)
@@ -267,7 +258,6 @@ namespace StudioProject
         take(status_->set_text(message));
         take(status_->set_visibility(Visibility::Visible));
         take(retry_->set_text("重试连接"));
-        take(retry_text_->set_text(retry_->text()));
         take(retry_->set_visibility(Visibility::Visible));
         pending_url_.clear();
         if (process_)
@@ -506,7 +496,12 @@ namespace StudioProject
                                                              : "助手浏览器创建失败，可重试连接");
                 return;
             }
-            browser_  = std::move(*created);
+            browser_ = std::move(*created);
+#ifdef STUDIO_ASSISTANT_CEF
+            // CEF pauses a hidden offscreen view. Allow its first frame while
+            // the placeholder remains until loading and presentation are ready.
+            take(view_->set_visibility(Visibility::Visible));
+#endif
             starting_ = false;
             if (context_pending_)
             {

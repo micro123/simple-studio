@@ -928,12 +928,12 @@ namespace StudioProject
                 if (event.kind == InputEvent::Kind::Context)
                 {
                     const auto row = files->first_row() + size_t((event.position.y + files->scroll_inset()) / 31);
-                    if (row < index.files.size() && active != row)
+                    if (row < project_files.size() && (!active || index.files[*active].name != project_files[row]))
                     {
                         pending.push_back(
-                            [this, row]
+                            [this, name = project_files[row]]
                             {
-                                open(row);
+                                open_local(name);
                             });
                     }
                 }
@@ -1002,19 +1002,30 @@ namespace StudioProject
         take(links.add(files->changed.connect(
             [this](const str &)
             {
+                const auto row = files->selected_index();
+                if (!row || *row >= project_files.size() ||
+                    (active && index.files[*active].name == project_files[*row]))
+                {
+                    return;
+                }
                 pending.push_back(
-                    [this, id = size_t(*files->selected_index())]
+                    [this, name = project_files[*row]]
                     {
-                        open(id);
+                        open_local(name);
                     });
             })));
         take(links.add(files->activated.connect(
             [this](const str &)
             {
+                const auto row = files->selected_index();
+                if (!row || *row >= project_files.size())
+                {
+                    return;
+                }
                 pending.push_back(
-                    [this, id = size_t(*files->selected_index())]
+                    [this, name = project_files[*row]]
                     {
-                        open(id, {}, true);
+                        open_local(name);
                     });
             })));
         take(links.add(outline->changed.connect(
@@ -1754,7 +1765,7 @@ namespace StudioProject
             if (settings.tools_open && current != index.files.end() && current->page())
             {
                 open(current - index.files.begin());
-                toggle_tool_panel(true);
+                select_view(true, false);
             }
             if (settings.results_open && run_session)
             {
@@ -1911,10 +1922,7 @@ namespace StudioProject
             take(workspace->register_item(std::move(pane)));
             take(inspector_ask->attach_to(*inspector_pane));
         }
-        if (workspace->snapshot()->hidden.contains("inspector"))
-        {
-            take(workspace->show("inspector"));
-        }
+        take(workspace->show("inspector"));
         take(dock->select("inspector"));
         pending.push_back(
             [this]
@@ -2205,10 +2213,7 @@ namespace StudioProject
             }
             take(workspace->register_item(std::move(pane)));
         }
-        if (workspace->snapshot()->hidden.contains("home"))
-        {
-            take(workspace->show("home"));
-        }
+        take(workspace->show("home"));
         take(dock->select("home"));
         note("项目中心    打开、创建与最近项目");
     }
@@ -2426,23 +2431,30 @@ namespace StudioProject
 
     void Workbench::refresh_files()
     {
+        project_files = project_documents();
         std::vector<str> names;
-        for (const auto &file : index.files)
+        for (const auto &name : project_files)
         {
-            bool warning = (file.page() && file.session.document()->error().has_value()) ||
-                           std::ranges::any_of(file.symbols,
-                                               [](const Symbol &s)
-                                               {
-                                                   return !s.problem.empty();
-                                               });
-            names.push_back((warning ? "\ue613  " : "\ue611  ") + file.name);
+            const auto file = std::ranges::find(index.files, name, &File::name);
+            bool       warning =
+                file != index.files.end() && ((file->page() && file->session.document()->error().has_value()) ||
+                                              std::ranges::any_of(file->symbols,
+                                                                  [](const Symbol &s)
+                                                                  {
+                                                                      return !s.problem.empty();
+                                                                  }));
+            names.push_back((warning ? "\ue613  " : "\ue611  ") + name);
         }
         populate(*files, std::move(names));
-        take(summary->set_text(std::format("{} 个文件    {} 个组件    {} 处待核对", index.files.size(),
+        take(summary->set_text(std::format("{} 个文件    {} 个组件    {} 处待核对", project_files.size(),
                                            index.components, index.problems.size())));
         if (active)
         {
-            take(files->set_selected_key(std::to_string(*active)));
+            const auto selected = std::ranges::find(project_files, index.files[*active].name);
+            if (selected != project_files.end())
+            {
+                take(files->set_selected_key(std::to_string(selected - project_files.begin())));
+            }
         }
     }
 
@@ -2725,8 +2737,13 @@ namespace StudioProject
                 recent_files.resize(20);
             }
             caret.reset();
-            take(files->set_selected_key(std::to_string(id)));
-            take(files->scroll_to(id > 2 ? id - 2 : 0));
+            const auto selected = std::ranges::find(project_files, file.name);
+            if (selected != project_files.end())
+            {
+                const auto row = size_t(selected - project_files.begin());
+                take(files->set_selected_key(std::to_string(row)));
+                take(files->scroll_to(row > 2 ? row - 2 : 0));
+            }
             outline_for(id);
         }
         if (focus && !file.image)
