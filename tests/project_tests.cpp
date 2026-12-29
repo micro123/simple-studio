@@ -100,6 +100,12 @@ int main(int argc, char **argv)
 
     auto root = fs::canonical(argv[2]);
     {
+        const auto nested = read(root.parent_path(), root.filename() / "Projected.gui");
+        check(nested && nested->files.size() >= 2 && nested->files.front().name == "project/Projected.gui" &&
+                  nested->files[1].name == "project/Slot.gui",
+              "nested page and imported component use the same project keys as preview frames");
+    }
+    {
         // A subtree may contain only the control projected into an imported component.
         const auto entry    = root / "Projected.gui";
         auto       document = UiDocument::load(Path {entry.native()});

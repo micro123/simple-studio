@@ -273,7 +273,7 @@ namespace StudioProject
         {
             return {};
         }
-        str component = fs::u8path(file.name).stem().string();
+        str component = project_path(fs::u8path(file.name).stem());
         if (!std::ranges::contains(source->components, component, &UiSourceComponent::name))
         {
             component = source->components.front().name;
@@ -332,8 +332,16 @@ namespace StudioProject
                 return;
             }
         }
-        preview.reset();
-        native_canvas->set_connected(false);
+        if (preview && preview->editing)
+        {
+            // F10 replaces the embedded session. Its mapped frame must not retarget the new window.
+            stop_preview("已切换至独立预览");
+        }
+        else
+        {
+            preview.reset();
+            native_canvas->set_connected(false);
+        }
         if (index.imports_changed)
         {
             preview_note("导入已更改，请先保存并按 F5 重新读取项目");
@@ -641,7 +649,7 @@ namespace StudioProject
                 {
                     continue;
                 }
-                auto path = next / fs::path(file.name);
+                auto path = next / fs::u8path(file.name);
                 fs::create_directories(path.parent_path(), ec);
                 std::ofstream stream(path, std::ios::binary);
                 stream << file.session.document()->text();

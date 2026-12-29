@@ -1446,7 +1446,7 @@ namespace StudioProject
                         });
                 }
             }
-            auto profile = Path {fs::path(entry).replace_extension(".preview.json").native()}.path();
+            auto profile = project_path(fs::path(entry).replace_extension(".preview.json"));
             if (StudioProfile::local(root, fs::u8path(profile)))
             {
                 add("预览配置", profile,
@@ -1545,10 +1545,10 @@ namespace StudioProject
                     note(catalog.error().message);
                     return;
                 }
-                add("主题文件", Path {path.native()}.path(),
+                add("主题文件", project_path(path),
                     [this, path]
                     {
-                        open_local(Path {path.native()}.path());
+                        open_local(project_path(path));
                     });
                 std::map<str, std::set<str>> pages;
                 auto                         collect = [&](const Index &source, const str &page)
@@ -1675,7 +1675,7 @@ namespace StudioProject
                         if (group == "assets" && !label.starts_with("字体") &&
                             StudioProfile::local(root, item.get<fs::path>()))
                         {
-                            auto relative = Path {item.get<fs::path>().native()}.path();
+                            auto relative = project_path(item.get<fs::path>());
                             add("打开资源    " + key, relative,
                                 [this, relative]
                                 {
@@ -1871,7 +1871,7 @@ namespace StudioProject
                                         note(path.error().message);
                                         return;
                                     }
-                                    open_local(path->get_relative_path(Path {root.native()}), name);
+                                    open_local(project_path(fs::u8path(path->path()).lexically_relative(root)), name);
                                 });
                             continue;
                         }

@@ -126,7 +126,8 @@ namespace StudioProject
                 .border_width = 0
             }));
         }
-        auto command = [&](const char *name, auto action, MenuButton *menu = nullptr, str label = {}, str key = {})
+        auto command = [&](const char *name, auto action, MenuButton *menu = nullptr, str label = {}, str key = {},
+                           ShortcutPhase phase = ShortcutPhase::AfterControls)
         {
             Button *button;
             named(button, name);
@@ -141,7 +142,16 @@ namespace StudioProject
                     action
                 });
                 take(item->set_text(std::move(label)));
-                take(item->set_shortcut(key));
+                if (phase == ShortcutPhase::BeforeControls)
+                {
+                    // The embedded runtime consumes forwarded keys, including function keys.
+                    take(links.add(button->register_shortcut(take(KeyGesture::parse(key)), action, phase)));
+                    take(item->set_shortcut_hint(key));
+                }
+                else
+                {
+                    take(item->set_shortcut(key));
+                }
                 take(links.add(item->clicked.connect(action)));
                 menu_buttons.emplace_back(item.get(), button);
                 take(menu->append_item(std::move(item)));
@@ -752,7 +762,7 @@ namespace StudioProject
                              start_preview(false, true, true);
                          });
                  },
-                 run_menu, "编辑", "Ctrl+F7")
+                 run_menu, "编辑", "Ctrl+F7", ShortcutPhase::BeforeControls)
                  ->set_enabled(!entry.empty()));
         canvas_pick_button = command(
             "PickElement",
@@ -766,9 +776,12 @@ namespace StudioProject
             },
             run_menu, "选择元素");
         take(canvas_pick_button->set_enabled(false));
-        take(command("Preview", run, run_menu, "运行", "F7")->set_enabled(!entry.empty()));
-        take(command("Alternate", alternate, run_menu, "预览 B", "F10")->set_enabled(!entry.empty()));
-        stop_preview_button = command("StopPreview", stop, run_menu, "停止预览", "Shift+F7");
+        take(command("Preview", run, run_menu, "运行", "F7", ShortcutPhase::BeforeControls)
+                 ->set_enabled(!entry.empty()));
+        take(command("Alternate", alternate, run_menu, "预览 B", "F10", ShortcutPhase::BeforeControls)
+                 ->set_enabled(!entry.empty()));
+        stop_preview_button =
+            command("StopPreview", stop, run_menu, "停止预览", "Shift+F7", ShortcutPhase::BeforeControls);
         take(stop_preview_button->set_enabled(false));
         Container *run_tools;
         named(run_tools, "RunTools");
@@ -3426,7 +3439,7 @@ namespace StudioProject
                 return message("声明与实例不匹配");
             }
             range = it->type_range;
-            name  = Path {node.source.file}.get_relative_path(Path {root.native()});
+            name  = project_path(fs::u8path(Path {node.source.file}.path()).lexically_relative(root));
             versions.emplace_back(name, d.digest);
         }
         const auto found = std::ranges::find(index.files, name, &File::name);

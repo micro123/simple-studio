@@ -1,5 +1,6 @@
 #pragma once
 #include "layout.hpp"
+#include "project_path.hpp"
 #include <libsimple/native_gui/source_file.hpp>
 #include <libsimple/native_gui/ui_document.hpp>
 #include <charconv>
@@ -176,7 +177,7 @@ namespace StudioSource
         const auto &site     = instance ? *instance : node;
         auto        relative = [&](const str &file)
         {
-            return Path {file}.get_relative_path(Path {project.native()});
+            return StudioProject::project_path(fs::u8path(Path {file}.path()).lexically_relative(project));
         };
         Location result;
         result.file     = relative(node.source.file);

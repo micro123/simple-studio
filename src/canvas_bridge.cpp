@@ -257,7 +257,7 @@ namespace StudioProject
             {
                 relative = relative.lexically_relative("next");
             }
-            str name = relative.generic_string();
+            str name = project_path(relative);
             if (std::ranges::find(index.files, location.file, &File::name) != index.files.end())
             {
                 name = location.file;

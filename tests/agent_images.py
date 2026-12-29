@@ -589,9 +589,9 @@ with ExitStack() as stack:
     oversize = page.evaluate("""async () => {
       const response = await fetch('/api', {method:'POST',headers:{'X-Studio':sessionStorage.getItem('agent'),
         'Content-Type':'application/json'},body:' '.repeat(4*1024*1024+1)});
-      return response.status;
+      return {status:response.status,body:await response.json()};
     }""")
-    assert oversize == 413
+    assert oversize["status"] == 413 and "4 MiB" in oversize["body"]["error"], oversize
     for saved in Path(env["XDG_STATE_HOME"]).rglob("*"):
         if saved.suffix in (".sqlite", ".jsonl"):
             assert b"data:image/" not in saved.read_bytes(), saved.name

@@ -189,7 +189,7 @@ namespace StudioProject
         {
             indexed.emplace(index.files[id].name, id);
         }
-        str               theme_name = Path {theme.native()}.path();
+        str               theme_name = project_path(theme);
         std::set<str>     targets {theme_name};
         std::vector<File> additional;
         for (const auto &page : pages)

@@ -1,4 +1,5 @@
 #pragma once
+#include "project_path.hpp"
 #include <libsimple/native_gui/source_file.hpp>
 #include <libsimple/native_gui/ui_source.hpp>
 #include <filesystem>

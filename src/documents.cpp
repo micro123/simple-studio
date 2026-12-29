@@ -56,7 +56,7 @@ namespace StudioProject
                 }
                 continue;
             }
-            auto name = Path {it->path().native()}.get_relative_path(Path {root.native()});
+            auto name = project_path(it->path().lexically_relative(root));
             if (document_name(name) && it->is_regular_file(ec) && !it->is_symlink(ec) &&
                 !std::ranges::contains(names, name))
             {
@@ -86,7 +86,7 @@ namespace StudioProject
             for (auto parent = fs::u8path(*project_selection).parent_path(); !parent.empty();
                  parent      = parent.parent_path())
             {
-                project_expanding.insert(Path {parent.native()}.path() + "/");
+                project_expanding.insert(project_path(parent) + "/");
             }
         }
         sync_project_files();
@@ -156,7 +156,7 @@ namespace StudioProject
             labels[name]    = (warning ? "\ue613  " : "\ue611  ") + Path {path.filename().native()}.path();
             for (auto parent = path.parent_path(); !parent.empty(); parent = parent.parent_path())
             {
-                labels[Path {parent.native()}.path() + "/"] = "\ue60e  " + Path {parent.filename().native()}.path();
+                labels[project_path(parent) + "/"] = "\ue60e  " + Path {parent.filename().native()}.path();
             }
         }
         if (!project_tree->snapshot || project_tree->labels != labels)
@@ -842,7 +842,7 @@ namespace StudioProject
 
     void Workbench::report_issue(str category, str source, size_t line, str message)
     {
-        auto            name  = Path {source}.path();
+        auto            name  = project_path(fs::u8path(source));
         auto            stamp = console.inputs.find(name);
         std::error_code ec;
         if (stamp == console.inputs.end() || stamp->second != fs::last_write_time(root / fs::u8path(name), ec))
@@ -876,8 +876,7 @@ namespace StudioProject
 
     void Workbench::open_line(const str &source, size_t line, const str &summary)
     {
-        // Project discovery uses native separators, tool diagnostics may use '/'.
-        const auto name = Path {source}.path();
+        const auto name = project_path(fs::u8path(source));
         open_local(name);
         if (!active || index.files[*active].name != name)
         {

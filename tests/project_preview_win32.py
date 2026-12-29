@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import win32api
@@ -37,24 +38,40 @@ def preview_window(log, title="Simple Studio - Preview / Main"):
 def preview_studio(exe, log):
     ui = Path(__file__).resolve().parents[1] / "ui"
     args = [exe, "--project", ui, "--entry", "Workbench.gui", "--verbose"]
-    with launch(log, args) as (process, wait):
+    state = log.parent / "state"
+    with launch(log, args, env=dict(os.environ, XDG_STATE_HOME=str(state))) as (
+        process,
+        wait,
+    ):
         wait("file=Workbench.gui")
         view = View(process, "Simple Studio - Project")
-        for shortcut, size in [(key.VK_F7, "1080 × 740"), (key.VK_F10, "920 × 560")]:
-            view.press(shortcut)
-            wait("预览已显示    Main  " + size)
-            window, pid = preview_window(log, "Simple Studio - Project")
-            assert pid != process.pid
-            scale = ctypes.windll.user32.GetDpiForWindow(window) / 96
-            x, y = win32gui.ClientToScreen(
-                window, (round(202 * scale), round(26 * scale))
+        # F7 runs the embedded canvas. F10 still opens the alternate native window.
+        view.press(key.VK_F7)
+        wait("运行 · 属性    Grid  Shell")
+        (trace,) = (state / "simple-studio/preview").glob("*.jsonl")
+        frames = [
+            json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()
+        ]
+        assert any(
+            item["event"] == "canvas_mapped"
+            and item["component"] == "Main"
+            and (item["width"], item["height"]) == (1080, 740)
+            and item["pid"] != process.pid
+            for item in frames
+        )
+        view.press(key.VK_F10)
+        wait("预览已显示    Main  920 × 560")
+        window, pid = preview_window(log, "Simple Studio - Project")
+        assert pid != process.pid
+        scale = ctypes.windll.user32.GetDpiForWindow(window) / 96
+        # At 920 dp the right-side commands reach into the old 202 dp probe.
+        x, y = win32gui.ClientToScreen(window, (round(100 * scale), round(26 * scale)))
+        assert (
+            win32gui.SendMessage(
+                window, key.WM_NCHITTEST, 0, (x & 65535) | ((y & 65535) << 16)
             )
-            assert (
-                win32gui.SendMessage(
-                    window, key.WM_NCHITTEST, 0, (x & 65535) | ((y & 65535) << 16)
-                )
-                == key.HTCAPTION
-            )
+            == key.HTCAPTION
+        )
         view.close()
         assert process.wait(timeout=5) == 0
         assert not win32gui.IsWindow(window)
@@ -118,7 +135,7 @@ def exercise(exe, root, font):
         view.press(key.VK_F5)
         wait("0 处待核对")
         view.press(key.VK_F7)
-        wait("预览已显示")
+        wait("运行 · 属性    Panel  Dashboard")
         view.close()
         assert process.wait(timeout=5) == 0
 
@@ -136,8 +153,10 @@ def exercise(exe, root, font):
         assert pid != process.pid and win32gui.IsWindowVisible(window)
         # Preview snapshots and forwarded input belong to the private runtime directory.
         assert not list(root.glob("studio-preview-*"))
-        # Select the second file, then use the outline to edit the custom type.
-        view.click(98, 166)
+        # Registration republishes the tree after READY. Allow the new rows to
+        # render before clicking Meter.gui below Main.gui and Main.preview.json.
+        time.sleep(0.25)
+        view.click(145, 198)
         wait("file=Meter.gui range=0-0")
         view.click(104, 419)
         wait("项目控件  LevelStrip")

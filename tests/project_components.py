@@ -4,6 +4,7 @@ import argparse
 from contextlib import ExitStack
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -15,8 +16,8 @@ from native_gui_automation import Client
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("build", type=Path)
 parser.add_argument("output", type=Path)
-parser.add_argument("--input-driver", type=Path, required=True)
-parser.add_argument("--controller", type=Path, required=True)
+parser.add_argument("--input-driver", type=Path, required=os.name != "nt")
+parser.add_argument("--controller", type=Path, required=os.name != "nt")
 parser.add_argument("--light", action="store_true")
 args = parser.parse_args()
 build, output = args.build.resolve(), args.output.resolve()
@@ -62,6 +63,15 @@ edits = [
     for name, text in files.items()
 ]
 devtools = build / "_deps/libsimple/tools/simple-native-devtools/simple-native-devtools"
+if os.name == "nt":
+    import ctypes
+    import win32con as key
+    import win32gui
+    from project_navigation_win32 import View
+
+    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    devtools = devtools.with_suffix(".exe")
+
 with ExitStack() as stack:
     log = stack.enter_context((output / "studio.log").open("wb"))
     env = dict(
@@ -88,47 +98,83 @@ with ExitStack() as stack:
     (window,) = client.windows()
     window.layout_stable()
 
-    def control(command):
-        return json.loads(
-            subprocess.check_output(
-                [str(args.controller.resolve()), "-s", env["ZCOMPSOCK"], command],
-                env=env,
-                text=True,
+    if os.name == "nt":
+        view = View(process, "Simple Studio - Project")
+        rect = {"x": 0, "y": 0}
+
+        def native_commands(commands):
+            point = flags = 0
+            for command in commands:
+                if command.startswith("move "):
+                    _, x, y = command.split()
+                    point = round(int(x) * view.scale) | (
+                        round(int(y) * view.scale) << 16
+                    )
+                    win32gui.PostMessage(view.window, key.WM_MOUSEMOVE, flags, point)
+                elif command.startswith("key"):
+                    message = (
+                        key.WM_KEYDOWN if command == "keydown 57" else key.WM_KEYUP
+                    )
+                    win32gui.PostMessage(
+                        view.window, message, key.VK_SPACE, (0x39 << 16) | 1
+                    )
+                else:
+                    message, flags = {
+                        "down": (key.WM_LBUTTONDOWN, key.MK_LBUTTON),
+                        "up": (key.WM_LBUTTONUP, 0),
+                        "middle-down": (key.WM_MBUTTONDOWN, key.MK_MBUTTON),
+                        "middle-up": (key.WM_MBUTTONUP, 0),
+                    }[command]
+                    win32gui.PostMessage(view.window, message, flags, point)
+                time.sleep(0.08)
+
+    else:
+
+        def control(command):
+            return json.loads(
+                subprocess.check_output(
+                    [str(args.controller.resolve()), "-s", env["ZCOMPSOCK"], command],
+                    env=env,
+                    text=True,
+                )
             )
+
+        output_name = next(
+            item["name"] for item in control("get_outputs") if item["active"]
+        )
+        keyboard = subprocess.Popen(
+            [str(args.input_driver.resolve()), output_name, "1440", "1000"],
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        stack.callback(stop, keyboard)
+        assert keyboard.stdout.readline().strip() == "ready"
+        rect = next(
+            item["rect"]
+            for item in control("get_windows")
+            if item["pid"] == process.pid and item["mapped"]
         )
 
-    output_name = next(
-        item["name"] for item in control("get_outputs") if item["active"]
-    )
-    keyboard = subprocess.Popen(
-        [str(args.input_driver.resolve()), output_name, "1440", "1000"],
-        env=env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-    )
-    stack.callback(stop, keyboard)
-    assert keyboard.stdout.readline().strip() == "ready"
-    rect = next(
-        item["rect"]
-        for item in control("get_windows")
-        if item["pid"] == process.pid and item["mapped"]
-    )
-    for command in (f"move {rect['x'] + 400} {rect['y'] + 200}", "down", "up"):
-        keyboard.stdin.write(command + "\n")
-        keyboard.stdin.flush()
-        assert keyboard.stdout.readline().strip() == "ok"
+        def native_commands(commands):
+            for command in commands:
+                keyboard.stdin.write(command + "\n")
+                keyboard.stdin.flush()
+                assert keyboard.stdout.readline().strip() == "ok"
+                time.sleep(0.08)
+
+    native_commands((f"move {rect['x'] + 400} {rect['y'] + 200}", "down", "up"))
     source = window.find_one(automation_id="source:Main.gui")
     source.focus()
     source.key(296, 2)
     window.locator(automation_id="PreviewStatus").wait(
         lambda n: "预览已显示" in n["value"], timeout=20
     )
-    preview = connect("component-review-preview", devtools, process)
-    stack.callback(preview.close)
-    (page,) = preview.windows()
-    page.locator(automation_id="Root").wait()
+    with connect("component-review-preview", devtools, process) as preview:
+        (page,) = preview.windows()
+        page.locator(automation_id="Root").wait()
     window.find_one(automation_id="SplitView").invoke()
     window.layout_stable()
 
@@ -145,6 +191,10 @@ with ExitStack() as stack:
             return False
 
     def preview_pid():
+        if os.name == "nt":
+            log = (output / "studio.log").read_bytes()
+            ids = re.findall(rb"preview_pid=(\d+)", log)
+            return ids[-1] if ids else None
         children = (
             Path(f"/proc/{process.pid}/task/{process.pid}/children").read_text().split()
         )
@@ -183,6 +233,7 @@ with ExitStack() as stack:
     window.locator(role="Button", name__contains="Orders.gui").wait()
     window.locator(role="Button", name__contains="parts").wait()
     folder = window.find_one(role="Button", name__contains="parts")
+    assert not window.find_all(role="Button", name__contains="Rows.gui")
     folder.select()
     window.find_one(automation_id="Files").focus()
     window.find_one(automation_id="Files").key(262)
@@ -212,6 +263,7 @@ with ExitStack() as stack:
     orders = files["Orders.gui"].index("component Orders") + len("component ")
     order_source.set_text_selection(header, orders)
     stable_component("HeaderLabel")
+    capture(window, output, "selected-header")
     order_source.set_text_selection(orders, header)
     stable_component("HeaderLabel")
     order_source.set_text_selection(1, 1)
@@ -225,7 +277,7 @@ with ExitStack() as stack:
     capture(window, output, "folders-orders")
 
     window.find_one(role="Button", name__contains="Rows.gui").select()
-    row_source = window.locator(automation_id="source:parts/Rows.gui").wait()
+    window.locator(automation_id="source:parts/Rows.gui").wait()
     until(
         lambda: parse({}, workbench=str(project), scope="", inspect=True).get("active")
         == "parts/Rows.gui"
@@ -235,7 +287,10 @@ with ExitStack() as stack:
     source = window.find_one(automation_id="source:parts/Rows.gui")
     at = len(files["parts/Rows.gui"].split("component Chair")[0]) + len("component ")
     source.set_text_selection(at, at)
-    until(lambda: component_ready("ChairRow"))
+    stable_component("ChairRow")
+    window.locator(automation_id="PreviewStatus").wait(
+        lambda n: "预览已显示" in n["value"] and "Chair " in n["value"]
+    )
     window.find_one(automation_id="FitCanvas").invoke()
     until(lambda: "zoom=0." in (output / "studio.log").read_text())
     capture(window, output, "multicomponent-fit")
@@ -308,17 +363,15 @@ with ExitStack() as stack:
     navigation_bounds = navigator.describe()["bounds"]
     x = rect["x"] + int(navigation_bounds[0] + navigation_bounds[2] / 2)
     y = rect["y"] + int(navigation_bounds[1] + navigation_bounds[3] / 2)
-    for command in (
-        f"move {x} {y}",
-        "down",
-        f"move {x + 35} {y + 20}",
-        f"move {x + 70} {y + 45}",
-        "up",
-    ):
-        keyboard.stdin.write(command + "\n")
-        keyboard.stdin.flush()
-        assert keyboard.stdout.readline().strip() == "ok"
-        time.sleep(0.08)
+    native_commands(
+        (
+            f"move {x} {y}",
+            "down",
+            f"move {x + 35} {y + 20}",
+            f"move {x + 70} {y + 45}",
+            "up",
+        )
+    )
     until(
         lambda: window.find_one(automation_id="ProjectCanvas").describe()["bounds"][0]
         > before_canvas[0] + 40
@@ -336,13 +389,6 @@ with ExitStack() as stack:
     )
     window.find_one(automation_id="ActualSize").invoke()
     window.find_one(role="RadioButton", name="交互").invoke()
-
-    def native_commands(commands):
-        for command in commands:
-            keyboard.stdin.write(command + "\n")
-            keyboard.stdin.flush()
-            assert keyboard.stdout.readline().strip() == "ok"
-            time.sleep(0.08)
 
     host = window.find_one(automation_id="ProjectCanvas").describe()["bounds"]
     x = rect["x"] + int(host[0] + 160)
@@ -403,11 +449,7 @@ with ExitStack() as stack:
         y = rect["y"] + int(host[1] + box[1] + box[3] / 2)
 
         def native_click():
-            for command in (f"move {x} {y}", "down", "up"):
-                keyboard.stdin.write(command + "\n")
-                keyboard.stdin.flush()
-                assert keyboard.stdout.readline().strip() == "ok"
-                time.sleep(0.08)
+            native_commands((f"move {x} {y}", "down", "up"))
 
         window.find_one(role="RadioButton", name="移动缩放").invoke()
         native_click()
@@ -459,7 +501,7 @@ with ExitStack() as stack:
         True,
     )
     required.apply(required.preview()["ticket"])
-    window.find_one(role="Button", name__contains="Required.gui").select()
+    window.locator(role="Button", name__contains="Required.gui").wait().select()
     window.locator(automation_id="PreviewStatus").wait(
         lambda n: "Missing component input: name" in n["value"], timeout=15
     )

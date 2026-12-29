@@ -1,4 +1,5 @@
 #include "canvas_session.hpp"
+#include "project_path.hpp"
 #include "session_edit.hpp"
 #include <fstream>
 #include <iostream>
@@ -102,7 +103,7 @@ Result<bool> StudioPreview::CanvasSession::refresh_properties(const UiDocument &
             {
                 relative = relative.lexically_relative(*relative.begin());
             }
-            result.emplace(relative.generic_string(), take(UiSourceBuffer::create(part->text, part->file)));
+            result.emplace(StudioProject::project_path(relative), take(UiSourceBuffer::create(part->text, part->file)));
         }
         return result;
     };
@@ -291,7 +292,7 @@ void StudioPreview::CanvasSession::sample()
             {
                 relative = relative.lexically_relative(*relative.begin());
             }
-            targets_.push_back({buffer->second, view.id, node->id, relative.generic_string()});
+            targets_.push_back({buffer->second, view.id, node->id, StudioProject::project_path(relative)});
         }
         rebuild_ = false;
     }
@@ -312,7 +313,7 @@ void StudioPreview::CanvasSession::sample()
         {
             relative = relative.lexically_relative(*relative.begin());
         }
-        frame.sources[relative.generic_string()] = source->digest;
+        frame.sources[StudioProject::project_path(relative)] = source->digest;
     }
     for (auto &view : sample->nodes)
     {

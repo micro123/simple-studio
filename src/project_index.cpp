@@ -58,7 +58,7 @@ namespace StudioProject
             const auto id = index.files.size();
             loaded.emplace(*file, id);
             active.insert(*file);
-            index.files.push_back({path.get_relative_path(Path {root.native()}), std::move(*document)});
+            index.files.push_back({project_path(file->lexically_relative(root)), std::move(*document)});
             for (const auto &item : source->imports)
             {
                 Symbol symbol {"导入  " + item.path, item.literal};

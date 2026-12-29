@@ -436,7 +436,16 @@ def exercise(
         workbench.locator(automation_id="PickElement").wait(
             lambda n: not n["enabled"], timeout=12
         )
-        window.locator(automation_id="Counter").wait(lambda n: n["value"] == "0")
+        # Edit mode follows the imported document that is now active.
+        child.close()
+        child = None
+        workbench.locator(automation_id="PreviewStatus").wait(
+            lambda n: "预览已显示    Badge " in n["value"], timeout=12
+        )
+        with connect(app_id + "-preview", devtools, process) as badge:
+            badge.windows()[0].locator(automation_id="BadgeText").wait(
+                lambda n: n["value"] == "Saved imported property"
+            )
         # Pick a root in the entry document, then use the workbench's existing toolbox.
         tabs = [
             n
@@ -447,6 +456,12 @@ def exercise(
         ]
         assert len(tabs) == 1
         workbench.find_one(name=tabs[0]["name"], role="Button").click()
+        workbench.locator(automation_id="PreviewStatus").wait(
+            lambda n: "预览已显示    Main " in n["value"], timeout=12
+        )
+        child = connect(app_id + "-preview", devtools, process)
+        (window,) = child.windows()
+        window.locator(automation_id="Counter").wait(lambda n: n["value"] == "0")
         select("Root · Panel")
         workbench.locator(automation_id="InsertNode").wait("enabled")
         workbench.find_one(automation_id="InsertNode").click()

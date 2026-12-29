@@ -275,8 +275,7 @@ namespace StudioProject
                                     break;
                                 }
                                 const auto &file = index.files[key];
-                                auto        name = file.name;
-                                std::replace(name.begin(), name.end(), '\\', '/');
+                                const auto &name = file.name;
                                 if (file.image || (!scope.empty() && name != scope))
                                 {
                                     continue;
