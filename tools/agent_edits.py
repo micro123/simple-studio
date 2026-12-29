@@ -1,19 +1,32 @@
-"""Local review of replacements in existing, saved project files."""
+"""Local review of saved-file replacements and explicit GUI creation."""
 
 import ast
 import json
 import secrets
 
 from agent_project import Project
-from authoring import parse, splice
+from authoring import local, parse, splice
 
 
-def checked_project(root, scope, files, connected):
+def checked_project(root, scope, files, connected, created=()):
     project = Project(root, scope)
     if connected and not project.snapshot["connected"]:
         raise ValueError("工作台连接已断开，请恢复连接后再试")
     for name in files:
-        if name not in project.files:
+        if name in created:
+            path = local(project.root, name)
+            if (
+                scope
+                or path.suffix != ".gui"
+                or "\\" in name
+                or any(
+                    part.startswith((".", "build"))
+                    or part in ("node_modules", "__pycache__")
+                    for part in path.relative_to(project.root).parts
+                )
+            ):
+                raise ValueError("只允许在项目会话新建项目内 GUI 文件")
+        elif name not in project.files:
             raise ValueError("修改目标不在本轮授权的文件中")
         if project.snapshot.get("documents", {}).get(name, {}).get("dirty"):
             raise ValueError(f"{name} 有未保存修改，请先处理草稿")
@@ -25,17 +38,20 @@ class Review:
         if not isinstance(edits, list) or not 1 <= len(edits) <= 64:
             raise ValueError("请一次提交 1 到 64 处修改")
         grouped = {}
+        self.created = set()
         for edit in edits:
             if (
                 not isinstance(edit, dict)
                 or edit.keys() != {"file", "before", "after", "reason"}
                 or not all(isinstance(s, str) and "\0" not in s for s in edit.values())
                 or not edit["reason"].strip()
-                or not edit["before"].strip()
+                or (edit["before"] and not edit["before"].strip())
             ):
                 raise ValueError("每处修改都需要文件名、具体原因、唯一原文和替换内容")
             grouped.setdefault(edit["file"], []).append(edit)
-        project = checked_project(root, scope, grouped, connected)
+            if edit["before"] == "":
+                self.created.add(edit["file"])
+        project = checked_project(root, scope, grouped, connected, self.created)
         self.scope = scope
         self.connected = project.snapshot["connected"]
         self.endpoint = project.snapshot.get("endpoint", "")
@@ -47,6 +63,19 @@ class Review:
         self.undo = False
         self.ticket = None
         for name, items in grouped.items():
+            if name in self.created:
+                if len(items) != 1 or self.plan.read(name) is not None:
+                    raise ValueError(f"新建目标已存在或重复 {name}")
+                content = items[0]["after"]
+                if not content.strip() or len(content.encode()) > 2 * 1024 * 1024:
+                    raise ValueError("新建 GUI 为空或超过 2 MiB")
+                try:
+                    parse({name: content})
+                except ValueError:
+                    raise ValueError(f"{name} 修改后未通过语法检查") from None
+                self.plan.put(name, content, create=True)
+                self.reasons[name] = [items[0]["reason"].strip()]
+                continue
             current = project.read(name)
             if versions.get(name) != project.versions[name]:
                 raise ValueError(f"{name} 尚未查询或版本已变，请重新查询原文再生成建议")
@@ -92,7 +121,7 @@ class Review:
     def preview(self):
         if self.undo:
             project = checked_project(
-                self.plan.root, self.scope, self.targets, self.connected
+                self.plan.root, self.scope, self.targets, self.connected, self.created
             )
             self.versions = {}
             for name in self.targets:
@@ -113,7 +142,7 @@ class Review:
             raise ValueError("确认已失效，请重新查看差异")
         self.ticket = None
         project = checked_project(
-            self.plan.root, self.scope, self.targets, self.connected
+            self.plan.root, self.scope, self.targets, self.connected, self.created
         )
         if (
             project.snapshot.get("endpoint", "") != self.endpoint
@@ -121,8 +150,22 @@ class Review:
         ):
             raise ValueError("工作台实例已更换，请重新查询")
         for name in self.targets:
+            if name in self.created and not self.undo:
+                if local(project.root, name).exists():
+                    raise ValueError(f"文件版本冲突 {name}")
+                continue
             project.read(name)
             if self.versions.get(name) != project.versions[name]:
                 raise ValueError(f"文件版本冲突 {name}")
         self.plan = self.plan.apply()
         self.undo = True
+        if self.connected:
+            try:
+                parse(
+                    {},
+                    workbench=str(self.plan.root),
+                    scope=self.scope,
+                    refresh_files=True,
+                )
+            except (OSError, ValueError):
+                return "文件操作已完成，但工作台文件列表未能刷新，请稍后重新读取项目。"

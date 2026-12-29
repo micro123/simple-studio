@@ -122,4 +122,71 @@ with tempfile.TemporaryDirectory(dir=build) as temp:
     with patch.object(authoring, "atomic", conflict):
         rejected("外部修改", review.apply, review.preview()["ticket"])
     assert gui.read_bytes() == first + b"external" and lua.read_bytes() == second
-print("Local review, scope, syntax, stale versions and reverse diff passed")
+    created = edit("pages/Generated.gui", "", first.decode())
+    rejected("项目会话", Review, root, gui.name, [created], {}, False)
+    rejected(
+        "项目", Review, root, "", [edit("../Escape.gui", "", first.decode())], {}, False
+    )
+    rejected(
+        "项目",
+        Review,
+        root,
+        "",
+        [edit("build/Generated.gui", "", first.decode())],
+        {},
+        False,
+    )
+    rejected("语法", Review, root, "", [edit("Invalid.gui", "", "}{")], {}, False)
+    new_review = Review(root, "", [created], {}, False)
+    destination = root / created["file"]
+    assert not destination.exists()
+    assert "+" in new_review.preview()["diff"]
+    new_review.apply(new_review.preview()["ticket"])
+    assert destination.read_bytes() == first
+    rejected("存在", Review, root, "", [created], {}, False)
+    destination.write_bytes(first + b"\n")
+    # Undo may only remove exactly the file created by this operation.
+    rejected("冲突", new_review.apply, new_review.preview()["ticket"])
+    destination.write_bytes(first)
+    new_review.apply(new_review.preview()["ticket"])
+    assert not destination.exists()
+    collision = Review(root, "", [created], {}, False)
+    ticket = collision.preview()["ticket"]
+    destination.write_text("external")
+    rejected("冲突", collision.apply, ticket)
+    assert destination.read_text() == "external"
+    files = {
+        "parts/Status.gui": 'component Status { TextBlock { Text: "待发货"; } }',
+        "parts/Row.gui": 'import "Status.gui"; component Item { Row { Status {} } }',
+        "parts/Detail.gui": 'import "Status.gui"; component Detail { Panel { Status {} } }',
+        "Orders.gui": 'import "parts/Row.gui"; import "parts/Detail.gui"; component Orders { Panel { Item {} Detail {} } }',
+    }
+    combined = Review(
+        root, "", [edit(name, "", text) for name, text in files.items()], {}, False
+    )
+    assert set(combined.targets) == set(files)
+    combined.apply(combined.preview()["ticket"])
+    parsed = authoring.parse(files)
+    assert not any(page["missing"] for page in parsed.values())
+    assert all((root / name).read_text() == text for name, text in files.items())
+    combined.apply(combined.preview()["ticket"])
+    assert not any((root / name).exists() for name in files)
+
+    # A failed post-write notification must preserve successful writes and undo.
+    notified = Review(
+        root,
+        "",
+        [edit("Notify.gui", "", "component Notify { TextBlock {} }")],
+        {},
+        False,
+    )
+    notified.connected = True
+    from types import SimpleNamespace
+
+    project = SimpleNamespace(snapshot={"connected": True}, root=root)
+    with patch("agent_edits.checked_project", return_value=project), patch(
+        "agent_edits.parse", side_effect=ValueError("offline")
+    ):
+        assert "文件列表未能刷新" in notified.apply(notified.preview()["ticket"])
+    assert (root / "Notify.gui").exists() and notified.undo
+print("Local review, creation, scope, syntax, stale versions and reverse diff passed")

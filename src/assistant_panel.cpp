@@ -479,14 +479,9 @@ namespace StudioProject
                                                           data.text = std::move(text);
                                                           return app_.write_clipboard(data);
                                                       },
-                                                      .clipboard_read = [this]() -> Result<str>
+                                                      .clipboard_read = [this]() -> Result<Platform::ClipboardData>
                                                       {
-                                                          auto data = app_.read_clipboard();
-                                                          if (!data)
-                                                          {
-                                                              return std::unexpected(data.error());
-                                                          }
-                                                          return std::move(data->text);
+                                                          return app_.read_clipboard();
                                                       }});
 #endif
             pending_url_.clear();

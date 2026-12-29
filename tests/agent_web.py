@@ -455,7 +455,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
         )
         expect(p.locator("article")).to_have_count(0)
         send("未开放工具")
-        expect(p.locator("#notice")).to_contain_text("拒绝")
+        expect(p.locator("#notice")).to_contain_text("协议")
         send("失败")
         expect(p.locator("#notice")).to_contain_text("401")
         expect(p.locator("#question")).to_have_value("失败")
@@ -623,7 +623,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, sync_playwright(
     initial, script = gui.read_bytes(), lua.read_bytes()
     with app(edits) as p:
         send("越权调用")
-        expect(p.locator("#notice")).to_contain_text("拒绝")
+        expect(p.locator("#notice")).to_contain_text("协议")
         send("跨页写入")
         expect(p.locator("#notice")).to_contain_text("修改目标不在本轮授权")
         send("缺少理由")

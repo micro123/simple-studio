@@ -12,9 +12,9 @@ namespace StudioProject
         bool                            configuration_exists {};
         nlohmann::json                  original;
         Simple::NativeGui::FormFlyout  *form {};
-        Simple::NativeGui::TextBox     *url {}, *model {}, *environment {};
+        Simple::NativeGui::TextBox     *url {}, *model {}, *environment {}, *context {}, *output {};
         Simple::NativeGui::PasswordBox *secret {};
-        Simple::NativeGui::ComboBox    *authentication {};
+        Simple::NativeGui::ComboBox    *authentication {}, *reasoning {};
         Simple::NativeGui::TextBlock   *location {}, *hint {};
     };
 } // namespace StudioProject

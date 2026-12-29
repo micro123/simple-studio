@@ -32,7 +32,9 @@ try
             Json {
                 {"scope", request.at("scope")},
                 {"inspect", request.value("inspect", true)},
-                {"diagnose", request.value("diagnose", false)}
+                {"diagnose", request.value("diagnose", false)},
+                {"refresh_files", request.value("refresh_files", false)},
+                {"capture", request.value("capture", "")}
         }
                 .dump();
         auto reply = take(session.request({scope.begin(), scope.end()}, deadline));

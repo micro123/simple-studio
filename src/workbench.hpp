@@ -565,6 +565,18 @@ namespace StudioProject
         void                        launch_assistant(SubProcessOptions options, str message);
         std::shared_ptr<int>        assistant_life = std::make_shared<int>();
 
+        struct AssistantCapture
+        {
+            ScreenshotId       request;
+            size_t             file;
+            u64                revision;
+            Rect               bounds;
+            std::map<str, str> sources;
+            str                token;
+        };
+
+        std::optional<AssistantCapture> assistant_capture;
+
 #ifdef STUDIO_ASSISTANT_BROWSER
         std::unique_ptr<AssistantPanel> assistant_panel;
 #endif

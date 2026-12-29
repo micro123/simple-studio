@@ -43,6 +43,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--wayland", action="store_true")
     parser.add_argument("--ime", action="store_true")
+    parser.add_argument("--images", action="store_true")
     parser.add_argument("--input-driver", type=Path)
     parser.add_argument("--compositor", type=Path)
     parser.add_argument("--controller", type=Path)
@@ -334,7 +335,7 @@ def main():
                 ],
             )
         )
-        codes.update(ctrl=29, alt=56, space=57)
+        codes.update(ctrl=29, alt=56, space=57, enter=28)
 
         def key(shortcut):
             if not args.wayland:
@@ -522,6 +523,76 @@ def main():
         key("ctrl+v")
         wait(lambda: text() == "dock draft", "Paste from host clipboard")
         screenshot("assistant-reopened.png")
+        if args.images:
+            from PIL import Image, ImageDraw
+
+            picture = args.output.resolve() / "design-sketch.png"
+            bitmap = Image.new("RGB", (480, 320), "white")
+            draw = ImageDraw.Draw(bitmap)
+            draw.rectangle((30, 30, 440, 280), outline="black", width=3)
+            draw.rectangle((120, 180, 340, 240), outline="black", width=3)
+            bitmap.save(picture)
+            vector = args.output.resolve() / "design.svg"
+            vector.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320"><rect width="480" height="320" fill="white"/><rect x="30" y="30" width="410" height="250" fill="#315b8a"/><rect x="120" y="180" width="220" height="60" fill="white"/></svg>'
+            )
+            command = (
+                ["wl-copy", "--type", "image/png"]
+                if args.wayland
+                else ["xclip", "-selection", "clipboard", "-t", "image/png", "-i"]
+            )
+            sp.run(command, input=picture.read_bytes(), env=env, check=True, timeout=5)
+            click(editor())
+            key("ctrl+v")
+            try:
+                wait(lambda: find("clipboard"), "Pasted image attachment", timeout=10)
+            except Exception:
+                screenshot("assistant-image-paste-failed.png")
+                raise
+            screenshot("assistant-image-pasted.png")
+            click(wait(lambda: find("移除图片"), "Remove image"))
+            wait(lambda: find("clipboard") is None, "Removed image")
+            click(wait(lambda: find("附图"), "Choose image"))
+            time.sleep(2)
+            screenshot("assistant-image-picker.png")
+            key("ctrl+l")
+            if args.wayland:
+                sp.run(
+                    ["wl-copy", "--type", "text/plain;charset=utf-8"],
+                    input=str(vector).encode(),
+                    env=env,
+                    check=True,
+                    timeout=5,
+                )
+                key("ctrl+v")
+            else:
+                xdo("type", "--clearmodifiers", str(vector))
+            time.sleep(0.6)
+            key("Return" if not args.wayland else "enter")
+            time.sleep(0.6)
+            key("Return" if not args.wayland else "enter")
+            if not args.wayland:
+                # GTK may keep the location editor open; activate its explicit Open action.
+                opened = find("Open")
+                if opened:
+                    click(opened)
+                else:
+                    xdo("mousemove", 1180, 878, "click", 1)
+            try:
+                wait(
+                    lambda: find("design.svg"),
+                    "Selected image attachment",
+                    timeout=12,
+                )
+            except Exception:
+                screenshot("assistant-image-picker-failed.png")
+                print(
+                    "accessible names:",
+                    [n.get_name() for n in nodes(Atspi.get_desktop(0))],
+                    flush=True,
+                )
+                raise
+            screenshot("assistant-image-selected.png")
         if args.ime:
             activate_rime(env)
             xdo("key", "ctrl+a", "BackSpace", "type", "--delay", "90", "nihao")

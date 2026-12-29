@@ -70,17 +70,26 @@ if(BUILD_TESTING
       "${CMAKE_CURRENT_BINARY_DIR}/assistant-dock-artifacts")
   set_tests_properties(studio_assistant_dock_x11
                        PROPERTIES TIMEOUT 150 RESOURCE_LOCK studio_x11)
+  add_test(
+    NAME studio_assistant_images_x11
+    COMMAND
+      xvfb-run -a -s "-screen 0 1440x1000x24 -noreset -dpi 96"
+      "${Python3_EXECUTABLE}" -B
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/assistant_dock_x11.py"
+      "$<TARGET_FILE:simple-studio>" "${STUDIO_LIBSIMPLE_SOURCE_DIR}"
+      "${CMAKE_CURRENT_BINARY_DIR}/assistant-image-cef-artifacts" --images)
+  set_tests_properties(studio_assistant_images_x11
+                       PROPERTIES TIMEOUT 180 RESOURCE_LOCK studio_x11)
 endif()
 
 set(STUDIO_ASSISTANT_WAYLAND_INPUT_DRIVER
     "${STUDIO_WAYLAND_INPUT_DRIVER}"
-    CACHE
-      FILEPATH
-      "Native Wayland input driver for private assistant acceptance"
-)
+    CACHE FILEPATH
+          "Native Wayland input driver for private assistant acceptance")
 set(STUDIO_ASSISTANT_WAYLAND_COMPOSITOR
     ""
-    CACHE FILEPATH "Hardware-capable private Wayland compositor for GPU Studio tests")
+    CACHE FILEPATH
+          "Hardware-capable private Wayland compositor for GPU Studio tests")
 set(STUDIO_ASSISTANT_WAYLAND_CONTROLLER
     ""
     CACHE FILEPATH "Controller for the private Wayland compositor")
@@ -98,9 +107,9 @@ if(BUILD_TESTING
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/assistant_dock_x11.py"
       "$<TARGET_FILE:simple-studio>" "${STUDIO_LIBSIMPLE_SOURCE_DIR}"
       "${CMAKE_CURRENT_BINARY_DIR}/assistant-wayland-artifacts" --wayland
-      --input-driver "${STUDIO_ASSISTANT_WAYLAND_INPUT_DRIVER}"
-      --compositor "${STUDIO_ASSISTANT_WAYLAND_COMPOSITOR}"
-      --controller "${STUDIO_ASSISTANT_WAYLAND_CONTROLLER}")
+      --input-driver "${STUDIO_ASSISTANT_WAYLAND_INPUT_DRIVER}" --compositor
+      "${STUDIO_ASSISTANT_WAYLAND_COMPOSITOR}" --controller
+      "${STUDIO_ASSISTANT_WAYLAND_CONTROLLER}")
   set_tests_properties(
     studio_assistant_dock_wayland PROPERTIES TIMEOUT 150 RESOURCE_LOCK
                                              studio_x11 LABELS wayland)

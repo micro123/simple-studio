@@ -1,7 +1,11 @@
 #include "workbench.hpp"
 #include "assistant_ipc.hpp"
+#include "canvas_protocol.hpp"
 #include <nlohmann/json.hpp>
 #include <libsimple/native_gui/menu.hpp>
+#include <libsimple/image/png.hpp>
+#include <libsimple/image/image_processing.hpp>
+#include <cmath>
 
 namespace StudioProject
 {
@@ -66,8 +70,201 @@ namespace StudioProject
                             {
                                 return {IpcRequestStatus::InvalidRequest};
                             }
-                            const auto scope    = query["scope"].get<str>();
-                            Json       snapshot = {
+                            const auto scope = query["scope"].get<str>();
+                            if (query.value("refresh_files", false))
+                            {
+                                refresh_files();
+                            }
+                            const auto capture = query.value("capture", "");
+                            if (!capture.empty())
+                            {
+                                auto respond = [](Json value) -> IpcRequestReply
+                                {
+                                    auto text = value.dump();
+                                    return {
+                                        IpcRequestStatus::Success,
+                                        {text.begin(), text.end()}
+                                    };
+                                };
+                                if (window.has_overlay())
+                                {
+                                    if (assistant_capture)
+                                    {
+                                        (void)window.cancel_screenshot(assistant_capture->request);
+                                        assistant_capture.reset();
+                                    }
+                                    return respond({
+                                        {"error", "请先关闭浮层或将浮动面板回停靠，再采集画布"}
+                                    });
+                                }
+                                if (!current_design() || !canvas_ready || !native_canvas || !native_canvas->visible() ||
+                                    !preview || !preview->editing || !preview->ready || preview->stale ||
+                                    !preview->frame || (!scope.empty() && scope != index.files[*active].name))
+                                {
+                                    if (assistant_capture)
+                                    {
+                                        (void)window.cancel_screenshot(assistant_capture->request);
+                                        assistant_capture.reset();
+                                    }
+                                    return respond({
+                                        {"error", "请打开当前页面的设计画布并等待预览就绪"}
+                                    });
+                                }
+                                auto layout = window.inspect({.root = native_canvas->id()});
+                                if (!layout || layout->nodes.empty() || !layout->nodes.front().has_layout)
+                                {
+                                    return respond({
+                                        {"error", "画布还没有可用布局"}
+                                    });
+                                }
+                                const auto &node = layout->nodes.front();
+                                const float x    = std::max(node.bounds.x, node.clip.x);
+                                const float y    = std::max(node.bounds.y, node.clip.y);
+                                const Rect  bounds {
+                                    x, y,
+                                    std::max(
+                                        0.f,
+                                        std::min(node.bounds.x + node.bounds.width, node.clip.x + node.clip.width) - x),
+                                    std::max(
+                                        0.f,
+                                        std::min(node.bounds.y + node.bounds.height, node.clip.y + node.clip.height) -
+                                            y)};
+                                auto      &doc      = *index.files[*active].session.document();
+                                auto       source   = doc.snapshot();
+                                const bool matching = std::ranges::all_of(
+                                    preview->frame->sources,
+                                    [this](const auto &entry)
+                                    {
+                                        const auto file = std::ranges::find(index.files, entry.first, &File::name);
+                                        return file != index.files.end() && file->session.document()->snapshot() &&
+                                               file->session.document()->snapshot()->digest == entry.second;
+                                    });
+                                if (!matching || !source ||
+                                    !preview->frame->sources.contains(index.files[*active].name) ||
+                                    preview->frame->sources.at(index.files[*active].name) != source->digest)
+                                {
+                                    if (assistant_capture)
+                                    {
+                                        (void)window.cancel_screenshot(assistant_capture->request);
+                                        assistant_capture.reset();
+                                    }
+                                    return respond({
+                                        {"error", "预览与当前源码尚未同步，请等待刷新后重试"}
+                                    });
+                                }
+                                if (capture == "begin")
+                                {
+                                    if (assistant_capture)
+                                    {
+                                        (void)window.cancel_screenshot(assistant_capture->request);
+                                        assistant_capture.reset();
+                                    }
+                                    auto shot = window.request_screenshot();
+                                    if (!shot)
+                                    {
+                                        return respond({
+                                            {"error", "当前无法请求画布截图，请稍后重试"}
+                                        });
+                                    }
+                                    auto token = std::to_string(shot->scene) + ":" + std::to_string(shot->sequence);
+                                    assistant_capture = AssistantCapture {
+                                        *shot, *active, doc.revision(), bounds, preview->frame->sources, token};
+                                    return respond({
+                                        {"capture", token}
+                                    });
+                                }
+                                if (!assistant_capture || assistant_capture->token != capture)
+                                {
+                                    return respond({
+                                        {"error", "截图请求已失效，请重新采集"}
+                                    });
+                                }
+                                auto &pending = *assistant_capture;
+                                if (pending.file != *active || pending.revision != doc.revision() ||
+                                    pending.sources != preview->frame->sources || pending.bounds.x != bounds.x ||
+                                    pending.bounds.y != bounds.y || pending.bounds.width != bounds.width ||
+                                    pending.bounds.height != bounds.height)
+                                {
+                                    (void)window.cancel_screenshot(pending.request);
+                                    assistant_capture.reset();
+                                    return respond({
+                                        {"error", "页面、源码或画布布局已改变，请重新采集"}
+                                    });
+                                }
+                                auto shot = window.take_screenshot(pending.request);
+                                if (!shot)
+                                {
+                                    assistant_capture.reset();
+                                    return respond({
+                                        {"error", "画布截图失败，请重新采集"}
+                                    });
+                                }
+                                if (!*shot)
+                                {
+                                    return respond({
+                                        {"pending", true}
+                                    });
+                                }
+                                assistant_capture.reset();
+                                const auto &frame  = **shot;
+                                const auto &pixels = frame.pixels;
+                                const auto  left =
+                                    std::clamp(int(std::ceil(bounds.x * frame.scale)), 0, int(pixels.width));
+                                const auto top =
+                                    std::clamp(int(std::ceil(bounds.y * frame.scale)), 0, int(pixels.height));
+                                const auto right = std::clamp(int(std::floor((bounds.x + bounds.width) * frame.scale)),
+                                                              left,
+                                                              int(pixels.width));
+                                const auto bottom =
+                                    std::clamp(int(std::floor((bounds.y + bounds.height) * frame.scale)),
+                                               top,
+                                               int(pixels.height));
+                                if (right == left || bottom == top)
+                                {
+                                    return respond({
+                                        {"error", "画布不在窗口可见范围内"}
+                                    });
+                                }
+                                auto owner = std::make_shared<Platform::Image>(std::move((**shot).pixels));
+                                // Studio's opaque main target has straight and premultiplied RGBA in common.
+                                Simple::Image::Frame image {owner, owner->pixels, owner->width, owner->height, 0,
+                                                            0,     owner->stride};
+                                const auto factor = std::min(1.f, 1600.f / std::max(right - left, bottom - top));
+                                Simple::Image::ProcessingOptions options;
+                                options.crop   = Simple::Image::PixelRect {u32(left), u32(top), u32(right - left),
+                                                                           u32(bottom - top)};
+                                options.width  = std::max(1U, u32((right - left) * factor));
+                                options.height = std::max(1U, u32((bottom - top) * factor));
+                                auto crop      = Simple::Image::process(image, options);
+                                if (!crop)
+                                {
+                                    return respond({
+                                        {"error", "画布裁剪失败"}
+                                    });
+                                }
+                                auto png = Simple::Image::encode_png(crop->pixels, crop->width, crop->height);
+                                if (!png || png->size() > 1400 * 1024)
+                                {
+                                    return respond({
+                                        {"error", "画布图片过大或无法编码，请缩小画布后重试"}
+                                    });
+                                }
+                                auto encoded = Crypto::base64_encode(*png);
+                                if (!encoded)
+                                {
+                                    return respond({
+                                        {"error", "画布图片编码失败"}
+                                    });
+                                }
+                                auto name = index.files[*active].name + " · 编辑版本 " +
+                                            std::to_string(doc.revision()) + " · 预览版本 " +
+                                            std::to_string(preview->frame->stamp.revision) + " · 宿主帧 " +
+                                            std::to_string(frame.frame.submitted) + " · 可见画布";
+                                return respond({
+                                    {"image", {{"name", name}, {"data_url", "data:image/png;base64," + *encoded}}}
+                                });
+                            }
+                            Json snapshot = {
                                 {"connected", true          },
                                 {"documents", Json::object()}
                             };

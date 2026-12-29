@@ -7,6 +7,7 @@
 #include <libsimple/core/utils/uuid.hpp>
 #include <fstream>
 #include <cstdlib>
+#include <charconv>
 
 namespace StudioProject
 {
@@ -198,14 +199,48 @@ namespace StudioProject
                 take(editor->set_automation_id(id));
                 return editor;
             };
-            config.url   = field("服务地址", "AssistantBaseUrl");
-            config.model = field("模型名称", "AssistantModel");
+            config.url     = field("服务地址", "AssistantBaseUrl");
+            config.model   = field("模型名称", "AssistantModel");
+            config.context = field("上下文窗口（tokens）", "AssistantContextTokens");
+            config.output  = field("最大输出（tokens）", "AssistantOutputTokens");
+            auto *context_hint =
+                add<TextBlock>(content, {}, "按模型实际窗口填写。预留输出后接近 80% 时自动压缩；API 用量会用于校准。");
+            take(context_hint->set_style({.foreground = colors.secondary_text, .font_size = 12}));
+            add<TextBlock>(content,
+                           {
+                               .margin = {0, 6, 0, 0}
+            },
+                           "思考等级");
+            config.reasoning = add<ComboBox>(content,
+                                             {
+                                                 .height    = 34,
+                                                 .min_width = 0,
+                                                 .padding   = {8, 5}
+            });
+            take(config.reasoning->set_automation_id("AssistantReasoningEffort"));
+            take(config.reasoning->set_item_height(28));
+            take(config.reasoning->set_options({
+                .entries = {{"default", str("default"), "供应商默认"},
+                            {"none", str("none"), "关闭（none）"},
+                            {"minimal", str("minimal"), "最低（minimal）"},
+                            {"low", str("low"), "低（low）"},
+                            {"medium", str("medium"), "中（medium）"},
+                            {"high", str("high"), "高（high）"},
+                            {"xhigh", str("xhigh"), "最高（xhigh）"}}
+            }));
+            auto *reasoning_hint = add<TextBlock>(content, {}, "仅对支持该参数的模型生效；默认不发送思考参数。");
+            take(reasoning_hint->set_style({.foreground = colors.secondary_text, .font_size = 12}));
             add<TextBlock>(content,
                            {
                                .margin = {0, 6, 0, 0}
             },
                            "认证方式");
-            config.authentication = add<ComboBox>(content, {.height = 34, .min_width = 0});
+            config.authentication = add<ComboBox>(content,
+                                                  {
+                                                      .height    = 34,
+                                                      .min_width = 0,
+                                                      .padding   = {8, 5}
+            });
             take(config.authentication->set_automation_id("AssistantAuthentication"));
             take(config.authentication->set_options({
                 .entries = {{"environment", str("environment"), "环境变量"},
@@ -272,6 +307,28 @@ namespace StudioProject
                                 {"base_url", c.url->buffer().text()  },
                                 {"model",    c.model->buffer().text()}
                             };
+                            for (const auto &[name, editor] :
+                                 std::initializer_list<std::pair<const char *, TextBox *>> {
+                                     {"context_tokens",    c.context},
+                                     {"max_output_tokens", c.output }
+                            })
+                            {
+                                auto          text = editor->buffer().text();
+                                std::uint64_t number {};
+                                const auto [end, code] =
+                                    std::from_chars(text.data(), text.data() + text.size(), number);
+                                if (code != std::errc() || end != text.data() + text.size() || !number)
+                                {
+                                    take(c.form->complete(request, "上下文窗口与最大输出须填写正整数（tokens）"));
+                                    return;
+                                }
+                                value[name] = number;
+                            }
+                            const auto effort = c.reasoning->selection().front().key;
+                            if (effort != "default")
+                            {
+                                value["reasoning_effort"] = effort;
+                            }
                             const auto mode = c.authentication->selection().front().key;
                             if (mode == "environment")
                             {
@@ -355,11 +412,14 @@ namespace StudioProject
             config.configuration_exists = true;
             config.original =
                 Json::parse(std::ifstream(fs::u8path(config.path.path()), std::ios::binary), nullptr, false);
-            if (!config.original.is_object() || !std::ranges::all_of(config.original,
-                                                                     [](const auto &v)
-                                                                     {
-                                                                         return v.is_string();
-                                                                     }))
+            if (!config.original.is_object() ||
+                !std::ranges::all_of(config.original.items(),
+                                     [](const auto &item)
+                                     {
+                                         return item.key() == "context_tokens" || item.key() == "max_output_tokens"
+                                                    ? item.value().is_number_unsigned()
+                                                    : item.value().is_string();
+                                     }))
             {
                 config.original = Json::object();
                 issue           = "现有配置格式错误，可在此修正并保存。";
@@ -380,6 +440,12 @@ namespace StudioProject
         take(config.url->set_text(
             config.original.value("base_url", env("OPENAI_BASE_URL", "https://api.openai.com/v1"))));
         take(config.model->set_text(config.original.value("model", env("OPENAI_MODEL", "gpt-4.1-mini"))));
+        take(config.context->set_text(std::to_string(config.original.value("context_tokens", std::uint64_t {128000}))));
+        take(config.output->set_text(std::to_string(config.original.value("max_output_tokens", std::uint64_t {8192}))));
+        auto effort = config.original.value("reasoning_effort", "default");
+        take(config.reasoning->set_selection({
+            {effort, effort}
+        }));
         take(config.environment->set_text(config.original.value("api_key_env", "STUDIO_AGENT_API_KEY")));
         take(config.secret->set_text(""));
         str mode = config.original.contains("api_key")                                       ? "stored"
