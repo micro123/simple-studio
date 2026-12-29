@@ -144,6 +144,37 @@ namespace StudioProject
         return {};
     }
 
+    str Workbench::preview_component(const File &file, bool follow_selection) const
+    {
+        const auto source = file.session.document()->snapshot();
+        if (!source || source->components.empty())
+        {
+            return {};
+        }
+        str component = fs::u8path(file.name).stem().string();
+        if (!std::ranges::contains(source->components, component, &UiSourceComponent::name))
+        {
+            component = source->components.front().name;
+        }
+        if (auto cfg = StudioProfile::read(root, fs::u8path(file.name)); cfg && cfg->contains("component"))
+        {
+            component = cfg->at("component").get<str>();
+        }
+        if (follow_selection && active)
+        {
+            const auto selection = tabs.at(*active).editor->buffer().selection();
+            const auto at = take(file.session.document()->raw_offset(std::min(selection.anchor, selection.caret)));
+            for (const auto &candidate : source->components)
+            {
+                if (at && candidate.declaration.begin <= at && at < candidate.declaration.end)
+                {
+                    return candidate.name;
+                }
+            }
+        }
+        return component;
+    }
+
     void Workbench::start_preview(bool alternate, bool canvas_state, std::optional<bool> editing)
     {
         using namespace std::chrono_literals;
@@ -220,28 +251,7 @@ namespace StudioProject
             const auto source = file->session.document()->snapshot();
             if (source && !source->components.empty())
             {
-                session->component = fs::u8path(session->page).stem().string();
-                if (!std::ranges::contains(source->components, session->component, &UiSourceComponent::name))
-                {
-                    session->component = source->components.front().name;
-                }
-                if (auto cfg = StudioProfile::read(root, fs::u8path(session->page)); cfg && cfg->contains("component"))
-                {
-                    session->component = cfg->at("component").get<str>();
-                }
-                if (*editing && active)
-                {
-                    const auto at =
-                        take(file->session.document()->raw_offset(tabs.at(*active).editor->buffer().selection().caret));
-                    for (const auto &component : source->components)
-                    {
-                        if (at && component.declaration.begin <= at && at < component.declaration.end)
-                        {
-                            session->component = component.name;
-                            break;
-                        }
-                    }
-                }
+                session->component = preview_component(*file, *editing);
                 options.arguments.insert(options.arguments.end(), {"--component", session->component});
             }
             options.arguments.push_back("--editor");

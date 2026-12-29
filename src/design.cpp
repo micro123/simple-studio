@@ -535,18 +535,16 @@ namespace StudioProject
         {
             return;
         }
-        auto       selection = tabs.at(*active).editor->buffer().selection();
-        const auto at        = take(doc.raw_offset(std::min(selection.anchor, selection.caret)));
-        size_t     current   = 1;
-        if (!at && canvas_ready)
+        auto       selection        = tabs.at(*active).editor->buffer().selection();
+        const auto at               = take(doc.raw_offset(std::min(selection.anchor, selection.caret)));
+        const auto target_component = preview_component(index.files[*active], true);
+        size_t     current          = 1;
+        for (const auto &node : source->nodes)
         {
-            for (const auto &node : source->nodes)
+            if (!node.parent && node.component == target_component)
             {
-                if (!node.parent && mounted.contains(node.id))
-                {
-                    current = node.id;
-                    break;
-                }
+                current = node.id;
+                break;
             }
         }
         for (auto &node : source->nodes)
@@ -570,7 +568,7 @@ namespace StudioProject
                 }
             }
         }
-        if (canvas_ready && preview && !canvas_running() && source->nodes[current - 1].component != preview->component)
+        if (canvas_ready && preview && !canvas_running() && target_component != preview->component)
         {
             preview_retarget = true;
             canvas_ready     = false;

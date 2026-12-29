@@ -55,7 +55,7 @@ main = 'component Main { Panel Root { Flex: 1; Background: "#e7f2ef"; TextBlock 
 files = {
     "parts/Status.gui": 'component Status { TextBlock Label { Text: "待发货"; } }',
     "parts/Rows.gui": 'import "Status.gui"; component Lamp { Row LampRow { Height: 60; Background: "#ffe2cd"; TextBlock { Text: "Lamp"; } Status {} } } component Chair { Row ChairRow { Height: 60; Background: "#dcf3ea"; TextBlock { Text: "Chair"; } Status {} } }',
-    "Orders.gui": 'import "parts/Rows.gui"; component Header { TextBlock { Text: "Header"; } } component Orders { Panel OrdersRoot { Flex: 1; Background: "#f3f0fb"; Lamp {} Chair {} } }',
+    "Orders.gui": 'import "parts/Rows.gui"; component Header { TextBlock HeaderLabel { Text: "Header"; } }\n\ncomponent Orders { Panel OrdersRoot { Flex: 1; Background: "#f3f0fb"; Lamp {} Chair {} } }',
 }
 edits = [
     dict(file=name, before="", after=text, reason="创建复用组件")
@@ -144,6 +144,29 @@ with ExitStack() as stack:
         except (OSError, RuntimeError, ConnectionError):
             return False
 
+    def preview_pid():
+        children = (
+            Path(f"/proc/{process.pid}/task/{process.pid}/children").read_text().split()
+        )
+        for child in children:
+            try:
+                command = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
+            except FileNotFoundError:
+                continue
+            if command[0].endswith(b"/simple-studio-preview"):
+                return child
+        return None
+
+    def stable_component(name):
+        until(lambda: component_ready(name))
+        worker = preview_pid()
+        assert worker
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            assert preview_pid() == worker, "unchanged target restarted preview"
+            assert component_ready(name), "component disappeared after becoming ready"
+            time.sleep(0.1)
+
     # Keep an unsaved original document while the assistant creates other files.
     source = window.find_one(automation_id="source:Main.gui")
     source.focus()
@@ -177,6 +200,22 @@ with ExitStack() as stack:
         == "Orders.gui"
     )
     until(lambda: component_ready("OrdersRoot"))
+    order_source = window.find_one(automation_id="source:Orders.gui")
+    # Imports and whitespace fall back to the file-named component. Both
+    # directions of a selection use its start when it spans components.
+    order_source.set_text_selection(1, 1)
+    stable_component("OrdersRoot")
+    gap = files["Orders.gui"].index("\n\n") + 1
+    order_source.set_text_selection(gap, gap)
+    stable_component("OrdersRoot")
+    header = files["Orders.gui"].index("component Header") + len("component ")
+    orders = files["Orders.gui"].index("component Orders") + len("component ")
+    order_source.set_text_selection(header, orders)
+    stable_component("HeaderLabel")
+    order_source.set_text_selection(orders, header)
+    stable_component("HeaderLabel")
+    order_source.set_text_selection(1, 1)
+    stable_component("OrdersRoot")
     after = [
         node["name"]
         for node in window.snapshot()["nodes"]

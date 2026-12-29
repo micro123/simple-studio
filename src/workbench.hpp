@@ -192,6 +192,7 @@ namespace StudioProject
         Button                  *stop_preview_button {}, *canvas_pick_button {};
         Status                   stage_script_snapshot(const std::filesystem::path &);
         void                     preview_changed(bool resources = false);
+        str                      preview_component(const File &, bool follow_selection) const;
         void start_preview(bool alternate = false, bool canvas_state = false, std::optional<bool> editing = {});
         PropertyGrid                    *properties {};
         ComboBox                        *field_selector {};
