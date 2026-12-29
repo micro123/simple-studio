@@ -36,6 +36,8 @@ gui = (
 )
 calls = []
 failures = []
+stopping = threading.Event()
+release_stop = threading.Event()
 components = [
     (
         "parts/OrderStatus.gui",
@@ -92,13 +94,22 @@ class Provider(BaseHTTPRequestHandler):
                 return
             user = next(m for m in reversed(body["input"]) if m.get("role") == "user")
             content = user["content"]
-            assert content[0]["type"] == "input_text"
-            assert content[1]["type"] == "input_image"
-            assert content[1]["image_url"].startswith("data:image/jpeg;base64,")
-            if "失败附图" in content[0]["text"]:
+            text = content if isinstance(content, str) else content[0]["text"]
+            correction = "纠正" in text
+            if correction:
+                assert isinstance(content, str), content
+            else:
+                assert content[0]["type"] == "input_text"
+                assert content[1]["type"] == "input_image"
+                assert content[1]["image_url"].startswith("data:image/jpeg;base64,")
+            if "停止附图" in text:
+                stopping.set()
+                release_stop.wait(20)
+                return
+            if "失败附图" in text:
                 self.send_error(401)
                 return
-            if "输出耗尽" in content[0]["text"]:
+            if "输出耗尽" in text:
                 response = dict(
                     status="incomplete",
                     incomplete_details=dict(reason="max_output_tokens"),
@@ -133,7 +144,6 @@ class Provider(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(encoded)
                 return
-            correction = "纠正" in content[0]["text"]
             last = body["input"][-1]
             if last.get("role") == "user":
                 response = dict(
@@ -404,6 +414,9 @@ with ExitStack() as stack:
     page.locator("#modal button[value=cancel]").first.click()
     page.locator("#question").fill("根据草图新建 Generated.gui")
     page.locator("#send").click()
+    expect(page.locator("#question")).to_be_disabled()
+    expect(page.locator(".imageAttachment")).to_have_count(0)
+    expect(page.locator("#imagePrivacy")).to_be_hidden()
     expect(page.locator("#progress ol")).to_contain_text("本阶段已等待", timeout=20000)
     page.screenshot(path=output / "agent-waiting-heartbeat.png")
     page.locator("#logs").click()
@@ -435,7 +448,7 @@ with ExitStack() as stack:
     for name, text in components:
         assert (project / name).read_text() == text
         expect(page.locator("#pages")).to_contain_text(name)
-    expect(page.locator(".imageAttachment")).to_have_count(1)
+    expect(page.locator(".imageAttachment")).to_have_count(0)
     page.locator("#question").fill("纠正：这是 ToggleButton，宽度应为 180")
     page.locator("#send").click()
     page.get_by_role("button", name="查看差异", exact=True).wait_for(timeout=30000)
@@ -451,9 +464,8 @@ with ExitStack() as stack:
     ):
         page.wait_for_timeout(50)
     assert "ToggleButton" in (project / "Generated.gui").read_text()
-    expect(page.locator(".imageAttachment")).to_have_count(1)
+    expect(page.locator(".imageAttachment")).to_have_count(0)
     page.screenshot(path=output / "correction-dark.png")
-    page.get_by_role("button", name="移除图片").click()
     page.locator("#imageFiles").set_input_files(image)
     expect(page.locator(".imageAttachment")).to_have_count(1)
     page.locator("#question").fill("失败附图")
@@ -470,6 +482,24 @@ with ExitStack() as stack:
     expect(page.locator("#progress")).to_contain_text("其中思考 7,000")
     assert not (project / "Partial.gui").exists()
     page.screenshot(path=output / "output-limit-failure.png")
+    page.locator("#question").fill("停止附图")
+    page.locator("#send").click()
+    assert stopping.wait(5)
+    expect(page.locator("#question")).to_be_disabled()
+    expect(page.locator(".imageAttachment")).to_have_count(0)
+    page.locator("#new").click()
+    expect(page.locator("#question")).to_be_enabled()
+    page.locator("#imageFiles").set_input_files(image)
+    expect(page.locator(".imageAttachment")).to_have_count(1)
+    page.locator("#chats button").nth(1).click()
+    expect(page.locator("#question")).to_be_disabled()
+    expect(page.locator(".imageAttachment")).to_have_count(0)
+    page.locator("#send").click()
+    expect(page.locator("#notice")).to_contain_text("已停止")
+    expect(page.locator("#question")).to_have_value("停止附图")
+    expect(page.locator(".imageAttachment")).to_have_count(1)
+    release_stop.set()
+    page.screenshot(path=output / "stopped-image-restored.png")
     page.locator("#new").click()
     expect(page.locator(".imageAttachment")).to_have_count(0)
     # Clipboard images and drag/drop use the same bounded decode path.
@@ -547,7 +577,7 @@ with ExitStack() as stack:
         )
     assert not errors, errors
     assert not failures, failures
-    assert len(calls) == 11, len(calls)
+    assert len(calls) == 12, len(calls)
     assert sum(not body.get("tools") for body in calls) == 1
     invalid = page.evaluate("""async () => {
       const headers = {'X-Studio':sessionStorage.getItem('agent'),'Content-Type':'application/json'};
@@ -566,6 +596,6 @@ with ExitStack() as stack:
         if saved.suffix in (".sqlite", ".jsonl"):
             assert b"data:image/" not in saved.read_bytes(), saved.name
     print(
-        "PASS: PNG/SVG input, SVG external/script/parse/size rejection, preview/paste/drop, retained reference, real tool rounds, GUI creation/correction, narrow themes"
+        "PASS: PNG/SVG input, SVG external/script/parse/size rejection, preview/paste/drop, single-send attachments, failure/stop restoration, session isolation, real tool rounds, GUI creation/correction, narrow themes"
         + (", native canvas feedback" if workbench else "")
     )
