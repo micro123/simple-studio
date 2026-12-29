@@ -80,7 +80,7 @@ def make_project(output, light, language):
     project = output / "project"
     project.mkdir(parents=True, exist_ok=True)
     (project / "Main.gui").write_text(
-        'import "Other.gui";\ncomponent Main {\n Panel Root { Padding: 20; Gap: 12; Background: "#18212c";\n TextBlock Counter { Text: script.count; }\n Button Advance { Text: "Increment"; Width: 140; on Click { script.increment(); } }\n TextBox Draft { Text: "Keep this draft"; }\n Badge { }\n }\n}'.replace(
+        'import "Other.gui";\ncomponent Main {\n Panel Root { Padding: 20; Gap: 12; Flex: 1; Background: "#18212c";\n TextBlock Counter { Text: script.count; }\n Button Advance { Text: "Increment"; Width: 140; on Click { script.increment(); } }\n TextBox Draft { Text: "Keep this draft"; }\n Badge { }\n }\n}'.replace(
             "#18212c", "#f5f7fb" if light else "#18212c"
         ),
         encoding="utf-8",
@@ -263,6 +263,9 @@ def exercise(
             n["automation_id"].startswith("Session") for n in window.snapshot()["nodes"]
         )
         workbench.locator(automation_id="ProjectCanvas").wait("visible")
+        window.locator(automation_id="Root").wait(
+            lambda n: abs(n["bounds"][3] - 360) < 1
+        )
         assert workbench.find_one(automation_id="InsertNode").info["enabled"]
         capture(workbench, output, "edit-workbench")
         capture(window, output, "edit-canvas")

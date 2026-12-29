@@ -184,7 +184,7 @@ namespace StudioProject
     void Workbench::mount_design()
     {
         using namespace NativeDesigner;
-        auto                 config = take(StudioProfile::read(root, entry));
+        auto config = take(StudioProfile::read(root, std::filesystem::u8path(index.files[*active].name)));
         PreviewSettingsInput input;
         input.width    = config.contains("width") ? config["width"].dump() : "640";
         input.height   = config.contains("height") ? config["height"].dump() : "360";
@@ -569,6 +569,12 @@ namespace StudioProject
                     }
                 }
             }
+        }
+        if (canvas_ready && preview && !canvas_running() && source->nodes[current - 1].component != preview->component)
+        {
+            preview_retarget = true;
+            canvas_ready     = false;
+            return;
         }
         if (current != design_node)
         {

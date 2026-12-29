@@ -1,5 +1,6 @@
 #include "workbench.hpp"
 #include "profile.hpp"
+#include "project_files.hpp"
 #include <libsimple/core/encoding/utf8.hpp>
 #include <fstream>
 #include <algorithm>
@@ -67,12 +68,118 @@ namespace StudioProject
             }
         }
         names.insert(names.end(), extra.begin(), extra.end());
-        std::ranges::stable_sort(names, {},
-                                 [&](auto &name)
-                                 {
-                                     return std::ranges::find(recent_files, name) - recent_files.begin();
-                                 });
+        std::ranges::sort(names);
         return names;
+    }
+
+    str Workbench::project_file(TreeNodeId node) const
+    {
+        return project_tree ? project_tree->path(node) : str {};
+    }
+
+    void Workbench::select_project_file(str name, bool reveal)
+    {
+        project_selection = std::move(name);
+        project_reveal    = reveal;
+        if (reveal)
+        {
+            for (auto parent = fs::u8path(*project_selection).parent_path(); !parent.empty();
+                 parent      = parent.parent_path())
+            {
+                project_expanding.insert(Path {parent.native()}.path() + "/");
+            }
+        }
+        sync_project_files();
+    }
+
+    void Workbench::sync_project_files()
+    {
+        if (!project_tree)
+        {
+            return;
+        }
+        for (auto it = project_expanding.begin(); it != project_expanding.end();)
+        {
+            auto node = project_tree->ids.find(*it);
+            if (node == project_tree->ids.end() || !project_tree->labels.contains(*it))
+            {
+                it = project_expanding.erase(it);
+            }
+            else if (files->node_rank(node->second))
+            {
+                take(files->expand(node->second));
+                it = project_expanding.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+        if (project_selection)
+        {
+            const auto node = project_tree->ids.find(*project_selection);
+            if (node == project_tree->ids.end() || !project_tree->labels.contains(*project_selection))
+            {
+                project_selection.reset();
+            }
+            else if (auto rank = files->node_rank(node->second))
+            {
+                take(files->set_selected_node(node->second));
+                if (project_reveal)
+                {
+                    take(files->scroll_to(*rank > 2 ? *rank - 2 : 0));
+                }
+                project_selection.reset();
+            }
+        }
+    }
+
+    void Workbench::refresh_files()
+    {
+        project_files = project_documents();
+        if (!project_tree)
+        {
+            project_tree = std::make_shared<ProjectFileTree>();
+        }
+        std::map<str, str> labels;
+        for (const auto &name : project_files)
+        {
+            const auto file = std::ranges::find(index.files, name, &File::name);
+            const bool warning =
+                file != index.files.end() && ((file->page() && file->session.document()->error().has_value()) ||
+                                              std::ranges::any_of(file->symbols,
+                                                                  [](const Symbol &symbol)
+                                                                  {
+                                                                      return !symbol.problem.empty();
+                                                                  }));
+            const auto path = fs::u8path(name);
+            labels[name]    = (warning ? "\ue613  " : "\ue611  ") + Path {path.filename().native()}.path();
+            for (auto parent = path.parent_path(); !parent.empty(); parent = parent.parent_path())
+            {
+                labels[Path {parent.native()}.path() + "/"] = "\ue60e  " + Path {parent.filename().native()}.path();
+            }
+        }
+        if (!project_tree->snapshot || project_tree->labels != labels)
+        {
+            auto       selected = files->selected_node();
+            const auto previous = selected ? project_tree->path(*selected) : str {};
+            for (const auto &[path, id] : project_tree->ids)
+            {
+                if (path.ends_with('/') && files->child_rank(id, 0))
+                {
+                    project_expanding.insert(path);
+                }
+            }
+            project_tree->publish(std::move(labels));
+            take(files->set_source(take(make_tree_view(project_tree))));
+            if (!previous.empty())
+            {
+                select_project_file(previous);
+            }
+        }
+        take(summary->set_text(std::format("{} 个文件    {} 个组件    {} 处待核对", project_files.size(),
+                                           index.components, index.problems.size())));
+        sync_project_files();
     }
 
     void Workbench::open_local(str name, str member)
@@ -95,10 +202,48 @@ namespace StudioProject
                 note(path.error().message);
                 return;
             }
+            std::optional<Index> imported;
+            if (name.ends_with(".gui"))
+            {
+                auto next = read(root, fs::u8path(name));
+                if (next)
+                {
+                    imported = std::move(*next);
+                }
+            }
             if (picture(name))
             {
                 auto empty = take(UiSourceBuffer::create("", name));
                 index.files.push_back({name, NativeDesigner::SourceFile(std::move(empty)), {}, {}, true});
+            }
+            else if (imported)
+            {
+                const auto          first_new = index.files.size();
+                std::vector<size_t> remap;
+                for (auto &file : imported->files)
+                {
+                    auto existing = std::ranges::find(index.files, file.name, &File::name);
+                    remap.push_back(existing - index.files.begin());
+                    if (existing == index.files.end())
+                    {
+                        index.files.push_back(std::move(file));
+                    }
+                }
+                for (auto id : remap)
+                {
+                    if (id < first_new)
+                    {
+                        continue;
+                    }
+                    for (auto &[path, symbol] : index.files[id].imports)
+                    {
+                        if (symbol.target)
+                        {
+                            symbol.target->file = remap.at(symbol.target->file);
+                        }
+                    }
+                }
+                index.rebuild();
             }
             else
             {
@@ -111,7 +256,7 @@ namespace StudioProject
                 index.files.push_back({name, std::move(*session)});
             }
             refresh_files();
-            found = index.files.end() - 1;
+            found = std::ranges::find(index.files, name, &File::name);
         }
         size_t id = found - index.files.begin();
         if (!member.empty() && active)

@@ -15,6 +15,7 @@
 #include <libsimple/native_gui/menu.hpp>
 #include <libsimple/native_gui/docking.hpp>
 #include <libsimple/native_gui/items.hpp>
+#include <libsimple/native_gui/tree.hpp>
 #include <libsimple/native_gui/image.hpp>
 #include <libsimple/native_gui/inspection_client.hpp>
 #include <libsimple/core/event/connection_group.hpp>
@@ -35,6 +36,7 @@ namespace StudioProject
 {
     class AssistantRuntime;
     class AssistantPanel;
+    class ProjectFileTree;
     struct AssistantConfiguration;
     Result<str> run_tool(SubProcessOptions options, const str &target, StopToken stop);
 
@@ -152,6 +154,7 @@ namespace StudioProject
             TimerHandle           timer;
             SteadyTimePoint       deadline;
             str                   output;
+            str                                  page, component;
             std::set<str>         controls;
             bool                  ready {}, stale {}, alternate {}, canvas_state {}, live {}, in_flight {};
             std::optional<bool>   editing, requested_mode;
@@ -183,6 +186,7 @@ namespace StudioProject
         };
 
         std::unique_ptr<Preview> preview;
+        bool                     preview_retarget {};
         Path                     preview_host;
         TextBlock               *preview_status {};
         Button                  *stop_preview_button {}, *canvas_pick_button {};
@@ -228,7 +232,8 @@ namespace StudioProject
         Index                          index;
         FluentPalette                  colors;
         Platform::Text::FontFaceHandle mono;
-        ListBox                       *files {}, *outline {};
+        TreeView                      *files {};
+        ListBox                       *outline {};
         DockLayout                    *dock {};
         TextBlock                     *summary {}, *status {}, *runtime {}, *question {};
         Container                     *body {}, *bar {}, *confirm {};
@@ -279,6 +284,13 @@ namespace StudioProject
         std::vector<WorkbenchAction>                actions;
         std::vector<str>                            recent_files;
         std::vector<str>                            project_files;
+        std::shared_ptr<ProjectFileTree>            project_tree;
+        std::set<str>                               project_expanding;
+        std::optional<str>                          project_selection;
+        bool                                        project_reveal {};
+        str                                         project_file(TreeNodeId) const;
+        void                                        select_project_file(str, bool reveal = false);
+        void                                        sync_project_files();
         void                                        quick_open(const str &kind);
         void                                        open_local(str name, str member = {});
         void                                        disk_changes(bool reload);

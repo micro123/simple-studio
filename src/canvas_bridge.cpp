@@ -118,7 +118,14 @@ namespace StudioProject
         {
             return;
         }
-        auto &frame = *preview->frame;
+        auto       &frame = *preview->frame;
+        const auto &file  = index.files[*active];
+        if (!canvas_running() && preview->page != file.name)
+        {
+            preview_retarget = true;
+            canvas_ready     = false;
+            return;
+        }
         for (const auto &[name, digest] : frame.sources)
         {
             auto file = std::ranges::find(index.files, name, &File::name);
@@ -128,14 +135,15 @@ namespace StudioProject
                 return;
             }
         }
-        const auto &file   = index.files[*active];
-        auto        source = file.session.document()->snapshot();
+        auto source = file.session.document()->snapshot();
         if (!source || !frame.sources.contains(file.name) || frame.sources.at(file.name) != source->digest)
         {
             return;
         }
         const bool first = !canvas_ready;
-        auto       sample =
+        take(canvas->set_layout({.width = frame.size.x, .height = frame.size.y}));
+        take(native_canvas->set_layout({.width = frame.size.x, .height = frame.size.y}));
+        auto sample =
             canvas_sample({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = canvas->id()});
         if (!sample)
         {

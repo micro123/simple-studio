@@ -205,15 +205,45 @@ namespace StudioProject
         session->canvas_state = canvas_state;
         session->live         = settings.host.empty();
         session->editing      = editing;
+        session->page         = editing && *editing && active ? index.files[*active].name : index.files.front().name;
         auto watch            = [&](fs::path file)
         {
             session->watched[file] = fs::last_write_time(file, ec);
         };
         SubProcessOptions options;
-        options.arguments = {"--snapshot", Path {dir.native()}.path(), "--project", Path {root.native()}.path(),
-                             "--entry",    index.files.front().name};
+        options.arguments = {"--snapshot", Path {dir.native()}.path(),
+                             "--project",  Path {root.native()}.path(),
+                             "--entry",    session->page};
         if (editing)
         {
+            const auto file   = std::ranges::find(index.files, session->page, &File::name);
+            const auto source = file->session.document()->snapshot();
+            if (source && !source->components.empty())
+            {
+                session->component = fs::u8path(session->page).stem().string();
+                if (!std::ranges::contains(source->components, session->component, &UiSourceComponent::name))
+                {
+                    session->component = source->components.front().name;
+                }
+                if (auto cfg = StudioProfile::read(root, fs::u8path(session->page)); cfg && cfg->contains("component"))
+                {
+                    session->component = cfg->at("component").get<str>();
+                }
+                if (*editing && active)
+                {
+                    const auto at =
+                        take(file->session.document()->raw_offset(tabs.at(*active).editor->buffer().selection().caret));
+                    for (const auto &component : source->components)
+                    {
+                        if (at && component.declaration.begin <= at && at < component.declaration.end)
+                        {
+                            session->component = component.name;
+                            break;
+                        }
+                    }
+                }
+                options.arguments.insert(options.arguments.end(), {"--component", session->component});
+            }
             options.arguments.push_back("--editor");
             session->texture_id    = "sc-" + Guid().to_string().substr(0, 8);
             session->texture_scale = native_canvas->output_scale() * viewport->zoom();
@@ -237,8 +267,8 @@ namespace StudioProject
             }
         }
         watch(fs::path(preview_host.path()));
-        watch(root / fs::path(entry).replace_extension(".preview.json"));
-        if (auto cfg = StudioProfile::read(root, entry))
+        watch(root / fs::path(session->page).replace_extension(".preview.json"));
+        if (auto cfg = StudioProfile::read(root, fs::u8path(session->page)))
         {
             session->launch_profile = launch_profile(*cfg);
             if (canvas_state && session->live)
@@ -343,7 +373,7 @@ namespace StudioProject
         }
         session->timer = std::move(*timer);
         preview        = std::move(session);
-        preview_note("正在启动预览    " + index.files.front().name + "    " + preview_host.filename());
+        preview_note("正在启动预览    " + preview->page + "    " + preview_host.filename());
     }
 
     void Workbench::preview_changed(bool resources)
@@ -419,7 +449,7 @@ namespace StudioProject
             }
             if (session.live && session.resources_changed)
             {
-                auto cfg = StudioProfile::read(root, entry);
+                auto cfg = StudioProfile::read(root, fs::u8path(session.page));
                 if (!cfg)
                 {
                     return fail(cfg.error().message);

@@ -411,7 +411,8 @@ namespace StudioProject
         Container *tree_host;
         named(tree_host, "StructureHost");
         setup_design(*grid, *drag, page.get(), *tree_host);
-        list(files, "Files");
+        named(files, "Files");
+        take(files->set_row_colors({.hover = colors.hover, .selection = colors.info_surface}));
         list(outline, "Outline");
         named(properties, "Properties");
         named(field_selector, "FieldSelector");
@@ -927,11 +928,12 @@ namespace StudioProject
             {
                 if (event.kind == InputEvent::Kind::Context)
                 {
-                    const auto row = files->first_row() + size_t((event.position.y + files->scroll_inset()) / 31);
-                    if (row < project_files.size() && (!active || index.files[*active].name != project_files[row]))
+                    const auto node = files->node_at(event.position);
+                    const auto name = node ? project_file(*node) : str {};
+                    if (!name.empty() && !name.ends_with('/') && (!active || index.files[*active].name != name))
                     {
                         pending.push_back(
-                            [this, name = project_files[row]]
+                            [this, name]
                             {
                                 open_local(name);
                             });
@@ -1000,30 +1002,29 @@ namespace StudioProject
             })));
         sync_panels();
         take(links.add(files->changed.connect(
-            [this](const str &)
+            [this](const TreeNodeId &node)
             {
-                const auto row = files->selected_index();
-                if (!row || *row >= project_files.size() ||
-                    (active && index.files[*active].name == project_files[*row]))
+                const auto name = project_file(node);
+                if (name.empty() || name.ends_with('/') || (active && index.files[*active].name == name))
                 {
                     return;
                 }
                 pending.push_back(
-                    [this, name = project_files[*row]]
+                    [this, name]
                     {
                         open_local(name);
                     });
             })));
         take(links.add(files->activated.connect(
-            [this](const str &)
+            [this](const TreeNodeId &node)
             {
-                const auto row = files->selected_index();
-                if (!row || *row >= project_files.size())
+                const auto name = project_file(node);
+                if (name.empty() || name.ends_with('/'))
                 {
                     return;
                 }
                 pending.push_back(
-                    [this, name = project_files[*row]]
+                    [this, name]
                     {
                         open_local(name);
                     });
@@ -2429,35 +2430,6 @@ namespace StudioProject
         take(box.scroll_to(0));
     }
 
-    void Workbench::refresh_files()
-    {
-        project_files = project_documents();
-        std::vector<str> names;
-        for (const auto &name : project_files)
-        {
-            const auto file = std::ranges::find(index.files, name, &File::name);
-            bool       warning =
-                file != index.files.end() && ((file->page() && file->session.document()->error().has_value()) ||
-                                              std::ranges::any_of(file->symbols,
-                                                                  [](const Symbol &s)
-                                                                  {
-                                                                      return !s.problem.empty();
-                                                                  }));
-            names.push_back((warning ? "\ue613  " : "\ue611  ") + name);
-        }
-        populate(*files, std::move(names));
-        take(summary->set_text(std::format("{} 个文件    {} 个组件    {} 处待核对", project_files.size(),
-                                           index.components, index.problems.size())));
-        if (active)
-        {
-            const auto selected = std::ranges::find(project_files, index.files[*active].name);
-            if (selected != project_files.end())
-            {
-                take(files->set_selected_key(std::to_string(selected - project_files.begin())));
-            }
-        }
-    }
-
     void Workbench::outline_for(size_t id)
     {
         auto                             &file = index.files[id];
@@ -2737,13 +2709,7 @@ namespace StudioProject
                 recent_files.resize(20);
             }
             caret.reset();
-            const auto selected = std::ranges::find(project_files, file.name);
-            if (selected != project_files.end())
-            {
-                const auto row = size_t(selected - project_files.begin());
-                take(files->set_selected_key(std::to_string(row)));
-                take(files->scroll_to(row > 2 ? row - 2 : 0));
-            }
+            select_project_file(file.name, true);
             outline_for(id);
         }
         if (focus && !file.image)
@@ -2783,9 +2749,15 @@ namespace StudioProject
 
     void Workbench::update()
     {
+        sync_project_files();
 #ifdef STUDIO_ASSISTANT_BROWSER
         assistant_panel->update();
 #endif
+        if (std::exchange(preview_retarget, false))
+        {
+            preview.reset();
+            start_preview(false, true, true);
+        }
         if (edited)
         {
             edited = false;
@@ -3371,7 +3343,8 @@ namespace StudioProject
                 toggle_panel("properties");
             }
             take(position->set_text(""));
-            take(files->set_selected_key({}));
+            project_selection.reset();
+            take(files->set_selected_node({}));
             populate(*outline, {});
             note("从左侧打开文件");
         }

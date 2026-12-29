@@ -28,7 +28,7 @@ int StudioPreview::run(int    argc,
                            wrap)
 try
 {
-    str               directory, project, page;
+    str               directory, project, page, requested_component;
     bool              alternate {}, editor_mode {}, running {};
     str               automation, canvas_id;
     float             canvas_scale {1};
@@ -37,6 +37,7 @@ try
     take(parser.add_option("snapshot", directory, 's', "DIR", "工作台临时快照"));
     take(parser.add_option("project", project, 'p', "DIR", "项目资源目录"));
     take(parser.add_option("entry", page, 'i', "PAGE.gui", "相对入口"));
+    take(parser.add_option("component", requested_component, 0, "NAME", "指定预览组件"));
     take(parser.add_flag("alternate", alternate, 0, "使用第二组预览参数"));
     take(parser.add_flag("editor", editor_mode, 0, "工作台中央画布会话"));
     take(parser.add_flag("run", running, 0, "以运行模式开始会话"));
@@ -99,7 +100,10 @@ try
         }
     }
     const auto &components = document.source_snapshot()->components;
-    const auto  component  = config.value("component", components.size() == 1 ? components.front().name : str {"Main"});
+    const auto  component =
+        requested_component.empty()
+            ? config.value("component", components.size() == 1 ? components.front().name : str {"Main"})
+            : requested_component;
     PreviewSettingsInput input;
     input.width         = config.contains("width") ? config.at("width").dump() : input.width;
     input.height        = config.contains("height") ? config.at("height").dump() : input.height;

@@ -406,7 +406,7 @@ component Main {
 
 component ProjectPane {
     DockItem { Key: "project"; Header: "\ue60e  项目文件"; CanFloat: false; CanAutoHide: false; Style: "Side";
-        ListBox Files { TextField: 1; RowHeight: 31; SemanticName: "项目文件"; Style: "Side"; }
+        TreeView Files { TextField: 1; RowHeight: 31; SemanticName: "项目文件"; Style: "Side"; }
     }
 }
 
