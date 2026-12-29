@@ -50,7 +50,7 @@ def until(check):
 
 project = output / "project"
 project.mkdir(exist_ok=True)
-main = 'component Main { Panel Root { Flex: 1; Background: "#e7f2ef"; TextBlock { Text: "Original page"; } } }'
+main = 'component Main { Panel Root { Flex: 1; Background: "#e7f2ef"; TextBlock { Text: "Original page"; } ToggleButton Interactive { Text: "Try"; Width: 120; Height: 36; } } }'
 (project / "Main.gui").write_text(main)
 files = {
     "parts/Status.gui": 'component Status { TextBlock Label { Text: "待发货"; } }',
@@ -288,6 +288,191 @@ with ExitStack() as stack:
     until(lambda: not window.find_all(role="Button", name__contains="Unused.gui"))
     assert window.find_all(role="Button", name__contains="Rows.gui")
     capture(window, output, "folders-after-undo")
+    # A running canvas stays with its session when opening another source file;
+    # returning to edit mode must restore the active file's independent canvas.
+    window.find_one(automation_id="Preview").invoke()
+    window.locator(automation_id="PreviewStatus").wait(
+        lambda n: "运行模式" in n["value"], timeout=10
+    )
+    window.find_one(role="Button", name__contains="Main.gui").select()
+    window.locator(automation_id="source:Main.gui").wait()
+    assert component_ready("ChairRow")
+    window.find_one(automation_id="EditSession").invoke()
+    stable_component("Root")
+    capture(window, output, "returned-to-edit")
+
+    # Navigation moves a small canvas beyond its origin without editing source.
+    window.find_one(role="RadioButton", name="移动缩放").invoke()
+    navigator = window.find_one(automation_id="CanvasNavigation")
+    before_canvas = window.find_one(automation_id="ProjectCanvas").describe()["bounds"]
+    navigation_bounds = navigator.describe()["bounds"]
+    x = rect["x"] + int(navigation_bounds[0] + navigation_bounds[2] / 2)
+    y = rect["y"] + int(navigation_bounds[1] + navigation_bounds[3] / 2)
+    for command in (
+        f"move {x} {y}",
+        "down",
+        f"move {x + 35} {y + 20}",
+        f"move {x + 70} {y + 45}",
+        "up",
+    ):
+        keyboard.stdin.write(command + "\n")
+        keyboard.stdin.flush()
+        assert keyboard.stdout.readline().strip() == "ok"
+        time.sleep(0.08)
+    until(
+        lambda: window.find_one(automation_id="ProjectCanvas").describe()["bounds"][0]
+        > before_canvas[0] + 40
+    )
+    moved_canvas = window.find_one(automation_id="ProjectCanvas").describe()["bounds"]
+    assert moved_canvas[1] > before_canvas[1] + 20
+    navigator.wheel(-1)
+    until(lambda: "zoom=0.8" in (output / "studio.log").read_text())
+    capture(window, output, "canvas-navigation")
+    assert (
+        parse({}, workbench=str(project), scope="", inspect=True)["documents"][
+            "Main.gui"
+        ]["text"]
+        == draft
+    )
+    window.find_one(automation_id="ActualSize").invoke()
+    window.find_one(role="RadioButton", name="交互").invoke()
+
+    def native_commands(commands):
+        for command in commands:
+            keyboard.stdin.write(command + "\n")
+            keyboard.stdin.flush()
+            assert keyboard.stdout.readline().strip() == "ok"
+            time.sleep(0.08)
+
+    host = window.find_one(automation_id="ProjectCanvas").describe()["bounds"]
+    x = rect["x"] + int(host[0] + 160)
+    y = rect["y"] + int(host[1] + 100)
+    native_commands(
+        (
+            f"move {x} {y}",
+            "middle-down",
+            f"move {x + 35} {y + 20}",
+            f"move {x + 70} {y + 45}",
+            "middle-up",
+        )
+    )
+    until(
+        lambda: window.find_one(automation_id="ProjectCanvas").describe()["bounds"][0]
+        > host[0] + 40
+    )
+    window.find_one(automation_id="ActualSize").invoke()
+    native_commands(
+        (
+            f"move {x} {y}",
+            "down",
+            "up",
+            "keydown 57",
+            "down",
+            f"move {x + 35} {y + 20}",
+            f"move {x + 70} {y + 45}",
+            "up",
+            "keyup 57",
+        )
+    )
+    until(
+        lambda: window.find_one(automation_id="ProjectCanvas").describe()["bounds"][0]
+        > host[0] + 40
+    )
+    window.find_one(automation_id="ActualSize").invoke()
+
+    mode = window.find_one(role="RadioButton", name="交互")
+    mode.focus()
+    mode.key(262)
+    window.locator(role="RadioButton", name="移动缩放").wait(
+        lambda n: n["value"] == "true"
+    )
+    window.find_one(role="RadioButton", name="移动缩放").key(263)
+    window.locator(role="RadioButton", name="交互").wait(lambda n: n["value"] == "true")
+
+    window.find_one(automation_id="Preview").invoke()
+    window.locator(automation_id="PreviewStatus").wait(
+        lambda n: "运行模式" in n["value"], timeout=10
+    )
+    with Client.connect("component-review-preview", devtools=devtools) as current:
+        worker = current.windows()[0]
+        toggle = worker.find_one(automation_id="Interactive")
+        assert toggle.describe()["value"] == "false"
+        box = toggle.describe()["bounds"]
+        host = window.find_one(automation_id="ProjectCanvas").describe()["bounds"]
+        x = rect["x"] + int(host[0] + box[0] + box[2] / 2)
+        y = rect["y"] + int(host[1] + box[1] + box[3] / 2)
+
+        def native_click():
+            for command in (f"move {x} {y}", "down", "up"):
+                keyboard.stdin.write(command + "\n")
+                keyboard.stdin.flush()
+                assert keyboard.stdout.readline().strip() == "ok"
+                time.sleep(0.08)
+
+        window.find_one(role="RadioButton", name="移动缩放").invoke()
+        native_click()
+        assert (
+            toggle.describe()["value"] == "false"
+        ), "navigation clicked runtime control"
+        window.find_one(role="RadioButton", name="交互").invoke()
+        native_click()
+        worker.locator(automation_id="Interactive").wait(lambda n: n["value"] == "true")
+    window.find_one(automation_id="EditSession").invoke()
+    window.locator(automation_id="PreviewStatus").wait(
+        lambda n: "编辑模式" in n["value"], timeout=10
+    )
+
+    window.find_one(automation_id="PreviewDiagnosticsButton").invoke()
+    diagnostic = window.find_one(automation_id="PreviewDiagnosticsText").describe()[
+        "value"
+    ]
+    assert "first_texture_accepted" in diagnostic and "canvas_mapped" in diagnostic
+    capture(window, output, "preview-diagnostics")
+    window.find_one(role="Button", name="复制并关闭").invoke()
+    logs = list((output / "state/simple-studio/preview").glob("*.jsonl"))
+    assert logs
+    entries = [
+        json.loads(line) for path in logs for line in path.read_text().splitlines()
+    ]
+    assert any(
+        item["event"] == "phase" and item["phase"] == "mount-component"
+        for item in entries
+    )
+    assert any(
+        item["event"] == "first_texture_accepted" and item["transport"] == "gpu"
+        for item in entries
+    )
+    assert not any(item["event"] in ("INPUT", "CLIPBOARD") for item in entries)
+
+    required = Review(
+        project,
+        "",
+        [
+            dict(
+                file="Required.gui",
+                before="",
+                after="component Required(name) { TextBlock { Text: name; } }",
+                reason="核对缺少组件输入的诊断",
+            )
+        ],
+        {},
+        True,
+    )
+    required.apply(required.preview()["ticket"])
+    window.find_one(role="Button", name__contains="Required.gui").select()
+    window.locator(automation_id="PreviewStatus").wait(
+        lambda n: "Missing component input: name" in n["value"], timeout=15
+    )
+    window.find_one(automation_id="PreviewDiagnosticsButton").invoke()
+    diagnostic = window.find_one(automation_id="PreviewDiagnosticsText").describe()[
+        "value"
+    ]
+    assert (
+        "Missing component input: name" in diagnostic
+        and '"event":"stopped"' in diagnostic
+    )
+    capture(window, output, "preview-diagnostics-failure")
+    window.find_one(role="Button", name="复制并关闭").invoke()
 print(
-    "PASS: native file refresh, stable folders, retained expansion/draft, imported page, named multi-component preview and fit"
+    "PASS: native file refresh, stable folders, retained expansion/draft, imported page, stable targets, run/edit, navigation, retained preview diagnostics and required input failure"
 )

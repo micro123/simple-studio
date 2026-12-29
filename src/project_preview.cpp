@@ -11,6 +11,122 @@ namespace StudioProject
     using namespace StudioUi;
     namespace fs = std::filesystem;
 
+    void Workbench::log_preview(str event, nlohmann::json detail)
+    {
+        if (preview_log_path.empty())
+        {
+            return;
+        }
+        detail["event"] = event;
+        if (preview)
+        {
+            detail["elapsed_ms"] =
+                std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - preview->started).count();
+            detail["pid"]       = preview->child.id();
+            detail["page"]      = preview->page;
+            detail["component"] = preview->component;
+        }
+        auto line = detail.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
+        preview_log_tail += line;
+        if (preview_log_tail.size() > 24576)
+        {
+            preview_log_tail.erase(0, preview_log_tail.find('\n', preview_log_tail.size() - 16384) + 1);
+        }
+        std::error_code ec;
+        if (fs::exists(preview_log_path, ec) && fs::file_size(preview_log_path, ec) + line.size() > 1024 * 1024)
+        {
+            return;
+        }
+        std::ofstream output(preview_log_path, std::ios::app | std::ios::binary);
+        output << line;
+        if (!output)
+        {
+            preview_log_error = "预览日志写入失败，请检查状态目录权限";
+        }
+    }
+
+    void Workbench::show_preview_diagnostics()
+    {
+        if (!preview_diagnostics)
+        {
+            preview_diagnostics = add<FormFlyout>(*body, {});
+            take(preview_diagnostics->set_title("预览诊断"));
+            take(preview_diagnostics->set_automation_id("PreviewDiagnostics"));
+            take(preview_diagnostics->set_apply_text("复制并关闭"));
+            take(preview_diagnostics->set_cancel_text("关闭"));
+            take(preview_diagnostics->set_options(
+                {.mode = OverlayMode::Modal, .placement = OverlayPlacement::Centered, .dismiss_on_outside = false}));
+            take(preview_diagnostics->set_layout({.width = 800, .padding = 20, .max_width = 900, .max_height = 680}));
+            take(preview_diagnostics->set_style({.foreground = colors.text,
+                                                 .background = colors.surface,
+                                                 .border     = colors.border,
+                                                 .accent     = colors.focus,
+                                                 .font_size  = 14}));
+            auto layout = preview_diagnostics->body().layout();
+            layout.gap  = 12;
+            take(preview_diagnostics->body().set_layout(layout));
+            preview_diagnostics_summary = add<TextBlock>(preview_diagnostics->body(), {});
+            preview_diagnostics_summary->set_wrap(true);
+            take(preview_diagnostics_summary->set_automation_id("PreviewDiagnosticsSummary"));
+            take(preview_diagnostics_summary->set_style({.foreground = colors.secondary_text, .font_size = 13}));
+            preview_diagnostics_text = add<TextArea>(preview_diagnostics->body(), {.height = 280, .padding = 12});
+            take(preview_diagnostics_text->set_style({.foreground   = colors.text,
+                                                      .background   = colors.canvas,
+                                                      .border       = colors.border,
+                                                      .font_size    = 13,
+                                                      .border_width = 1}));
+            take(preview_diagnostics_text->set_corner_radius(6));
+            take(preview_diagnostics_text->set_read_only(true));
+            take(preview_diagnostics_text->set_automation_id("PreviewDiagnosticsText"));
+            auto *refresh =
+                add<Button>(preview_diagnostics->body(), {.width = 112, .height = 32, .min_height = 0}, "刷新诊断");
+            take(apply_fluent_button(*refresh, colors));
+            take(links.add(refresh->clicked.connect(
+                [this]
+                {
+                    show_preview_diagnostics();
+                })));
+            take(links.add(preview_diagnostics->submit_requested.connect(
+                [this](u64 request)
+                {
+                    const auto result = app.write_clipboard({.text = preview_diagnostics_report});
+                    take(preview_diagnostics->complete(request, result ? "" : result.error().message));
+                })));
+        }
+        str text = "日志：" + preview_log_path.string() + "\n";
+        if (preview)
+        {
+            const Point size {native_canvas->layout().width.value_or(0), native_canvas->layout().height.value_or(0)};
+            text += std::format("页面：{}  组件：{}  PID：{}\n阶段：{}  READY：{}\n纹理序号：{}  映射帧：{}  "
+                                "画布就绪：{}\n画布尺寸：{} × {}  宿主提交帧：{}\n",
+                                preview->page, preview->component, preview->child.id(), preview->phase, preview->ready,
+                                preview->texture_serial, preview->mapped_serial, canvas_ready, size.x, size.y,
+                                window.submitted_frames());
+            text += "静态页面没有新帧是正常的；纹理已接纳和宿主提交不保证像素内容正确。\n";
+            text += std::format("缩放：{:.0f}%  偏移：{}, {}  输入连接：{}\n", viewport->zoom() * 100,
+                                viewport->scroll().x, viewport->scroll().y, native_canvas->connected());
+            if (auto inspected = window.inspect({.max_nodes = 1, .root = native_canvas->id()});
+                inspected && !inspected->nodes.empty())
+            {
+                const auto &node = inspected->nodes.front();
+                text +=
+                    std::format("画布位置：{}, {}  裁剪：{}, {}, {}, {}  可见策略：{}\n", node.bounds.x, node.bounds.y,
+                                node.clip.x, node.clip.y, node.clip.width, node.clip.height, int(node.visibility));
+            }
+        }
+        else
+        {
+            text += "当前无预览进程，以下为最近一次会话的记录。\n";
+            text += "最近状态：" + preview_status->text() + "\n";
+        }
+        text += preview_log_error;
+        preview_diagnostics_report = text + "\n最近记录：\n" + preview_log_tail;
+        take(preview_diagnostics_summary->set_text(text));
+        take(preview_diagnostics_text->set_text(preview_log_tail));
+        take(preview_diagnostics_text->select({0, 0}));
+        take(preview_diagnostics->open_from(*popup_anchor));
+    }
+
     static str launch_profile(StudioProfile::Json config)
     {
         config.erase("resources");
@@ -44,6 +160,9 @@ namespace StudioProject
 
     void Workbench::preview_note(str message)
     {
+        log_preview("notice", {
+                                  {"message", message}
+        });
         take(preview_status->set_visibility(Visibility::Visible));
         take(preview_status->set_text(std::move(message)));
         take(stop_preview_button->set_enabled(preview && (!preview->editing || !*preview->editing)));
@@ -53,6 +172,9 @@ namespace StudioProject
 
     void Workbench::stop_preview(str message)
     {
+        log_preview("stopped", {
+                                   {"reason", message}
+        });
         preview.reset();
         if (native_canvas)
         {
@@ -323,6 +445,16 @@ namespace StudioProject
             }
         }
         ec.clear();
+        const auto logs = Workspace::state_dir() / "preview";
+        fs::create_directories(logs, ec);
+        preview_log_path = logs / ("preview-" + Guid {}.to_string() + ".jsonl");
+        preview_log_tail.clear();
+        preview_log_error = ec ? "无法创建预览日志目录" : "";
+        log_preview("launch_requested", {
+                                            {"page",      session->page     },
+                                            {"component", session->component}
+        });
+        ec.clear();
         // Only project-indexed documents are copied. No save, history or baseline changes.
         for (const auto &file : index.files)
         {
@@ -363,6 +495,7 @@ namespace StudioProject
         }
         options.stdin_mode  = SubProcessStreamMode::Null;
         options.stdout_mode = SubProcessStreamMode::Pipe;
+        options.stderr_mode = SubProcessStreamMode::Pipe;
         options.hide_window = false;
         if (auto started = session->child.start(std::move(options)); !started)
         {
@@ -383,6 +516,10 @@ namespace StudioProject
         }
         session->timer = std::move(*timer);
         preview        = std::move(session);
+        log_preview("started",
+                    {
+                        {"transport", window.statistics().renderer_api == RenderApi::Software ? "rgba" : "gpu"}
+        });
         preview_note("正在启动预览    " + preview->page + "    " + preview_host.filename());
     }
 
@@ -404,8 +541,34 @@ namespace StudioProject
     void Workbench::poll_preview()
     {
         using namespace std::chrono_literals;
-        auto           &session = *preview;
-        std::error_code ec;
+        auto                &session = *preview;
+        std::error_code      ec;
+        std::array<u8, 4096> errors;
+        for (unsigned batch = 0; batch < 4; ++batch)
+        {
+            auto bytes = session.child.read_stderr(errors, SteadyClock::now());
+            if (!bytes || !*bytes)
+            {
+                break;
+            }
+            log_preview("stderr", {
+                                      {"text", str(reinterpret_cast<const char *>(errors.data()), *bytes)}
+            });
+        }
+        if (SteadyClock::now() - session.heartbeat >= 5s)
+        {
+            session.heartbeat = SteadyClock::now();
+            log_preview("status", {
+                                      {"phase",          session.phase            },
+                                      {"ready",          session.ready            },
+                                      {"texture",        session.texture_serial   },
+                                      {"mapped",         session.mapped_serial    },
+                                      {"canvas_ready",   canvas_ready             },
+                                      {"host_submitted", window.submitted_frames()},
+                                      {"source",         session.source           },
+                                      {"displayed",      session.displayed        }
+            });
+        }
         if (session.editing && session.ready)
         {
             const auto scale = native_canvas->output_scale() * viewport->zoom();
@@ -534,6 +697,25 @@ namespace StudioProject
                 {
                     continue;
                 }
+                if (line.starts_with("PHASE "))
+                {
+                    session.phase = line.substr(6, 160);
+                    log_preview("phase", {
+                                             {"phase", session.phase}
+                    });
+                    if (!session.ready)
+                    {
+                        preview_note("正在启动预览 · " + session.phase + " · " + session.page);
+                    }
+                    continue;
+                }
+                if (line.starts_with("ERROR ") || line.starts_with("REJECT ") || line.starts_with("READY ") ||
+                    line.starts_with("MODE "))
+                {
+                    log_preview("protocol", {
+                                                {"message", line.substr(0, 2048)}
+                    });
+                }
                 if ((line.starts_with("TEXTURE ") || line.starts_with("PIXELS ")) && session.editing)
                 {
                     try
@@ -598,6 +780,17 @@ namespace StudioProject
                         take(native_canvas->set_text_input(info.at("caret").get<std::optional<Rect>>()));
                         take(native_canvas->set_semantics(
                             serial, info.at("semantics").get<std::vector<ExternalSemanticNode>>()));
+                        if (!session.texture_serial)
+                        {
+                            log_preview("first_texture_accepted", {
+                                                                      {"serial",    serial                   },
+                                                                      {"width",     texture.info.width       },
+                                                                      {"height",    texture.info.height      },
+                                                                      {"transport", software ? "rgba" : "gpu"}
+                            });
+                        }
+                        session.texture_serial = serial;
+                        session.phase          = "texture-accepted";
                     }
                     catch (const std::exception &error)
                     {
@@ -770,6 +963,13 @@ namespace StudioProject
                 if (line.starts_with("CONTROL "))
                 {
                     session.controls.insert(line.substr(8));
+                }
+                if (!line.starts_with("CONTROL ") && !line.starts_with("READY ") && !line.starts_with("SHOWN ") &&
+                    !line.starts_with("REJECT "))
+                {
+                    log_preview("stdout", {
+                                              {"text", line.substr(0, 2048)}
+                    });
                 }
                 if (line.starts_with("READY "))
                 {

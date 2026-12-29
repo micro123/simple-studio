@@ -11,6 +11,92 @@ namespace StudioProject
 {
     using namespace StudioUi;
 
+    class CanvasNavigation final: public Control
+    {
+    public:
+        CanvasNavigation()
+        {
+            set_focusable(true);
+        }
+
+        bool on_event(const InputEvent &) override
+        {
+            return true;
+        }
+
+        std::optional<Platform::CursorKind> on_pointer_cursor(Point) const override
+        {
+            return Platform::CursorKind::Grab;
+        }
+    };
+
+    void Workbench::set_canvas_navigation(bool enabled)
+    {
+        canvas_pan.reset();
+        cancel_drag();
+        space_pan              = false;
+        canvas_navigation_mode = enabled;
+        take(canvas_navigation->set_visibility(enabled ? Visibility::Visible : Visibility::Collapsed));
+        take(canvas_mode->set_selected_key(enabled ? "移动缩放" : "交互"));
+        take(design_status->set_text(enabled ? "移动缩放 · 左键拖动 · 滚轮缩放" : "交互 · 中键或空格加左键平移"));
+        report = true;
+    }
+
+    bool Workbench::navigate_canvas(InputEvent &event)
+    {
+        using K = InputEvent::Kind;
+        if (event.kind == K::Blur || event.kind == K::Cancel)
+        {
+            canvas_pan.reset();
+            space_pan = false;
+            return false;
+        }
+        if (event.kind == K::Key && event.key == Platform::Key::Space)
+        {
+            space_pan = event.pressed;
+            event.handle();
+            return true;
+        }
+        const auto position = event.root_position;
+        if (event.kind == K::Down && (event.button == 2 || (!event.button && (canvas_navigation_mode || space_pan))))
+        {
+            canvas_pan = std::pair {position, viewport->scroll()};
+            event.handle();
+            return true;
+        }
+        if (canvas_pan && (event.kind == K::Move || event.kind == K::Up))
+        {
+            if (event.kind == K::Move)
+            {
+                auto [start, scroll] = *canvas_pan;
+                take(viewport->change_view({scroll.x + start.x - position.x, scroll.y + start.y - position.y},
+                                           viewport->zoom()));
+                metrics_pending = report = true;
+            }
+            else
+            {
+                canvas_pan.reset();
+            }
+            event.handle();
+            return true;
+        }
+        if (canvas_navigation_mode && event.kind == K::Wheel)
+        {
+            const auto before = viewport->zoom();
+            const auto after  = std::clamp(before * (event.wheel.y > 0 ? .8f : 1.25f), .25f, 8.f);
+            const auto anchor = event.position;
+            const auto scroll = viewport->scroll();
+            take(viewport->change_view(
+                {(scroll.x + anchor.x) * after / before - anchor.x, (scroll.y + anchor.y) * after / before - anchor.y},
+                after));
+            take(zoom_label->set_text(std::format("{:.0f}%", after * 100)));
+            metrics_pending = report = true;
+            event.handle();
+            return true;
+        }
+        return false;
+    }
+
     class Guides final: public Control
     {
     public:
@@ -83,6 +169,19 @@ namespace StudioProject
         canvas        = add<UiHost>(*viewport, {.width = 640, .height = 360}, window);
         native_canvas = add<ExternalView>(*canvas, {.width = 640, .height = 360});
         take(native_canvas->set_automation_id("ProjectCanvas"));
+        take(links.add(native_canvas->input.connect(
+            [this](InputEvent &event)
+            {
+                navigate_canvas(event);
+            })));
+        take(links.add(viewport->input.connect(
+            [this](InputEvent &event)
+            {
+                if (!event.handled)
+                {
+                    navigate_canvas(event);
+                }
+            })));
         take(links.add(native_canvas->forwarded.connect(
             [this](const InputEvent &event)
             {
@@ -116,8 +215,51 @@ namespace StudioProject
                 });
             })));
 
+        canvas_navigation = add<CanvasNavigation>(grid, {.row = 2, .column = 0});
+        take(canvas_navigation->set_automation_id("CanvasNavigation"));
+        take(links.add(canvas_navigation->input.connect(
+            [this](InputEvent &event)
+            {
+                navigate_canvas(event);
+            })));
+        canvas_mode = dynamic_cast<SegmentedButton *>(shell->named("CanvasMode"));
+        IconSource interact, navigate;
+        interact.path.strokes = {
+            {{.2f, .12f},
+             {.2f, .84f},
+             {.4f, .64f},
+             {.58f, .94f},
+             {.73f, .86f},
+             {.55f, .57f},
+             {.84f, .57f},
+             {.2f, .12f}}
+        };
+        navigate.path.strokes = {
+            {{.5f, .08f}, {.5f, .92f}},
+            {{.08f, .5f}, {.92f, .5f}},
+            {{.32f, .25f}, {.5f, .08f}, {.68f, .25f}},
+            {{.32f, .75f}, {.5f, .92f}, {.68f, .75f}},
+            {{.25f, .32f}, {.08f, .5f}, {.25f, .68f}},
+            {{.75f, .32f}, {.92f, .5f}, {.75f, .68f}}
+        };
+        take(canvas_mode->set_items({
+            {.key                 = "交互",
+             .icon                = interact,
+             .selected_background = colors.info_surface,
+             .selected_foreground = colors.info_text},
+            {.key                 = "移动缩放",
+             .icon                = navigate,
+             .selected_background = colors.info_surface,
+             .selected_foreground = colors.info_text}
+        }));
+        take(links.add(canvas_mode->selection_changed.connect(
+            [this](const auto &keys)
+            {
+                set_canvas_navigation(keys.front() == "移动缩放");
+            })));
         guides = add<Guides>(grid, {.row = 2, .column = 0});
         take(guides->set_hit_test_visible(false));
+        set_canvas_navigation(false);
         take(guides->set_style({.border = colors.secondary_text, .accent = colors.focus}));
 
         // Keep ListBox virtualization, selection, keyboard and accessibility semantics.

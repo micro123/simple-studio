@@ -172,8 +172,18 @@ namespace StudioProject
             mounted.try_emplace(found->id, node.view.id);
             hit_nodes.emplace(node.view.id, found->id);
         }
-        design_generation = frame.stamp.dependencies;
-        canvas_ready      = true;
+        design_generation      = frame.stamp.dependencies;
+        canvas_ready           = true;
+        preview->mapped_serial = frame.stamp.frame;
+        if (first)
+        {
+            log_preview("canvas_mapped", {
+                                             {"nodes",  mounted.size()   },
+                                             {"frame",  frame.stamp.frame},
+                                             {"width",  frame.size.x     },
+                                             {"height", frame.size.y     }
+            });
+        }
         if (first)
         {
             if (!canvas_running())

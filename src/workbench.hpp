@@ -1,5 +1,6 @@
 #pragma once
 #include <libsimple/native_gui/external_view.hpp>
+#include <libsimple/native_gui/segmented_button.hpp>
 #include <libsimple/ipc/stream.hpp>
 #include "project_properties.hpp"
 #include <libsimple/native_gui/property_grid.hpp>
@@ -154,6 +155,9 @@ namespace StudioProject
             TimerHandle           timer;
             SteadyTimePoint       deadline;
             str                   output;
+            str                                  phase {"starting"};
+            SteadyTimePoint                      started {SteadyClock::now()}, heartbeat {started};
+            u64                                  texture_serial {}, mapped_serial {};
             str                                  page, component;
             std::set<str>         controls;
             bool                  ready {}, stale {}, alternate {}, canvas_state {}, live {}, in_flight {};
@@ -188,6 +192,14 @@ namespace StudioProject
         std::unique_ptr<Preview> preview;
         bool                     preview_retarget {};
         Path                     preview_host;
+        std::filesystem::path    preview_log_path;
+        str                      preview_log_tail, preview_log_error;
+        FormFlyout              *preview_diagnostics {};
+        TextArea                *preview_diagnostics_text {};
+        TextBlock               *preview_diagnostics_summary {};
+        str                      preview_diagnostics_report;
+        void                     log_preview(str event, nlohmann::json detail);
+        void                     show_preview_diagnostics();
         TextBlock               *preview_status {};
         Button                  *stop_preview_button {}, *canvas_pick_button {};
         Status                   stage_script_snapshot(const std::filesystem::path &);
@@ -513,6 +525,12 @@ namespace StudioProject
         void                            remember_canvas();
         void                            toggle_design();
         void                            sync_design();
+        Control                               *canvas_navigation {};
+        SegmentedButton                       *canvas_mode {};
+        bool                                   canvas_navigation_mode {};
+        std::optional<std::pair<Point, Point>> canvas_pan;
+        bool                                   navigate_canvas(InputEvent &event);
+        void                                   set_canvas_navigation(bool enabled);
         void                            pick_design(size_t node, bool extend = false, bool preserve = false);
         void                            change_structure(StructureEdit action);
         void setup_design(Container &grid, Button &drag, UiComponent *shell, Container &tree_host);

@@ -291,6 +291,7 @@ component Main {
                             ColumnSpec: "*"; RowSpec: "28,auto,*,22"; Gap: 4; Padding: "10 6";
                             CommandBar {
                                 PopupOverflow: true; OverflowText: "更多"; Gap: 4;
+                                SegmentedButton CanvasMode { SemanticName: "画布交互模式"; Width: 88; MinWidth: 0; MinHeight: 0; Height: 28; ShowSelectedIcon: false; Style: "Tool"; }
                                 Button ZoomOut { SemanticName: "−"; Width: 28; MinWidth: 0; MinHeight: 0; Padding: 0; CornerRadius: 4; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool";
                                     TextBlock { Text: "−"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                                 }
@@ -329,7 +330,7 @@ component Main {
                                     TextBlock { Text: "应用"; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; Wrap: false; }
                                 }
                             }
-                            ScrollView Artboard { Grid.Row: 2; Grid.Column: 0; PointerWheelMode: "Always"; Style: "Paper"; }
+                            ScrollView Artboard { Grid.Row: 2; Grid.Column: 0; FreePan: true; HorizontalScrollBarVisibility: "Hidden"; VerticalScrollBarVisibility: "Hidden"; PointerWheelMode: "Always"; Style: "Paper"; }
                             TextBlock MountMessage { Grid.Row: 2; Grid.Column: 0; Margin: "16 12"; Visibility: "Collapsed"; Style: "Muted"; Wrap: true; VerticalAlignment: "Center"; }
                             TextArea Changes { Grid.Row: 2; Grid.Column: 0; Visibility: "Collapsed"; Style: "Paper"; Padding: 6; SemanticName: "提取变更预览"; }
                             Grid { Grid.Row: 3; Grid.Column: 0; Gap: 5; ColumnSpec: "*,61,61"; RowSpec: "*";
@@ -369,6 +370,8 @@ component Main {
         ToolTip CanvasViewTip { Style: "Side"; TextBlock { Text: "设计视图"; } }
         ToolTip SplitViewTip { Style: "Side"; TextBlock { Text: "拆分视图"; } }
         ToolTip CodeViewTip { Style: "Side"; TextBlock { Text: "源码视图"; } }
+        ToolTip CanvasModeTip { Style: "Side"; TextBlock { Text: "交互：选择或操作界面；移动缩放：左键平移、滚轮缩放。中键或空格加左键可临时平移。"; MaxWidth: 360; Wrap: true; } }
+        ToolTip PreviewDiagnosticsButtonTip { Style: "Side"; TextBlock { Text: "预览诊断：查看阶段、帧传输和日志"; } }
         ToolTip LibraryTip { Style: "Side"; TextBlock { Text: "控件库  Ctrl+Alt+L"; } }
         ToolTip ComponentsTip { Style: "Side"; TextBlock { Text: "项目组件  Ctrl+Alt+K"; } }
         ToolTip DataTip { Style: "Side"; TextBlock { Text: "设计数据  Ctrl+Alt+D"; } }
@@ -383,7 +386,10 @@ component Main {
             TextBlock RunStatus { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Muted"; Visibility: "Collapsed"; }
             TextBlock Runtime { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Accent"; Visibility: "Collapsed"; }
             TextBlock Versions { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Muted"; Visibility: "Collapsed"; }
-            TextBlock PreviewStatus { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Accent"; Visibility: "Collapsed"; }
+            Row { Gap: 4;
+                TextBlock PreviewStatus { Flex: 1; Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Accent"; Visibility: "Collapsed"; }
+                Button PreviewDiagnosticsButton { SemanticName: "预览诊断"; Width: 28; MinHeight: 0; Height: 25; Padding: 0; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Icon { Source: "Info"; Width: 18; Height: 18; HorizontalAlignment: "Center"; VerticalAlignment: "Center"; IsHitTestVisible: false; } }
+            }
         }
         Border { Style: "Rule"; }
         Row StatusLine {

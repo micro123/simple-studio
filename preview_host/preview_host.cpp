@@ -53,6 +53,7 @@ try
     take(parser.add_option("sample-mode", sample_mode, 0, "MODE", "设计数据场景"));
     take(parser.add_option("language", language, 0, "LANG", "画布语言"));
     take(parser.parse(CommandLineArguments::from_argv(argc, argv)));
+    std::cout << "PHASE load-source" << std::endl;
     if (directory.empty() || project.empty() || page.empty() || !parser.positionals().empty())
     {
         throw std::runtime_error("请通过工作台 F7 启动项目预览");
@@ -75,6 +76,7 @@ try
             return StudioSource::resolve(snapshot, file).has_value();
         }));
     auto config   = take(StudioProfile::read(root, entry));
+    std::cout << "PHASE configure-preview" << std::endl;
     if (force_dark || force_light)
     {
         config["dark"] = force_dark;
@@ -165,6 +167,7 @@ try
     {
         textures = std::make_unique<StudioCanvas::TextureServer>(canvas_id);
     }
+    std::cout << "PHASE resolve-font" << std::endl;
     FontSource font;
     if (config.contains("font_file"))
     {
@@ -185,7 +188,9 @@ try
     options.default_font = Platform::Text::FontRegistration {.path       = font.path.to_string(),
                                                              .family     = settings.font_family,
                                                              .face_index = font.face_index};
+    std::cout << "PHASE create-renderer" << std::endl;
     auto app             = take(Application::create(std::move(options)));
+    std::cout << "PHASE mount-component" << std::endl;
     str  failure;
     {
         auto      &window = app->window();
@@ -398,6 +403,7 @@ try
             return digests;
         };
         auto displayed = sources(frozen);
+        std::cout << "PHASE wait-first-frame" << std::endl;
         bool announced = false;
         auto announce  = [&]
         {
@@ -449,6 +455,10 @@ try
                     else if (window.submitted_frames() == texture_frame)
                     {
                         return;
+                    }
+                    if (!texture_frame)
+                    {
+                        std::cout << "PHASE export-first-texture" << std::endl;
                     }
                     std::optional<Gpu::SharedTexture> texture;
                     if (!software)

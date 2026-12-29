@@ -217,6 +217,12 @@ namespace StudioProject
         named(summary, "Summary");
         named(runtime, "Runtime");
         named(preview_status, "PreviewStatus");
+        take(links.add(dynamic_cast<Button *>(page->named("PreviewDiagnosticsButton"))
+                           ->clicked.connect(
+                               [this]
+                               {
+                                   show_preview_diagnostics();
+                               })));
         named(popup_anchor, "PopupAnchor");
         named(caption, "DocumentTitle");
         named(position, "Position");
@@ -1118,6 +1124,11 @@ namespace StudioProject
                 shortcut(key, action);
             }
         };
+        tool_item(run_menu, "预览诊断", "",
+                  [this]
+                  {
+                      show_preview_diagnostics();
+                  });
         tool_item(view_menu, "助手供应商设置…", "",
                   [this]
                   {
@@ -1325,7 +1336,8 @@ namespace StudioProject
                      project_center();
                  });
 #endif
-        for (auto name : {"QuickFile", "QuickCommand", "QuickLayout", "CanvasView", "SplitView", "CodeView"})
+        for (auto name : {"QuickFile", "QuickCommand", "QuickLayout", "CanvasView", "SplitView", "CodeView",
+                          "CanvasMode", "PreviewDiagnosticsButton"})
         {
             auto *tip = dynamic_cast<ToolTip *>(shell->named(str(name) + "Tip"));
             take(tip->attach_to(*shell->named(name)));
@@ -2755,6 +2767,9 @@ namespace StudioProject
 #endif
         if (std::exchange(preview_retarget, false))
         {
+            log_preview("retarget", {
+                                        {"active", active ? index.files[*active].name : ""}
+            });
             preview.reset();
             start_preview(false, true, true);
         }
