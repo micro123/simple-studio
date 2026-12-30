@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "candidate_review.hpp"
 #include "assistant_configuration.hpp"
 #ifdef STUDIO_ASSISTANT_BROWSER
 #include "assistant_panel.hpp"
@@ -132,27 +133,34 @@ namespace StudioProject
             Button *button;
             named(button, name);
             take(button->set_pointer_focus(false));
-            take(links.add(button->clicked.connect(action)));
+            auto guarded = [this, action]
+            {
+                if (!candidate_saving())
+                {
+                    action();
+                }
+            };
+            take(links.add(button->clicked.connect(guarded)));
             if (menu)
             {
                 auto item = std::make_unique<MenuItem>();
                 actions.push_back({
                     {name, label, key},
                     button,
-                    action
+                    guarded
                 });
                 take(item->set_text(std::move(label)));
                 if (phase == ShortcutPhase::BeforeControls)
                 {
                     // The embedded runtime consumes forwarded keys, including function keys.
-                    take(links.add(button->register_shortcut(take(KeyGesture::parse(key)), action, phase)));
+                    take(links.add(button->register_shortcut(take(KeyGesture::parse(key)), guarded, phase)));
                     take(item->set_shortcut_hint(key));
                 }
                 else
                 {
                     take(item->set_shortcut(key));
                 }
-                take(links.add(item->clicked.connect(action)));
+                take(links.add(item->clicked.connect(guarded)));
                 menu_buttons.emplace_back(item.get(), button);
                 take(menu->append_item(std::move(item)));
             }
@@ -567,30 +575,47 @@ namespace StudioProject
                     });
             }
         };
+        auto replay = [this](bool forward)
+        {
+            if (candidate_saving() || !active)
+            {
+                return;
+            }
+            if (window.has_text_composition())
+            {
+                note("请先完成输入法组合");
+                return;
+            }
+            const auto result = forward ? tabs.at(*active).editor->redo() : tabs.at(*active).editor->undo();
+            if (!result)
+            {
+                note(result.error().message);
+            }
+        };
         undo = command("Undo",
-                       [this]
+                       [replay]
                        {
-                           take(tabs.at(*active).editor->undo());
+                           replay(false);
                        });
         redo = command("Redo",
-                       [this]
+                       [replay]
                        {
-                           take(tabs.at(*active).editor->redo());
+                           replay(true);
                        });
         actions.push_back({
             {"undo", "撤销", "Ctrl+Z"},
             undo,
-            [this]
+            [replay]
             {
-                take(tabs.at(*active).editor->undo());
+                replay(false);
              }
         });
         actions.push_back({
             {"redo", "重做", "Ctrl+Y"},
             redo,
-            [this]
+            [replay]
             {
-                take(tabs.at(*active).editor->redo());
+                replay(true);
              }
         });
         save  = command("Save", save_action, file_menu, "保存", "Ctrl+S");
@@ -1079,6 +1104,11 @@ namespace StudioProject
         take(links.add(window.close_requested.connect(
             [this](WindowCloseRequest &request)
             {
+                if (candidate_saving())
+                {
+                    request.reject("正在保存候选，请稍候");
+                    return;
+                }
                 if (!allow_exit && std::ranges::any_of(index.files,
                                                        [](const File &file)
                                                        {
@@ -1110,7 +1140,7 @@ namespace StudioProject
                 take(KeyGesture::parse(key)),
                 [this, action]
                 {
-                    if (!closing && !exiting)
+                    if (!closing && !exiting && !candidate_saving())
                     {
                         action();
                     }
@@ -1138,6 +1168,14 @@ namespace StudioProject
                 shortcut(key, action);
             }
         };
+        tool_item(file_menu, "审阅助手候选", "",
+                  [this]
+                  {
+                      if (!candidate_saving())
+                      {
+                          show_candidate();
+                      }
+                  });
         tool_item(run_menu, "预览诊断", "",
                   [this]
                   {
@@ -2399,6 +2437,7 @@ namespace StudioProject
 
     Workbench::~Workbench()
     {
+        candidate_review.reset();
 #ifdef STUDIO_ASSISTANT_BROWSER
         assistant_panel.reset();
 #endif
@@ -2633,6 +2672,11 @@ namespace StudioProject
 
     void Workbench::open(size_t id, std::optional<UiSourceRange> range, bool focus)
     {
+        if (candidate_saving())
+        {
+            note("正在保存候选，请稍候");
+            return;
+        }
         auto      &file      = index.files[id];
         const bool switching = active != id;
         if (switching)
@@ -2693,7 +2737,7 @@ namespace StudioProject
             take(editor->set_accepts_tab(true));
             take(editor->set_line_numbers(true));
             take(editor->set_document_source(file.session.document()));
-            if (!file.session.path())
+            if (!file.session.path() && extraction && extraction->relative == file.name)
             {
                 take(editor->set_read_only(true));
             }
@@ -2732,13 +2776,18 @@ namespace StudioProject
             tab.edited  = take(editor->changed.connect(
                 [this, id](const str &)
                 {
-                    active = id;
-                    edited = true;
+                    active                          = id;
+                    index.files[id].editor_revision = index.files[id].session.document()->revision();
+                    edited                          = true;
                     window.invalidate_close_approval();
                 }));
             tab.closing = take(pane->close_requested.connect(
                 [this, id](DockCloseRequest &request)
                 {
+                    if (!index.files[id].present())
+                    {
+                        return;
+                    }
                     if (request.reason() == DockCloseReason::Hide)
                     {
                         request.reject("通过文档会话关闭");
@@ -2831,6 +2880,8 @@ namespace StudioProject
 
     void Workbench::update()
     {
+        poll_candidate();
+        sync_candidate_documents();
         sync_project_files();
 #ifdef STUDIO_ASSISTANT_BROWSER
         assistant_panel->update();
@@ -3262,6 +3313,11 @@ namespace StudioProject
 
     void Workbench::publish()
     {
+        if (candidate_saving())
+        {
+            note("正在保存候选，请稍候");
+            return;
+        }
         if (!active)
         {
             return;
@@ -3285,12 +3341,14 @@ namespace StudioProject
             note(file.name + "    请先修复语法错误，再保存。草稿仍在。");
             return;
         }
-        if (!StudioProfile::local(root, fs::u8path(file.name)))
+        if (file.session.path() ? !StudioProfile::local(root, fs::u8path(file.name))
+                                : fs::weakly_canonical(root / fs::u8path(file.name)) != root / fs::u8path(file.name))
         {
             note(file.name + "    文件路径已变化，未保存");
             return;
         }
-        const auto saved = file.session.save_current();
+        const auto saved = !file.session.path() ? file.session.save(Path {(root / fs::u8path(file.name)).native()})
+                                                : file.session.save_current();
         if (saved.published())
         {
             mark_baseline(*active);
@@ -3310,6 +3368,11 @@ namespace StudioProject
 
     void Workbench::ask(std::optional<size_t> tab)
     {
+        if (candidate_saving())
+        {
+            note("正在保存候选，请稍候");
+            return;
+        }
         closing    = tab;
         exiting    = !tab;
         auto count = std::ranges::count_if(index.files,
@@ -3360,6 +3423,11 @@ namespace StudioProject
 
     void Workbench::remove(size_t id, bool discard_changes)
     {
+        if (candidate_saving())
+        {
+            note("正在保存候选，请稍候");
+            return;
+        }
         if (!tabs.contains(id) || tabs.at(id).pinned)
         {
             return;
@@ -3391,6 +3459,10 @@ namespace StudioProject
                           return step.source.file == id;
                       });
         file.session.document()->discard_changes();
+        if (!file.session.path() && (!extraction || extraction->relative != file.name))
+        {
+            file.draft_absent = true;
+        }
         file.reopen = true;
         if (discard_changes)
         {
@@ -3531,6 +3603,21 @@ namespace StudioProject
 
     void Workbench::reload()
     {
+        if (std::ranges::any_of(index.files,
+                                [](const File &f)
+                                {
+                                    return f.present() && !f.image &&
+                                           (f.session.document()->dirty() || (f.page() && !f.session.path()));
+                                }))
+        {
+            note("项目仍有未保存草稿，请先保存或明确放弃，再刷新项目");
+            return;
+        }
+        if (candidate_saving())
+        {
+            note("正在保存候选，请稍候");
+            return;
+        }
         for (auto &[id, tab] : tabs)
         {
             if (index.files[id].session.document()->dirty() || tab.editor->buffer().preedit())

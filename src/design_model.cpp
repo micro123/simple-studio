@@ -33,7 +33,7 @@ namespace StudioProject
         }
         for (const auto &file : index.files)
         {
-            if (!file.page())
+            if (!file.page() || !file.present())
             {
                 continue;
             }
@@ -71,7 +71,7 @@ namespace StudioProject
         }
         for (const auto &file : index.files)
         {
-            if (!file.page())
+            if (!file.page() || !file.present())
             {
                 continue;
             }

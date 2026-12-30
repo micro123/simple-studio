@@ -123,6 +123,7 @@ studio_executable(
   src/resources.cpp
   src/canvas_bridge.cpp
   src/project_preview.cpp src/preview_transport.cpp
+  src/candidate_review.cpp src/candidate_render.cpp
   src/project_properties.cpp
   src/property_panel.cpp
   src/project_run.cpp)
@@ -855,6 +856,11 @@ if(TARGET libsimple::assistant AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux"
         "${Python3_EXECUTABLE}" -X utf8 -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_project_flow.py"
         "${CMAKE_CURRENT_BINARY_DIR}")
+    add_test(
+      NAME studio_candidate_save
+      COMMAND "${Python3_EXECUTABLE}" -X utf8 -B
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/candidate_save_tests.py"
+              "${CMAKE_CURRENT_BINARY_DIR}")
     add_test(
       NAME studio_agent_review
       COMMAND

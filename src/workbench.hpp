@@ -42,6 +42,7 @@ namespace StudioProject
     class AssistantPanel;
     class ProjectFileTree;
     struct AssistantConfiguration;
+    struct CandidateReview;
     Result<str> run_tool(SubProcessOptions options, const str &target, StopToken stop);
 
     struct Workspace
@@ -663,6 +664,15 @@ namespace StudioProject
         std::unique_ptr<SubProcess> assistant_process;
         void                        launch_assistant(SubProcessOptions options, str message);
         std::shared_ptr<int>        assistant_life = std::make_shared<int>();
+        std::unique_ptr<CandidateReview> candidate_review;
+        nlohmann::json                   candidate_request(const nlohmann::json &, const str &scope);
+        bool                             candidate_saving() const;
+        bool                             candidate_current(const CandidateReview &) const;
+        void                             poll_candidate();
+        void                             show_candidate();
+        void                             apply_candidate();
+        void                             save_candidate();
+        void                             sync_candidate_documents();
 
         struct AssistantCapture
         {

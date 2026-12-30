@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "profile.hpp"
 #include <libsimple/core/io/atomic_file_writer.hpp>
 #include <nlohmann/json.hpp>
 #include <libsimple/extras/crypto/crypto.hpp>
@@ -148,26 +149,59 @@ namespace StudioProject
                 {
                     throw std::runtime_error("恢复文件与当前项目不匹配");
                 }
+                auto                                  restored            = index;
+                auto                                  restored_extraction = extraction;
                 std::map<size_t, UiSourceReplacement> changes;
+                std::vector<File>                     additions;
                 for (auto &[name, item] : data.at("drafts").items())
                 {
-                    auto file = std::ranges::find(index.files, name, &File::name);
-                    if (file == index.files.end())
+                    const auto relative = fs::u8path(name);
+                    if (relative.empty() || relative.has_root_path() || relative != relative.lexically_normal() ||
+                        name.contains('\\') || name.contains('\0') || *relative.begin() == "..")
                     {
-                        throw std::runtime_error("项目不再包含 " + name);
+                        throw std::runtime_error("恢复路径无效");
                     }
-                    const auto  id   = size_t(file - index.files.begin());
+                    const bool created = item.value("created", false);
+                    auto       file    = std::ranges::find(restored.files, name, &File::name);
+                    bool       added   = false;
+                    if (created)
+                    {
+                        if (relative.extension() != ".gui" || fs::exists(root / relative) ||
+                            file != restored.files.end())
+                        {
+                            throw std::runtime_error("新建恢复目标已存在 " + name);
+                        }
+                        auto empty = take(UiSourceBuffer::create("", name));
+                        additions.push_back({name, NativeDesigner::SourceFile(std::move(empty))});
+                        file  = additions.end() - 1;
+                        added = true;
+                    }
+                    else if (file == restored.files.end())
+                    {
+                        auto path = take(StudioProfile::local(root, relative));
+                        additions.push_back({name, take(NativeDesigner::SourceFile::open(path))});
+                        file  = additions.end() - 1;
+                        added = true;
+                    }
+                    if (!added)
+                    {
+                        file->session =
+                            take(NativeDesigner::SourceFile::open(take(StudioProfile::local(root, relative))));
+                    }
+                    const size_t id =
+                        added ? restored.files.size() + additions.size() - 1 : size_t(file - restored.files.begin());
                     const auto &text = file->session.document()->text();
-                    if (item.at("base") != digest(text))
+                    if (!created && item.at("base") != digest(text))
                     {
                         throw std::runtime_error("磁盘已变化 " + name);
                     }
                     auto draft = item.at("text").get<str>();
-                    if (!tabs.contains(id) || !UiSourceBuffer::create(draft))
+                    if (!UiSourceBuffer::create(draft))
                     {
                         throw std::runtime_error("无法恢复 " + name);
                     }
-                    changes[id] = {
+                    file->draft_base = created ? str {} : item.at("base").get<str>();
+                    changes[id]      = {
                         {0, text.size()},
                         text,
                         std::move(draft)
@@ -179,31 +213,111 @@ namespace StudioProject
                     const auto  owner      = item.at("owner").get<str>();
                     const auto  name       = item.at("name").get<str>();
                     const auto  definition = item.at("definition").get<str>();
-                    auto        file       = std::ranges::find(index.files, owner, &File::name);
-                    auto        id         = size_t(file - index.files.begin());
+                    auto        file       = std::ranges::find(restored.files, owner, &File::name);
+                    auto        id         = size_t(file - restored.files.begin());
                     auto        parsed     = UiDocument::parse(definition);
                     auto        path       = owner.substr(0, owner.rfind('/') + 1) + name + ".gui";
-                    if (!changes.contains(id) || std::ranges::count_if(index.files, &File::page) >= 65 || !parsed ||
+                    if (!changes.contains(id) || std::ranges::count_if(restored.files, &File::page) >= 65 || !parsed ||
                         parsed->source_snapshot()->components.size() != 1 ||
                         parsed->source_snapshot()->components.front().name != name ||
                         !parsed->source_snapshot()->imports.empty() || name.empty() || name.size() > 80 ||
                         name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") !=
                             str::npos ||
-                        std::ranges::find(index.files, path, &File::name) != index.files.end())
+                        std::ranges::find(restored.files, path, &File::name) != restored.files.end())
                     {
                         throw std::runtime_error("无法恢复提取的组件");
                     }
-                    extraction = Extraction {.owner = id, .name = name, .relative = path, .definition = definition};
+                    restored_extraction =
+                        Extraction {.owner = id, .name = name, .relative = path, .definition = definition};
                 }
+                restored.files.reserve(restored.files.size() + additions.size());
+                for (auto &file : additions)
+                {
+                    restored.files.push_back(std::move(file));
+                }
+                std::vector<UiSourceBatchEdit> edits;
                 for (const auto &[id, edit] : changes)
                 {
+                    const auto &doc = restored.files[id].session.document();
+                    edits.push_back({doc, doc->revision(), {edit}});
+                }
+                if (!edits.empty())
+                {
+                    auto recovered_group = take(UiSourceBuffer::apply_group(edits));
+                    if (recovered_group)
+                    {
+                        recovered_group->set_history_guard(
+                            [this, life = std::weak_ptr(assistant_life)]() -> Status
+                            {
+                                if (life.expired() || candidate_saving() || window.has_text_composition())
+                                {
+                                    return std::unexpected(
+                                        Error {ErrorKind::Conflict, "studio.recovery", 0, "请先完成输入法组合或保存"});
+                                }
+                                return {};
+                            });
+                        for (const auto &[id, edit] : changes)
+                        {
+                            if (!restored.files[id].session.path())
+                            {
+                                restored.files[id].created_by = recovered_group;
+                            }
+                        }
+                    }
+                }
+                // Recovered imports may refer to a disk component unreachable from the old saved entry.
+                for (size_t cursor = 0; cursor < restored.files.size(); ++cursor)
+                {
+                    const auto name   = restored.files[cursor].name;
+                    const auto source = restored.files[cursor].session.document()->snapshot();
+                    if (!source)
+                    {
+                        continue;
+                    }
+                    for (const auto &import : source->imports)
+                    {
+                        const auto relative =
+                            (fs::u8path(name).parent_path() / fs::u8path(import.path)).lexically_normal();
+                        const auto key = relative.generic_string();
+                        if (std::ranges::find(restored.files, key, &File::name) != restored.files.end())
+                        {
+                            continue;
+                        }
+                        if (restored.files.size() >= 65)
+                        {
+                            throw std::runtime_error("恢复导入文件超过65份");
+                        }
+                        auto path = StudioProfile::local(root, relative);
+                        if (!path)
+                        {
+                            continue; // Preserve incomplete user imports as index diagnostics.
+                        }
+                        auto file = NativeDesigner::SourceFile::open(*path);
+                        if (file)
+                        {
+                            restored.files.push_back({key, std::move(*file)});
+                        }
+                    }
+                }
+                index      = std::move(restored);
+                extraction = std::move(restored_extraction);
+                for (const auto &[id, edit] : changes)
+                {
+                    if (!tabs.contains(id))
+                    {
+                        continue;
+                    }
                     auto &doc = *index.files[id].session.document();
-                    take(doc.apply(doc.revision(), {&edit, 1}));
                     auto &tab = tabs.at(id);
-                    take(tab.editor->synchronize_document());
+                    take(tab.editor->set_document_source(index.files[id].session.document()));
                     take(tab.item->set_header((doc.dirty() ? "•  " : "\ue614  ") + index.files[id].name));
                 }
+                if (!additions.empty())
+                {
+                    notes.push_back("已恢复新文件／未打开草稿；上一会话整组历史未恢复");
+                }
                 sync_extraction();
+                index.relink_imports();
                 index.rebuild();
                 refresh_files();
                 if (active)
@@ -258,6 +372,11 @@ namespace StudioProject
                     notes.push_back("布局恢复失败：" + restored.error().message);
                 }
                 sync_panels();
+                // Restored central selection must agree with the authoritative active document.
+                if (auto selected = dock->select(tabs.at(*active).item->key()); !selected)
+                {
+                    notes.push_back("文档页签恢复失败：" + selected.error().message);
+                }
             }
         }
         if (recovery_pending || recovery_blocked)
@@ -336,6 +455,10 @@ namespace StudioProject
         {
             auto &file = index.files[id];
             auto &doc  = *file.session.document();
+            if (!file.present())
+            {
+                continue;
+            }
             opened.push_back(file.name);
             if (tab.pinned)
             {
@@ -369,6 +492,32 @@ namespace StudioProject
                     {"base", tab.baseline},
                     {"text", doc.text()  }
                 };
+            }
+        }
+        if (checkpoint_drafts)
+        {
+            for (const auto &file : index.files)
+            {
+                const auto &doc = *file.session.document();
+                if (!file.present() || file.image || (!doc.dirty() && file.session.path()))
+                {
+                    continue;
+                }
+                const bool created = file.created_by || !file.session.path();
+                if (created && !file.session.path())
+                {
+                    drafts[file.name] = {
+                        {"created", true      },
+                        {"text",    doc.text()}
+                    };
+                }
+                else if (!drafts.contains(file.name) && !file.draft_base.empty())
+                {
+                    drafts[file.name] = {
+                        {"base", file.draft_base},
+                        {"text", doc.text()     }
+                    };
+                }
             }
         }
         const auto table = properties->table_state();

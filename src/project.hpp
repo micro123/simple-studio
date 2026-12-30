@@ -28,11 +28,20 @@ namespace StudioProject
 
     struct File
     {
-        str                        name;
-        NativeDesigner::SourceFile session;
-        std::map<str, Symbol>      imports;
-        std::vector<Symbol>        symbols;
-        bool                       image {}, reopen {};
+        str                                name;
+        NativeDesigner::SourceFile         session;
+        std::map<str, Symbol>              imports;
+        std::vector<Symbol>                symbols;
+        bool                               image {}, reopen {};
+        bool                               draft_absent {}, presence_seen {true};
+        str                                draft_base;
+        u64                                editor_revision {};
+        std::shared_ptr<UiSourceEditGroup> created_by;
+
+        bool present() const
+        {
+            return !draft_absent && (!created_by || created_by->applied() || session.path());
+        }
 
         bool page() const
         {
@@ -48,6 +57,7 @@ namespace StudioProject
         size_t                components {};
         bool                  imports_changed {};
         void                  rebuild();
+        void                  relink_imports();
         std::vector<Position> problems;
     };
 

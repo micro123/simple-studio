@@ -177,7 +177,7 @@ namespace StudioProject
         }
         for (const auto &part : index.files)
         {
-            if (!part.page())
+            if (!part.page() || !part.present())
             {
                 continue;
             }
@@ -200,6 +200,39 @@ namespace StudioProject
         return result;
     }
 
+    void Index::relink_imports()
+    {
+        for (auto &file : files)
+        {
+            if (!file.page() || !file.present())
+            {
+                continue;
+            }
+            auto snapshot = file.session.document()->snapshot();
+            if (!snapshot)
+            {
+                continue;
+            }
+            file.imports.clear();
+            for (const auto &item : snapshot->imports)
+            {
+                auto       relative = (fs::u8path(file.name).parent_path() / fs::u8path(item.path)).lexically_normal();
+                const auto target_name = project_path(relative);
+                const auto target      = std::ranges::find(files, target_name, &File::name);
+                Symbol     symbol {"导入  " + item.path, item.literal};
+                if (target != files.end() && target->present())
+                {
+                    symbol.target = Position {size_t(target - files.begin()), {}};
+                }
+                else
+                {
+                    symbol.problem = "导入目标不存在";
+                }
+                file.imports.emplace(item.path, std::move(symbol));
+            }
+        }
+    }
+
     void Index::rebuild()
     {
         components = 0;
@@ -212,7 +245,7 @@ namespace StudioProject
         for (size_t id = 0; id < files.size(); ++id)
         {
             auto &file = files[id];
-            if (!file.page())
+            if (!file.page() || !file.present())
             {
                 continue;
             }

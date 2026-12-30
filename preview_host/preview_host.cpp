@@ -12,6 +12,7 @@
 #include <libsimple/native_gui/gpu_controls.hpp>
 #include <libsimple/platform/system_font.hpp>
 #include <libsimple/runtime/app/command_line.hpp>
+#include <libsimple/image/png.hpp>
 #include <iostream>
 #include <fstream>
 #include <cstring>
@@ -30,7 +31,7 @@ try
 {
     str               directory, project, page, requested_component;
     bool              alternate {}, editor_mode {}, running {};
-    str               automation, canvas_id;
+    str               automation, canvas_id, review_output;
     float             canvas_scale {1};
     bool              software {};
     CommandLineParser parser;
@@ -45,6 +46,7 @@ try
     take(parser.add_option("canvas", canvas_id, 0, "ID", "共享 GPU 画布会话"));
     take(parser.add_option<float>("canvas-scale", canvas_scale, 0, "SCALE", "画布像素比例"));
     take(parser.add_flag("software", software, 0, "宿主没有 GPU 后端，使用软件画布"));
+    take(parser.add_option("review-export", review_output, 0, "DIR", "冻结候选的本地静态审阅导出"));
     bool force_dark {}, force_light {};
     str  sample_mode;
     str  language;
@@ -59,9 +61,14 @@ try
         throw std::runtime_error("请通过工作台 F7 启动项目预览");
     }
 
-    const auto root     = fs::canonical(project);
-    const auto snapshot = fs::canonical(directory);
-    const auto entry    = fs::path(page);
+    const auto root          = fs::canonical(project);
+    const auto snapshot      = fs::canonical(directory);
+    const bool review_export = !review_output.empty();
+    if (review_export && (root != snapshot || editor_mode || running || wrap || !automation.empty()))
+    {
+        throw std::runtime_error("静态审阅仅允许冻结快照和内置宿主");
+    }
+    const auto entry = fs::path(page);
     if (entry.has_root_path() || entry != entry.lexically_normal() || *entry.begin() == "..")
     {
         throw std::runtime_error("需要项目内的入口文件");
@@ -136,6 +143,11 @@ try
     options.window.title  = "Simple Studio - Preview / " + component;
     options.window.width  = settings.width;
     options.window.height = settings.height;
+    if (review_export)
+    {
+        options.platform.offscreen_scale = 1.f;
+        options.window.visible           = false;
+    }
     if (std::ranges::any_of(document.source_snapshot()->nodes,
                             [&](const UiSourceNode &node)
                             {
@@ -202,7 +214,12 @@ try
                                .font_family = settings.font_family}));
         take(window.set_background(colors.canvas));
         std::vector<str> extra;
-        if (configure)
+        if (review_export)
+        {
+            take(load_studio_icons(*app, false));
+            window.set_animations_enabled(false);
+        }
+        else if (configure)
         {
             auto builtin = ui_control_names(TypeDB::instance().snapshot());
             take(configure({*app, context.ui, settings, component, dark}));
@@ -391,9 +408,74 @@ try
             failure = error.message;
             app->request_close();
         };
-        auto page_error = take(current->errors().connect(fail));
-        auto draw_error = take(window.rendering_failed.connect(fail));
-        auto sources    = [](const UiDocument &document)
+        auto                        page_error = take(current->errors().connect(fail));
+        auto                        draw_error = take(window.rendering_failed.connect(fail));
+        std::optional<ScreenshotId> review_capture;
+        const auto                  review_deadline = SteadyClock::now() + std::chrono::seconds(15);
+        auto                        review_update   = take(app->updating.connect(
+            [&]
+            {
+                if (!review_export || !failure.empty())
+                {
+                    return;
+                }
+                try
+                {
+                    if (SteadyClock::now() >= review_deadline)
+                    {
+                        throw std::runtime_error("静态审阅首帧超时");
+                    }
+                    if (!review_capture)
+                    {
+                        review_capture = take(window.request_screenshot());
+                        return;
+                    }
+                    auto shot = take(window.take_screenshot(*review_capture));
+                    if (!shot)
+                    {
+                        return;
+                    }
+                    auto sample = take(window.inspect(
+                        {.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = live->id()}));
+                    if (sample.truncated || sample.nodes.empty() || !sample.nodes.front().has_layout)
+                    {
+                        throw std::runtime_error("静态审阅缺少完整同帧控件树");
+                    }
+                    if (sample.frame.submitted != shot->frame.submitted)
+                    {
+                        review_capture.reset();
+                        return;
+                    }
+                    auto bytes =
+                        take(Simple::Image::encode_png(shot->pixels.pixels, shot->pixels.width, shot->pixels.height));
+                    const auto output = fs::path(review_output);
+                    fs::create_directories(output);
+                    std::ofstream png(output / "canvas.png", std::ios::binary);
+                    png.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+                    png.close();
+                    if (!png)
+                    {
+                        throw std::runtime_error("静态审阅图片无法写入");
+                    }
+                    StudioCanvas::Json result {
+                        {"frame",     shot->frame.submitted                                  },
+                        {"nodes",     sample.nodes                                           },
+                        {"component", component                                              },
+                        {"width",     settings.width                                         },
+                        {"height",    settings.height                                        },
+                        {"gpu",       window.statistics().renderer_api != RenderApi::Software}
+                    };
+                    StudioCanvas::publish(output, "view.json", result);
+                    std::cout << "REVIEW_EXPORTED " << shot->frame.submitted << std::endl;
+                    app->request_close();
+                }
+                catch (const std::exception &error)
+                {
+                    failure = error.what();
+                    app->request_close();
+                }
+            }));
+        auto                        sources         = [](const UiDocument &document)
         {
             std::vector<str> digests;
             for (auto &source : document.source_snapshots())
@@ -629,9 +711,9 @@ try
                     {
                         editor->loaded(candidate);
                     }
-                    displayed = sources(candidate);
+                    displayed       = sources(candidate);
                     applied_version = generation;
-                    refreshed = retained ? (resources ? "资源已更新 · 已保留控件" : "已保留控件") : "已重新挂载";
+                    refreshed       = retained ? (resources ? "资源已更新 · 已保留控件" : "已保留控件") : "已重新挂载";
                     window.request_redraw();
                 }
                 catch (const std::exception &error)

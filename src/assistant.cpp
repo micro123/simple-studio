@@ -71,6 +71,14 @@ namespace StudioProject
                                 return {IpcRequestStatus::InvalidRequest};
                             }
                             const auto scope = query["scope"].get<str>();
+                            if (query.contains("candidate") && !query["candidate"].empty())
+                            {
+                                const auto text = candidate_request(query["candidate"], scope).dump();
+                                return {
+                                    IpcRequestStatus::Success,
+                                    {text.begin(), text.end()}
+                                };
+                            }
                             if (query.value("refresh_files", false))
                             {
                                 refresh_files();
@@ -268,7 +276,7 @@ namespace StudioProject
                                 {"connected", true          },
                                 {"documents", Json::object()}
                             };
-                            for (auto &[key, tab] : tabs)
+                            for (size_t key = 0; key < index.files.size(); ++key)
                             {
                                 if (!query.contains("inspect") || query["inspect"] != true)
                                 {
@@ -276,7 +284,8 @@ namespace StudioProject
                                 }
                                 const auto &file = index.files[key];
                                 const auto &name = file.name;
-                                if (file.image || (!scope.empty() && name != scope))
+                                if ((!file.page() && !tabs.contains(key)) || file.image || !file.present() ||
+                                    (!scope.empty() && name != scope))
                                 {
                                     continue;
                                 }
@@ -287,12 +296,12 @@ namespace StudioProject
                                     {"dirty",    doc.dirty()   },
                                     {"text",     doc.text()    }
                                 };
-                                if (key != active)
+                                if (key != active || !tabs.contains(key))
                                 {
                                     continue;
                                 }
                                 snapshot["active"]    = name;
-                                auto       range      = tab.editor->buffer().selection();
+                                auto       range      = tabs.at(key).editor->buffer().selection();
                                 const auto begin      = take(doc.raw_offset(std::min(range.anchor, range.caret)));
                                 const auto end        = take(doc.raw_offset(std::max(range.anchor, range.caret)));
                                 snapshot["selection"] = {

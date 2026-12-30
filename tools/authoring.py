@@ -89,7 +89,7 @@ class Plan:
             ):
                 yield line if line.endswith("\n") else line + "\n\\ 文件末尾无换行\n"
 
-    def apply(self):
+    def apply(self, publisher=None):
         for name, text in self.before.items():
             file = local(self.root, name)
             if (file.read_bytes().decode() if file.exists() else None) != text:
@@ -104,11 +104,21 @@ class Plan:
                 file = local(self.root, name)
                 if not matches(file, self.before[name]):
                     raise ValueError(f"文件版本冲突 {name}")
-                if value is None:
+                if publisher:
+                    report = publisher(file, self.before[name], value)
+                    if report.get("published"):
+                        done.append(name)
+                    if report.get("error") or not report.get("verified"):
+                        raise ValueError(
+                            f"{name} 发布={report.get('published', False)} 核对={report.get('verified', False)}："
+                            + report.get("error", "结果未确认")
+                        )
+                elif value is None:
                     file.unlink()
                 else:
                     atomic(file, value)
-                done.append(name)
+                if name not in done:
+                    done.append(name)
                 if not matches(file, value):
                     raise ValueError(f"写入后未能核实 {name}")
         except (OSError, ValueError) as error:
@@ -119,7 +129,12 @@ class Plan:
                     if not matches(file, self.after[name]):
                         uncertain.append(name)
                         continue
-                    if self.before[name] is None:
+                    if publisher:
+                        report = publisher(file, self.after[name], self.before[name])
+                        if report.get("error") or not report.get("verified"):
+                            uncertain.append(name)
+                            continue
+                    elif self.before[name] is None:
                         file.unlink()
                     else:
                         atomic(file, self.before[name])

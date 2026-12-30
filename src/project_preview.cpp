@@ -514,7 +514,7 @@ namespace StudioProject
         // Only project-indexed documents are copied. No save, history or baseline changes.
         for (const auto &file : index.files)
         {
-            if (!file.page())
+            if (!file.page() || !file.present())
             {
                 continue;
             }
@@ -698,7 +698,7 @@ namespace StudioProject
             }
             for (auto &file : index.files)
             {
-                if (!file.page())
+                if (!file.page() || !file.present())
                 {
                     continue;
                 }
@@ -726,7 +726,7 @@ namespace StudioProject
             fs::remove_all(next, ec);
             for (auto &file : index.files)
             {
-                if (!file.page())
+                if (!file.page() || !file.present())
                 {
                     continue;
                 }

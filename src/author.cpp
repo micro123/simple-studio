@@ -5,6 +5,7 @@
 #include <libsimple/native_gui/ui_source_query.hpp>
 #include <nlohmann/json.hpp>
 #include <iostream>
+#include <libsimple/core/io/atomic_file_writer.hpp>
 using namespace StudioUi;
 using Json = nlohmann::json;
 
@@ -17,12 +18,83 @@ try
     Json request;
     std::cin >> request;
     Json result = Json::object();
+    if (request.contains("verify"))
+    {
+        const auto &input = request.at("verify");
+        auto        read  = read_ui_source_file(Path {input.at("path").get<str>()});
+        std::cout << Json({
+                              {"verified", read && read->text == input.at("text").get<str>()}
+        })
+                         .dump()
+                  << std::endl;
+        return 0;
+    }
+    if (request.contains("publish"))
+    {
+        const auto &input    = request.at("publish");
+        const auto  path     = Path {input.at("path").get<str>()};
+        const auto  expected = input.at("before");
+        if (input.at("after").is_null())
+        {
+            throw std::runtime_error("已发布的新文件不自动删除，请核对部分结果");
+        }
+        if (expected.is_null())
+        {
+            if (path.exists())
+            {
+                throw std::runtime_error("新建目标已存在");
+            }
+        }
+        else if (take(read_ui_source_file(path)).text != expected.get<str>())
+        {
+            throw std::runtime_error("文件版本冲突");
+        }
+        if (expected.is_null())
+        {
+            std::filesystem::create_directories(std::filesystem::u8path(path.path()).parent_path());
+        }
+        AtomicWriteOptions options;
+        options.durable = true;
+        options.expectation =
+            expected.is_null() ? FilePublishExpectation::expected_absent() : FilePublishExpectation::force();
+        auto       writer = take(AtomicFileWriter::create(path, options));
+        const auto text   = input.at("after").get<str>();
+        take(writer.write({reinterpret_cast<const u8 *>(text.data()), text.size()}));
+        const auto outcome = writer.commit();
+        Json       report {
+            {"published", outcome.published()},
+            {"durable",   outcome.succeeded()},
+            {"verified",  false              }
+        };
+        if (!outcome.succeeded())
+        {
+            report["error"] = outcome.error ? outcome.error->message : "文件发布未确认";
+        }
+        if (outcome.published())
+        {
+            auto read = read_ui_source_file(path);
+            if (read && read->text == text)
+            {
+                report["verified"] = true;
+            }
+            else
+            {
+                report["error"] = read ? "写入后字节不匹配" : read.error().message;
+            }
+        }
+        std::cout << report.dump() << std::endl;
+        return 0;
+    }
     if (request.contains("workbench"))
     {
         using namespace StudioProject::Assistant;
-        auto dir      = take(ProcessRuntimeDirectory::open(
+        auto dir  = take(ProcessRuntimeDirectory::open(
             {application(std::filesystem::u8path(request.at("workbench").get<str>())), false}));
-        auto desc     = take(discover_ipc_endpoint(dir, "workbench"));
+        auto desc = take(discover_ipc_endpoint(dir, "workbench"));
+        if (request.contains("expected_endpoint") && request.at("expected_endpoint") != Json(desc.endpoint_id).dump())
+        {
+            throw std::runtime_error("工作台实例已更换，请重新查询并生成候选");
+        }
         auto deadline = SteadyClock::now() + std::chrono::seconds(3);
         auto channel  = take(IpcMessageChannel::create(take(connect_ipc_endpoint(desc, dir, deadline)), limits));
         take(channel.client_handshake(
@@ -34,7 +106,8 @@ try
                 {"inspect", request.value("inspect", true)},
                 {"diagnose", request.value("diagnose", false)},
                 {"refresh_files", request.value("refresh_files", false)},
-                {"capture", request.value("capture", "")}
+                {"capture", request.value("capture", "")},
+                {"candidate", request.value("candidate", Json::object())}
         }
                 .dump();
         auto reply = take(session.request({scope.begin(), scope.end()}, deadline));

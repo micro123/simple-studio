@@ -38,7 +38,10 @@ namespace StudioProject
         }
         for (auto &file : index.files)
         {
-            names.push_back(file.name);
+            if (file.present())
+            {
+                names.push_back(file.name);
+            }
         }
         std::error_code ec;
         std::set<str>   extra;

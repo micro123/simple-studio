@@ -80,6 +80,8 @@ class Project:
         self.reports = snapshot.pop("reports", {})
         self.snapshot = snapshot
         for name, item in list(snapshot.get("documents", {}).items()):
+            if (not scope or name == scope) and name.endswith(".gui"):
+                self.files.add(name)
             if name not in self.files:
                 del snapshot["documents"][name]
                 continue
@@ -130,9 +132,11 @@ class Project:
             except (OSError, KeyError, TypeError, AttributeError, ValueError) as exc:
                 return {
                     "source": "disk",
-                    "error": str(exc)
-                    if isinstance(exc, ValueError)
-                    else "工程或发布清单缺失或无效",
+                    "error": (
+                        str(exc)
+                        if isinstance(exc, ValueError)
+                        else "工程或发布清单缺失或无效"
+                    ),
                 }
         if not self.snapshot["connected"]:
             return {"connected": False, "reason": "工作台不可用，无实时数据"}

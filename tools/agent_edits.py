@@ -28,7 +28,9 @@ def checked_project(root, scope, files, connected, created=()):
                 raise ValueError("只允许在项目会话新建项目内 GUI 文件")
         elif name not in project.files:
             raise ValueError("修改目标不在本轮授权的文件中")
-        if project.snapshot.get("documents", {}).get(name, {}).get("dirty"):
+        if not connected and project.snapshot.get("documents", {}).get(name, {}).get(
+            "dirty"
+        ):
             raise ValueError(f"{name} 有未保存修改，请先处理草稿")
     return project
 
@@ -55,6 +57,9 @@ class Review:
         self.scope = scope
         self.connected = project.snapshot["connected"]
         self.endpoint = project.snapshot.get("endpoint", "")
+        self.external = self.connected
+        self.candidate = None
+        self.phase = "proposed"
         if endpoint is not None and endpoint != self.endpoint:
             raise ValueError("工作台实例已更换，请重新查询")
         self.versions = {name: versions.get(name) for name in grouped}
@@ -63,6 +68,8 @@ class Review:
         self.undo = False
         self.ticket = None
         for name, items in grouped.items():
+            if self.connected and not name.endswith(".gui"):
+                raise ValueError("连接中的草稿候选只支持 GUI 文件")
             if name in self.created:
                 if len(items) != 1 or self.plan.read(name) is not None:
                     raise ValueError(f"新建目标已存在或重复 {name}")
@@ -80,7 +87,10 @@ class Review:
             if versions.get(name) != project.versions[name]:
                 raise ValueError(f"{name} 尚未查询或版本已变，请重新查询原文再生成建议")
             original = self.plan.read(name)
-            if original is None or original != current:
+            if self.connected:
+                self.plan.before[name] = current
+                original = current
+            elif original is None or original != current:
                 raise ValueError(f"{name} 与磁盘不一致，请核对后重载")
             newline = "\r\n" if "\r\n" in original else "\n"
             raw = original.encode()
@@ -119,6 +129,37 @@ class Review:
         return list(self.plan.after)
 
     def preview(self):
+        if self.external:
+            result = parse(
+                {},
+                workbench=str(self.plan.root),
+                expected_endpoint=self.endpoint,
+                scope=self.scope,
+                inspect=False,
+                candidate=(
+                    dict(op="show", id=self.candidate)
+                    if self.candidate
+                    else dict(
+                        op="prepare",
+                        diff="".join(self.plan.diff()),
+                        edits=[
+                            dict(
+                                file=name,
+                                before=self.plan.before[name] or "",
+                                after=text,
+                                version=self.versions.get(name, ""),
+                                created=name in self.created,
+                            )
+                            for name, text in self.plan.after.items()
+                        ],
+                    )
+                ),
+            )
+            if result.get("error"):
+                raise ValueError(result["error"])
+            self.candidate = result["id"]
+            self.phase = result["phase"]
+            return dict(external=True, phase=self.phase, message=result["message"])
         if self.undo:
             project = checked_project(
                 self.plan.root, self.scope, self.targets, self.connected, self.created
@@ -138,6 +179,8 @@ class Review:
         }
 
     def apply(self, ticket):
+        if self.external:
+            raise ValueError("请在工作台原生审阅窗口应用草稿或确认保存")
         if not self.ticket or ticket != self.ticket:
             raise ValueError("确认已失效，请重新查看差异")
         self.ticket = None
