@@ -172,6 +172,39 @@ namespace StudioProject
         take(links.add(native_canvas->input.connect(
             [this](InputEvent &event)
             {
+                if (gesture && !canvas_running())
+                {
+                    if (event.kind == InputEvent::Kind::Cancel || event.kind == InputEvent::Kind::Blur ||
+                        (event.kind == InputEvent::Kind::Key && event.pressed && event.key == Platform::Key::Escape))
+                    {
+                        log_preview("drag_local_cancel", {
+                                                             {"kind", int(event.kind)}
+                        });
+                        cancel_drag();
+                    }
+                    else if (event.kind == InputEvent::Kind::Up && event.button == 0)
+                    {
+                        auto release = event;
+                        log_preview("drag_local_up", {
+                                                         {"x", event.root_position.x},
+                                                         {"y", event.root_position.y}
+                        });
+                        release.position = event.root_position;
+                        if (drag_scroll_timer.valid())
+                        {
+                            drag_scroll_input  = PreviewInput {release, 0, canvas_stamp()};
+                            drag_scroll_replay = true;
+                        }
+                        pending.push_back(
+                            [this, release]
+                            {
+                                if (gesture && !drag_scroll_replay)
+                                {
+                                    pointer({release, canvas_hit(release.position), canvas_stamp()});
+                                }
+                            });
+                    }
+                }
                 navigate_canvas(event);
             })));
         take(links.add(viewport->input.connect(
@@ -260,6 +293,7 @@ namespace StudioProject
         guides = add<Guides>(grid, {.row = 2, .column = 0});
         take(guides->set_hit_test_visible(false));
         set_canvas_navigation(false);
+        setup_design_experience(grid);
         take(guides->set_style({.border = colors.secondary_text, .accent = colors.focus}));
 
         // Keep ListBox virtualization, selection, keyboard and accessibility semantics.
@@ -778,6 +812,10 @@ namespace StudioProject
         {
             metrics_pending = true;
         }
+        drag_scroll_timer.cancel();
+        drag_scroll_timer = {};
+        drag_scroll_input.reset();
+        drag_scroll_replay = false;
         gesture.reset();
         guides->active = false;
         guides->request_redraw();
@@ -856,6 +894,10 @@ namespace StudioProject
             cancel_drag();
             return;
         }
+        if (drag_scroll_replay && drag_scroll_input && drag_scroll_input->event.kind == K::Up)
+        {
+            return;
+        }
         if (!current_design() || !canvas_ready || proposed)
         {
             return;
@@ -875,13 +917,21 @@ namespace StudioProject
             }
             return;
         }
-        if (e.kind != K::Down && e.kind != K::Up && e.kind != K::Move && e.kind != K::Context)
+        if (e.kind != K::Down && e.kind != K::Up && e.kind != K::Move && e.kind != K::Context &&
+            e.kind != K::DoubleClick)
         {
             return;
         }
         if (e.kind == K::Move && !gesture)
         {
             return;
+        }
+        if (e.button == 1)
+        {
+            log_preview("context_input", {
+                                             {"kind",    int(e.kind)     },
+                                             {"current", current_design()}
+            });
         }
         if (gesture && gesture->pan)
         {
@@ -901,11 +951,24 @@ namespace StudioProject
         if (input.stamp != canvas_stamp() || input.stamp.dependencies != design_generation || !input.stamp.frame)
         {
             cancel_drag();
+            note("画布已更新，拖动已取消");
             return;
         }
         auto scene = canvas_sample({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4194304, .root = viewport->id()});
         if (!scene || scene->truncated)
         {
+            if (!scene && scene.error().kind == ErrorKind::Stale && gesture && drag_scroll_timer.valid())
+            {
+                drag_scroll_input  = input;
+                drag_scroll_replay = true;
+                return;
+            }
+            if (e.button == 1)
+            {
+                log_preview("context_sample_failed", {
+                                                         {"message", scene ? "truncated" : scene.error().message}
+                });
+            }
             cancel_drag();
             return;
         }
@@ -914,24 +977,6 @@ namespace StudioProject
             auto it = std::ranges::find(scene->nodes, id, &DiagnosticNode::id);
             return it == scene->nodes.end() ? nullptr : &*it;
         };
-        if (e.kind == K::Context)
-        {
-            auto mounted_node = mounted.find(design_node);
-            auto item         = mounted_node == mounted.end() ? nullptr : find(mounted_node->second);
-            if (item && item->has_layout)
-            {
-                const auto view = scene->nodes.front().bounds;
-                const auto box  = item->bounds;
-                const auto clip = item->clip;
-                const auto x    = std::max(box.x, clip.x);
-                const auto y    = std::min(box.y + box.height, clip.y + clip.height);
-                if (x < std::min(box.x + box.width, clip.x + clip.width) && y > std::max(box.y, clip.y))
-                {
-                    take(canvas_ask->open_at(*viewport, {x - view.x, y - view.y}));
-                }
-            }
-            return;
-        }
         auto src    = index.files[*active].session.document()->snapshot();
         auto locate = [&](NodeId id) -> size_t
         {
@@ -945,6 +990,74 @@ namespace StudioProject
             }
             return 0;
         };
+        if (e.kind == K::Context || (e.kind == K::Up && e.button == 1))
+        {
+            if (e.source == InputSource::Keyboard && mounted.contains(design_node))
+            {
+                if (auto selected_node = find(mounted.at(design_node)))
+                {
+                    p = {selected_node->bounds.x + selected_node->bounds.width / 2,
+                         selected_node->bounds.y + selected_node->bounds.height / 2};
+                }
+            }
+            if (e.source != InputSource::Keyboard)
+            {
+                if (auto id = locate(input.hit))
+                {
+                    pick_design(id, false);
+                }
+            }
+            show_canvas_context(p, false, std::move(*scene));
+            return;
+        }
+        // PreviewInput preserves the native click count on Down; regular controls
+        // receive DoubleClick after Scene routing. Both use the native count.
+        if (e.kind == K::DoubleClick || (e.kind == K::Down && e.clicks == 2 && e.button == 0))
+        {
+            const auto  id       = locate(input.hit);
+            const auto *geometry = find(input.hit);
+            const auto *remote   = canvas_node(input.hit);
+            if (geometry && remote && remote->view.origin.type == "TextBlock")
+            {
+                const auto &origin      = remote->view.origin;
+                auto        source_file = std::ranges::find(index.files, origin.source.file, &File::name);
+                if (source_file != index.files.end())
+                {
+                    auto source = source_file->session.document()->snapshot();
+                    if (source && source->digest == origin.source_digest)
+                    {
+                        auto declaration = std::ranges::find_if(source->nodes,
+                                                                [&](const auto &n)
+                                                                {
+                                                                    return n.declaration.begin == origin.source_begin &&
+                                                                           n.declaration.end == origin.source_end;
+                                                                });
+                        if (declaration != source->nodes.end())
+                        {
+                            if (std::ranges::count(declaration->properties, "Text", &UiSourceProperty::name) > 1)
+                            {
+                                note("存在多个 Text 声明，请在源码中确认");
+                                return;
+                            }
+                            auto text = std::ranges::find(declaration->properties, "Text", &UiSourceProperty::name);
+                            if (text != declaration->properties.end() &&
+                                (source_file->name != index.files[*active].name || declaration->dynamic ||
+                                 !text->literal))
+                            {
+                                open(size_t(source_file - index.files.begin()), text->value, true);
+                                note("已定位 Text 声明，运行结果只读");
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            if (id && geometry)
+            {
+                edit_canvas_text(id, *geometry);
+            }
+            return;
+        }
         if (e.kind == K::Down)
         {
             // Keep shortcuts outside the preview, with the canvas as the context target.
@@ -954,9 +1067,6 @@ namespace StudioProject
             {
                 // Preview input and the viewport bounds are both in client dp.
                 // Only the content inside the viewport is zoomed and scrolled.
-                const auto view = scene->nodes.front().bounds;
-                pick_design(id, false);
-                take(canvas_ask->open_at(*viewport, {p.x - view.x, p.y - view.y}));
                 return;
             }
             bool       box  = !palette && Platform::has_flag(e.modifiers, Platform::ModifierFlags::Alt);
@@ -989,11 +1099,14 @@ namespace StudioProject
                     }
                 }
             }
-            if (id && !box && !e.button && !pan && !copy)
-            {
-                pick_design(id, ctrl);
-            }
             gesture = Gesture {input.stamp, p, viewport->scroll(), id, input.handle, pan, box, palette, false, copy};
+            if (id && mounted.contains(id))
+            {
+                if (const auto *original = find(mounted.at(id)))
+                {
+                    gesture->grab_offset = {p.x - original->bounds.x, p.y - original->bounds.y};
+                }
+            }
             return;
         }
         if (!gesture || gesture->palette != palette)
@@ -1001,25 +1114,36 @@ namespace StudioProject
             return;
         }
         auto g = *gesture;
-        if (g.stamp != input.stamp)
+        if (g.stamp.revision != input.stamp.revision || g.stamp.dependencies != input.stamp.dependencies ||
+            input.stamp.frame < g.stamp.frame)
         {
             cancel_drag();
+            note("画布已更新，拖动已取消");
             return;
         }
+        g.stamp        = input.stamp;
+        gesture->stamp = input.stamp;
         float dx = p.x - g.start.x, dy = p.y - g.start.y;
         if (!g.moved && std::abs(dx) + std::abs(dy) < 4)
         {
             if (e.kind == K::Up)
             {
                 cancel_drag();
-                if (g.duplicate)
+                if (g.node && !g.box && !g.boundary && g.handle == PreviewHandle::None)
                 {
-                    pick_design(g.node, true);
+                    if (g.duplicate || design_node != g.node || selected.size() != 1 || selected.front() != g.node)
+                    {
+                        pick_design(g.node, g.duplicate);
+                    }
                 }
             }
             return;
         }
-        gesture->moved     = true;
+        gesture->moved = true;
+        if (e.kind == K::Move)
+        {
+            update_drag_scroll(input, palette);
+        }
         const bool release = e.kind == K::Up;
         if (release)
         {
@@ -1119,7 +1243,7 @@ namespace StudioProject
             }
             return;
         }
-        if (!palette && !g.duplicate && (!g.node || selected.size() != 1 || g.node != design_node))
+        if (!palette && (!g.node || canvas_blocked.contains(g.node)))
         {
             return;
         }
@@ -1256,11 +1380,10 @@ namespace StudioProject
         else if (layout.flow == Flow::Canvas)
         {
             auto margin = item ? item->layout.margin : Thickness {};
-            auto x =
-                std::max(margin.left, (p.x - layout.content.x - (item ? g.start.x - item->bounds.x : 0)) / scale.x);
-            auto y = std::max(margin.top, (p.y - layout.content.y - (item ? g.start.y - item->bounds.y : 0)) / scale.y);
-            box    = {layout.content.x + x * scale.x, layout.content.y + y * scale.y,
-                      item ? item->bounds.width : 80 * scale.x, item ? item->bounds.height : 32 * scale.y};
+            auto x      = std::max(margin.left, (p.x - layout.content.x - (item ? g.grab_offset.x : 0)) / scale.x);
+            auto y      = std::max(margin.top, (p.y - layout.content.y - (item ? g.grab_offset.y : 0)) / scale.y);
+            box         = {layout.content.x + x * scale.x, layout.content.y + y * scale.y,
+                           item ? item->bounds.width : 80 * scale.x, item ? item->bounds.height : 32 * scale.y};
             if (!Platform::has_flag(e.modifiers, Platform::ModifierFlags::Shift))
             {
                 float sx = 5, sy = 5;
@@ -1365,6 +1488,10 @@ namespace StudioProject
         }
         if (release)
         {
+            log_preview("drag_drop", {
+                                         {"parent", place.parent},
+                                         {"moving", g.node      }
+            });
             drop(place, g.node);
             return;
         }
@@ -1408,14 +1535,18 @@ namespace StudioProject
             }
             return std::format("{},{},{},{}", t.left, t.top, t.right, t.bottom);
         };
-        take(design_status->set_text(std::format(
-            "{} {}  {}内距 {}  外距 {}  间距 {}  ·  {:.0f} × {:.0f} dp",
-            resize        ? "调整"
-            : g.duplicate ? "复制到"
-                          : "放入",
-            target.name.empty() ? target.type : target.name,
-            std::isfinite(nearest) ? std::format("相邻 {:.0f}  ", nearest) : str {}, sides(container.padding),
-            item ? sides(item->layout.margin) : "—", container.gap, box.width / scale.x, box.height / scale.y)));
+        take(design_status->set_text(
+            std::format("{} {}  {}内距 {}  外距 {}  间距 {}  四边 {:.0f}/{:.0f}/{:.0f}/{:.0f} dp · {:.0f} × {:.0f} dp",
+                        resize        ? "调整"
+                        : g.duplicate ? "复制到"
+                                      : "放入",
+                        target.name.empty() ? target.type : target.name,
+                        std::isfinite(nearest) ? std::format("相邻 {:.0f}  ", nearest) : str {},
+                        sides(container.padding), item ? sides(item->layout.margin) : "—", container.gap,
+                        (box.x - layout.content.x) / scale.x, (box.y - layout.content.y) / scale.y,
+                        (layout.content.x + layout.content.width - box.x - box.width) / scale.x,
+                        (layout.content.y + layout.content.height - box.y - box.height) / scale.y, box.width / scale.x,
+                        box.height / scale.y)));
         report = true;
     }
 } // namespace StudioProject

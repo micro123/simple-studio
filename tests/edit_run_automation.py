@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from PIL import Image, ImageGrab
+from PIL import Image
 from native_gui_automation import Client
 
 
@@ -33,6 +33,7 @@ def write_text(window, element, text):
 
 
 def capture(window, output, name):
+    """Capture this explicitly connected window; never infer a desktop from env."""
     sample = window.layout_stable()
     (output / (name + ".json")).write_text(
         json.dumps(sample, ensure_ascii=False), encoding="utf-8"
@@ -41,39 +42,6 @@ def capture(window, output, name):
     Image.frombytes("RGBA", (meta["width"], meta["height"]), pixels).save(
         output / (name + ".png")
     )
-    # The shared canvas must appear in the framework capture. Keep desktop
-    # composition too, including clipping, focus and host chrome.
-    if os.environ.get("STUDIO_TEST_COMPOSITOR_CONTROL") and os.environ.get("ZCOMPSOCK"):
-        subprocess.run(
-            [
-                os.environ["STUDIO_TEST_COMPOSITOR_CONTROL"],
-                "-s",
-                os.environ["ZCOMPSOCK"],
-                "screenshot path=" + str(output / (name + "-desktop.png")),
-            ],
-            check=True,
-            timeout=8,
-            stdout=subprocess.DEVNULL,
-        )
-    elif os.name != "nt" and os.environ.get("LIBSIMPLE_PLATFORM_BACKEND") == "x11":
-        ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).save(
-            output / (name + "-desktop.png")
-        )
-    elif os.environ.get("LIBSIMPLE_PLATFORM_BACKEND") == "wayland" and os.environ.get(
-        "NIRI_SOCKET"
-    ):
-        subprocess.run(
-            [
-                "niri",
-                "msg",
-                "action",
-                "screenshot-window",
-                "--path",
-                str(output / (name + "-desktop.png")),
-            ],
-            check=True,
-            timeout=8,
-        )
 
 
 def make_project(output, light, language):

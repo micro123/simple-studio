@@ -6,18 +6,64 @@
 
 namespace StudioProject
 {
+    static constexpr std::pair<std::string_view, std::string_view> common_fields[] {
+        {"Text",                "文本"    },
+        {"Content",             "内容"    },
+        {"Visibility",          "可见性"  },
+        {"IsEnabled",           "启用"    },
+        {"Width",               "宽度"    },
+        {"Height",              "高度"    },
+        {"MinWidth",            "最小宽度"},
+        {"MinHeight",           "最小高度"},
+        {"MaxWidth",            "最大宽度"},
+        {"MaxHeight",           "最大高度"},
+        {"Margin",              "外边距"  },
+        {"Padding",             "内边距"  },
+        {"Gap",                 "间距"    },
+        {"HorizontalAlignment", "水平对齐"},
+        {"VerticalAlignment",   "垂直对齐"},
+        {"Foreground",          "前景色"  },
+        {"Background",          "背景色"  },
+        {"FontSize",            "字号"    },
+        {"CornerRadius",        "圆角"    }
+    };
+
+    size_t common_property_order(std::string_view name)
+    {
+        const auto at = std::ranges::find(common_fields, name,
+                                          [](const auto &field)
+                                          {
+                                              return field.first;
+                                          });
+        return size_t(at - std::begin(common_fields));
+    }
+
+    str property_label(std::string_view name)
+    {
+        const auto at = std::ranges::find_if(common_fields,
+                                             [name](const auto &field)
+                                             {
+                                                 return field.first == name;
+                                             });
+        return at == std::end(common_fields) ? str(name) : str(at->second);
+    }
+
     bool SelectionProperty::matches(const str &category, std::string_view query) const
     {
         if (category != "全部" && (category == "本地" ? !local : group != category))
         {
             return false;
         }
-        return query.empty() || !std::ranges::search(name, query,
-                                                     [](unsigned char a, unsigned char b)
-                                                     {
-                                                         return std::tolower(a) == std::tolower(b);
-                                                     })
-                                     .empty();
+        auto contains = [query](std::string_view text)
+        {
+            return query.empty() || !std::ranges::search(text, query,
+                                                         [](unsigned char a, unsigned char b)
+                                                         {
+                                                             return std::tolower(a) == std::tolower(b);
+                                                         })
+                                         .empty();
+        };
+        return contains(name) || contains(label) || (!owner_type.empty() && contains(owner_type + "." + name));
     }
 
     std::vector<SelectionProperty> common_properties(const UiSourceBuffer &doc, std::span<const size_t> nodes)
@@ -41,6 +87,11 @@ namespace StudioProject
             const auto       &value = selection->values.at(field.name);
             SelectionProperty item;
             item.name       = field.name;
+            item.label      = property_label(field.name);
+            if (nodes.size() == 1)
+            {
+                item.owner_type = doc.snapshot()->nodes[nodes.front() - 1].type;
+            }
             item.type       = field.value_type;
             item.group      = field.kind == UiPropertyKind::Styled     ? "样式"
                               : field.kind == UiPropertyKind::Attached ? "附加"

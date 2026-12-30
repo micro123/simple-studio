@@ -63,9 +63,17 @@ namespace StudioProject
         }
         auto edit = std::move(*preview->edit);
         preview->edit.reset();
+        const bool inline_request = inline_edit && inline_edit->request == serial;
         if (!active || *active != edit.file || !current_design() ||
             index.files[edit.file].session.document()->revision() != edit.revision)
         {
+            if (inline_request)
+            {
+                inline_edit->submitting = false;
+                inline_edit->request    = 0;
+                take(inline_text->set_read_only(false));
+                take(inline_status->set_text("当前状态无法提交，文本已保留，请结束输入后重试"));
+            }
             note("源码或选中文档已变化，本次修改未接纳，请重试");
             take(properties->set_enabled(true));
             if (current_design() && design_node)
@@ -77,6 +85,13 @@ namespace StudioProject
         if (!response.at("accepted").get<bool>())
         {
             preview_note("属性未应用：" + response.at("message").get<str>());
+            if (inline_request)
+            {
+                inline_edit->submitting = false;
+                inline_edit->request    = 0;
+                take(inline_text->set_read_only(false));
+                take(inline_status->set_text(response.at("message").get<str>()));
+            }
             take(properties->set_enabled(true));
             refresh_attributes();
             return;
@@ -86,6 +101,10 @@ namespace StudioProject
         preview->validated = false;
         if (edited)
         {
+            if (inline_request)
+            {
+                cancel_inline_text();
+            }
             keep_selection = std::move(edit.selection);
         }
     }

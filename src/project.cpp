@@ -224,6 +224,7 @@ namespace StudioProject
         named(input, "Input");
         named(count, "Count");
         named(status, "Status");
+        named(recovery_notice, "RecoveryNotice");
         named(summary, "Summary");
         named(runtime, "Runtime");
         named(preview_status, "PreviewStatus");
@@ -254,7 +255,7 @@ namespace StudioProject
                                   pending.push_back(
                                       [this]
                                       {
-                                          select_view(true, true);
+                                          select_view(true, true, true);
                                       });
                                 });
         split_view    = command("SplitView",
@@ -263,7 +264,7 @@ namespace StudioProject
                                  pending.push_back(
                                      [this]
                                      {
-                                         select_view(true, false);
+                                         select_view(true, false, true);
                                      });
                                 });
         code_view     = command("CodeView",
@@ -272,7 +273,7 @@ namespace StudioProject
                                 pending.push_back(
                                     [this]
                                     {
-                                        select_view(false, false);
+                                        select_view(false, false, true);
                                     });
                                 });
         gap_less      = command("GapLess",
@@ -308,13 +309,13 @@ namespace StudioProject
         named(selection_label, "SelectionLabel");
         named(category, "AttributeCategory");
         LookupSpec categories;
-        for (str group : {"全部", "本地", "布局", "样式", "附加", "常规", "表达式", "收藏"})
+        for (str group : {"常用", "全部", "本地", "布局", "样式", "附加", "常规", "表达式", "收藏"})
         {
             categories.entries.push_back({group, group, group});
         }
         take(category->set_options(std::move(categories)));
         take(category->set_selection({
-            {"全部", str("全部")}
+            {"常用", str("常用")}
         }));
         take(links.add(search_attribute->changed.connect(
             [this](const auto &)
@@ -1406,35 +1407,45 @@ namespace StudioProject
                   });
         for (auto mode : {str("设计"), str("代码"), str("调试")})
         {
+            auto change_layout = [this, mode]
+            {
+                if (!active)
+                {
+                    return;
+                }
+                select_view(mode == "设计", false);
+                for (auto key : {str("project"), str("outline"), str("properties")})
+                {
+                    const bool show = key == "project" || (mode == "设计" && key == "outline") ||
+                                      (mode != "代码" && key == "properties");
+                    if (!workspace->snapshot()->hidden.contains(key) != show)
+                    {
+                        toggle_panel(key);
+                    }
+                }
+                if (mode == "调试")
+                {
+                    show_inspector();
+                }
+                else
+                {
+                    if (dock->item("inspector"))
+                    {
+                        if (auto hidden = workspace->hide("main", {"inspector"}); !hidden)
+                        {
+                            note(hidden.error().message);
+                            return;
+                        }
+                    }
+                    open(*active, {}, true);
+                }
+                note(mode + "布局");
+            };
+            tool_item(view_menu, mode + "布局", "", change_layout);
             actions.push_back({
                 {"layout." + mode, mode + "布局", "工作台"},
                 nullptr,
-                [this, mode]
-                {
-                    if (!active)
-                    {
-                        return;
-                    }
-                    select_view(mode == "设计", false);
-                    for (auto key : {str("project"), str("outline"), str("properties")})
-                    {
-                        const bool show = key == "project" || (mode == "设计" && key == "outline") ||
-                                          (mode != "代码" && key == "properties");
-                        if (!workspace->snapshot()->hidden.contains(key) != show)
-                        {
-                            toggle_panel(key);
-                        }
-                    }
-                    if (mode == "调试")
-                    {
-                        show_inspector();
-                    }
-                    else
-                    {
-                        open(*active, {}, true);
-                    }
-                    note(mode + "布局");
-                 }
+                change_layout
             });
         }
         for (auto side :
@@ -1763,6 +1774,8 @@ namespace StudioProject
             return;
         }
         presets = settings.presets;
+        std::vector<str> restoration_notes;
+        std::vector<str> skipped_documents;
         if (settings.layout)
         {
             restoring_workspace = true;
@@ -1782,7 +1795,12 @@ namespace StudioProject
                         tabs.at(id).pinned = true;
                         take(tabs.at(id).item->set_can_close(false));
                     }
+                    if (tabs.contains(id))
+                    {
+                        continue;
+                    }
                 }
+                skipped_documents.push_back("已跳过无法恢复的文档：" + name);
             }
             if (settings.console_open)
             {
@@ -1805,10 +1823,6 @@ namespace StudioProject
                 open(0);
             }
             restoring_workspace = false;
-            if (active && index.files[*active].page())
-            {
-                select_view(true, true);
-            }
             if (inspecting && active)
             {
                 sync_properties(true);
@@ -1817,6 +1831,10 @@ namespace StudioProject
             if (tools_active)
             {
                 take(dock->select("design-tools"));
+            }
+            if (!restored)
+            {
+                restoration_notes.push_back("布局恢复失败    " + restored.error().message);
             }
             note(restored ? "已恢复工作区" : "布局恢复失败    " + restored.error().message);
         }
@@ -1831,7 +1849,23 @@ namespace StudioProject
         }
         if (!settings.file.empty())
         {
-            restore_workspace_views();
+            restore_workspace_views(restoration_notes);
+        }
+        restoration_notes.insert(restoration_notes.end(), skipped_documents.begin(), skipped_documents.end());
+        if (!restoration_notes.empty())
+        {
+            str message;
+            for (size_t i = 0; i < restoration_notes.size(); ++i)
+            {
+                if (message.size() + restoration_notes[i].size() + 1 > 3900)
+                {
+                    message += std::format("\n另有 {} 项恢复提示（列表过长）", restoration_notes.size() - i);
+                    break;
+                }
+                message += (message.empty() ? "" : "\n") + restoration_notes[i];
+            }
+            take(recovery_notice->set_text(std::move(message)));
+            take(recovery_notice->set_visibility(Visibility::Visible));
         }
         serve_assistant();
     }
@@ -2376,6 +2410,7 @@ namespace StudioProject
         assistant_configuration.reset();
         console.timer.cancel();
         checkpoint.cancel();
+        drag_scroll_timer.cancel();
     }
 
     void Workbench::launch_assistant(SubProcessOptions options, str message)
@@ -2598,15 +2633,20 @@ namespace StudioProject
 
     void Workbench::open(size_t id, std::optional<UiSourceRange> range, bool focus)
     {
-        auto      &file = index.files[id];
+        auto      &file      = index.files[id];
         const bool switching = active != id;
+        if (switching)
+        {
+            cancel_inline_text();
+            cancel_drag();
+            if (selection_path)
+            {
+                take(selection_path->set_path({}));
+            }
+        }
         const auto key =
             "doc-" + Crypto::hex_encode(
                          take(Crypto::sha256({reinterpret_cast<const u8 *>(file.name.data()), file.name.size()})));
-        if (switching && active && index.files[*active].page() && !restoring_workspace)
-        {
-            tabs.at(*active).view = canvas_only ? Tab::View::Canvas : designing ? Tab::View::Split : Tab::View::Code;
-        }
         if (!file.page() && designing)
         {
             select_view(false, false);
@@ -2803,8 +2843,15 @@ namespace StudioProject
             preview.reset();
             start_preview(false, true, true);
         }
+        if (inline_edit && (!active || *active != inline_edit->file || !designing ||
+                            index.files[inline_edit->file].session.document()->revision() != inline_edit->revision))
+        {
+            cancel_inline_text();
+        }
         if (edited)
         {
+            cancel_inline_text();
+            take(selection_path->set_path({}));
             edited = false;
             sync_extraction();
             design_file.reset();

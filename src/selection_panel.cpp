@@ -8,6 +8,70 @@ namespace StudioProject
 {
     using namespace StudioUi;
 
+    // Presentation only: preserve source identities, write permissions and request semantics.
+    class SelectionPresentation final: public IInspectorSource
+    {
+        std::shared_ptr<IInspectorSource> source;
+        std::map<str, size_t>             order;
+
+    public:
+        SelectionPresentation(std::shared_ptr<IInspectorSource> value, std::map<str, size_t> ranks)
+            : source(std::move(value)), order(std::move(ranks))
+        {}
+
+        Status describe(InspectorDescribeRequest r, InspectorCompletion<InspectorTargetDescription> c) override
+        {
+            return source->describe(std::move(r), std::move(c));
+        }
+
+        Status enumerate(InspectorEnumerateRequest r, InspectorCompletion<InspectorEnumerateResult> c) override
+        {
+            return source->enumerate(std::move(r),
+                                     [ranks = order, c = std::move(c)](auto result) mutable
+                                     {
+                                         if (result)
+                                         {
+                                             for (auto &field : result->properties)
+                                             {
+                                                 auto name = property_label(field.name);
+                                                 if (name != field.name)
+                                                 {
+                                                     field.display_name = name + " · " + field.name;
+                                                 }
+                                                 if (auto it = ranks.find(field.path); it != ranks.end())
+                                                 {
+                                                     field.order = double(it->second);
+                                                 }
+                                             }
+                                             std::ranges::stable_sort(result->properties, {},
+                                                                      &InspectorPropertyDescriptor::order);
+                                         }
+                                         c(std::move(result));
+                                     });
+        }
+
+        Status read(InspectorReadRequest r, InspectorCompletion<InspectorReadResult> c) override
+        {
+            return source->read(std::move(r), std::move(c));
+        }
+
+        Status write(InspectorWriteRequest r, InspectorCompletion<InspectorWriteResult> c) override
+        {
+            return source->write(std::move(r), std::move(c));
+        }
+
+        Result<InspectorSourceObservation> observe_current(InspectorSourceObserveOptions o,
+                                                           InspectorSourceObserver       c) override
+        {
+            return source->observe_current(std::move(o), std::move(c));
+        }
+
+        void detach() noexcept override
+        {
+            source->detach();
+        }
+    };
+
     void Workbench::step_attribute(bool previous)
     {
         if (!current_design() || window.has_text_composition())
@@ -43,15 +107,27 @@ namespace StudioProject
     {
         auto      query = search_attribute->buffer().text();
         const str group = category->selection().empty() ? "全部" : category->selection().front().key;
+        std::ranges::stable_sort(attributes,
+                                 [this](const auto &a, const auto &b)
+                                 {
+                                     if (favorite_properties.contains(a.name) != favorite_properties.contains(b.name))
+                                     {
+                                         return favorite_properties.contains(a.name);
+                                     }
+                                     return common_property_order(a.name) < common_property_order(b.name);
+                                 });
         attribute_index.reset();
+        std::map<str, size_t> ranks;
         std::map<str, str> groups;
         std::set<str>      local;
         for (size_t i = 0; i < attributes.size(); ++i)
         {
             const auto &field = attributes[i];
-            if ((group == "收藏" && !favorite_properties.contains(field.name)) ||
+            if ((group == "常用" && common_property_order(field.name) >= 19 &&
+                 !favorite_properties.contains(field.name)) ||
+                (group == "收藏" && !favorite_properties.contains(field.name)) ||
                 (group == "表达式" && !field.locked) ||
-                !field.matches(group == "收藏" || group == "表达式" ? "全部" : group, query))
+                !field.matches(group == "收藏" || group == "表达式" || group == "常用" ? "全部" : group, query))
             {
                 continue;
             }
@@ -63,7 +139,8 @@ namespace StudioProject
             {
                 local.insert(field.name);
             }
-            groups.emplace(field.name, field.local ? "本地" : field.group);
+            ranks.emplace(field.name, i);
+            groups.emplace(field.name, group == "常用" || group == "收藏" ? group : field.local ? "本地" : field.group);
         }
         if (!attribute_index)
         {
@@ -110,8 +187,9 @@ namespace StudioProject
                     auto it = groups.find(path);
                     return it == groups.end() ? str {} : it->second;
                 },
-                false, std::move(local), !query.empty() || group != "全部");
-            take(properties->set_source(std::move(source), {.max_children = 256}));
+                false, std::move(local), !query.empty(), group == "常用" || group == "收藏");
+            take(properties->set_source(std::make_shared<SelectionPresentation>(std::move(source), std::move(ranks)),
+                                        {.max_children = 256}));
         }
         str title = "未选中控件";
         if (!selected.empty() && active)
@@ -151,7 +229,9 @@ namespace StudioProject
         const bool editable = !field.locked && index.files[*active].session.path();
         take(apply_attribute->set_enabled(editable));
         take(reset_attribute->set_enabled(editable && field.local));
-        take(attribute_label->set_text(field.name + "   ·   " +
+        take(attribute_label->set_text(field.label + " · " +
+                                       (field.owner_type.empty() ? field.name : field.owner_type + "." + field.name) +
+                                       "   ·   " +
                                        (!editable     ? "只读"
                                         : field.mixed ? "混合值"
                                                       : field.group)));

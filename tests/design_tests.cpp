@@ -161,6 +161,28 @@ component Main { Panel {
     auto             custom = std::ranges::find(values, "MinWidth", &SelectionProperty::name);
     check(zero != values.end() && !zero->emphasized && custom != values.end() && custom->emphasized,
           "distinguish explicit defaults from modified sizes");
+    check(property_label("Width") == "宽度" && property_label("Custom") == "Custom" &&
+              common_property_order("Text") < common_property_order("Width") && common_property_order("Other") >= 19,
+          "common field ordering and Chinese labels");
+    SelectionProperty named_width;
+    named_width.name       = "Width";
+    named_width.label      = property_label("Width");
+    named_width.owner_type = "TextBlock";
+    check(named_width.matches("全部", "宽度") && named_width.matches("全部", "textblock.width") &&
+              !named_width.matches("样式", "宽度"),
+          "Chinese and owner path filtering respects category");
+    auto       inline_doc = UiSourceBuffer::create(R"(component Main { TextBlock Heading { Text: "设置"; } })").value();
+    const auto inline_before = inline_doc->text();
+    check(bool(inline_doc->set_literal(TypeDB::instance().snapshot(), inline_doc->revision(), 1, "Text",
+                                       R"("新的\n设置\"标题")")) &&
+              inline_doc->text() != inline_before && inline_doc->undo() && inline_doc->text() == inline_before,
+          "multiline quoted inline text is one reversible source edit");
+    auto expression_doc =
+        UiSourceBuffer::create(R"(component Main { TextBlock Heading { Text: model.title; } })").value();
+    check(!expression_doc->set_literal(TypeDB::instance().snapshot(), expression_doc->revision(), 1, "Text",
+                                       "\"覆盖\"") &&
+              !expression_doc->can_undo(),
+          "inline text never overwrites an expression");
     auto             width  = std::ranges::find(common, "Width", &SelectionProperty::name);
     auto             size   = std::ranges::find(common, "FontSize", &SelectionProperty::name);
     auto             label  = std::ranges::find(common, "Text", &SelectionProperty::name);

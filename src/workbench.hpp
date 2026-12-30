@@ -14,6 +14,7 @@
 #include <libsimple/native_gui/selection.hpp>
 #include <libsimple/native_gui/popup.hpp>
 #include <libsimple/native_gui/menu.hpp>
+#include <libsimple/native_gui/messages.hpp>
 #include <libsimple/native_gui/docking.hpp>
 #include <libsimple/native_gui/items.hpp>
 #include <libsimple/native_gui/tree.hpp>
@@ -60,6 +61,7 @@ namespace StudioProject
         struct View
         {
             str           digest;
+            str           mode {"canvas"};
             TextSelection selection;
             Point         scroll;
             std::set<str> folded, canvas_locked, canvas_hidden;
@@ -256,6 +258,7 @@ namespace StudioProject
         ListBox                       *outline {};
         DockLayout                    *dock {};
         TextBlock                     *summary {}, *status {}, *runtime {}, *question {};
+        MessageBar                    *recovery_notice {};
         Container                     *body {}, *bar {}, *confirm {};
         Control                       *popup_anchor {};
         TextBlock                     *position {}, *caption {}, *document_type {}, *document_mode {};
@@ -293,6 +296,7 @@ namespace StudioProject
         std::vector<Jump>                 history;
         std::deque<std::function<void()>> pending;
         ConnectionGroup                   links;
+        Connection                        design_options_layout;
 
         struct WorkbenchAction
         {
@@ -322,7 +326,7 @@ namespace StudioProject
         TimerHandle                                 checkpoint;
         bool                                        recovery_pending {}, recovery_blocked {};
         void                                        save_workspace(bool checkpoint_drafts);
-        void                                        restore_workspace_views();
+        void                                        restore_workspace_views(std::vector<str> &notes);
         void                                        schedule_checkpoint(bool immediate = false);
         void                                        mark_baseline(size_t id);
         void                                        note(str message);
@@ -497,7 +501,7 @@ namespace StudioProject
         Container               *design_storage {}, *design_parent {};
         void                     sync_design_layout();
         Button                  *canvas_view {}, *split_view {}, *code_view {}, *gap_less {}, *gap_more {};
-        void                     select_view(bool design, bool full);
+        void                     select_view(bool design, bool full, bool remember = false);
         void                     adjust_gap(int delta);
         std::map<size_t, NodeId> mounted;
         std::map<NodeId, size_t> hit_nodes;
@@ -512,6 +516,37 @@ namespace StudioProject
         TextBlock               *mount_message {}, *zoom_label {}, *favorite {}, *extract_label {};
         Button                  *extract_button {}, *definition_button {};
         class Guides            *guides {};
+        BreadcrumbBar           *selection_path {};
+        ContextMenu             *canvas_context {}, *overlap_menu {};
+        ConnectionGroup          canvas_context_links, overlap_links;
+        Popup                   *inline_popup {};
+        TextArea                *inline_text {};
+        TextBlock               *inline_status {};
+        Control                 *inline_anchor {};
+
+        struct InlineEdit
+        {
+            size_t        file, node;
+            u64           revision;
+            UiSourceRange range;
+            bool          submitting {};
+            u64           request {};
+        };
+
+        std::optional<InlineEdit> inline_edit;
+        void                      setup_design_experience(Container &grid);
+        void                      sync_selection_path();
+        void                      edit_canvas_text(size_t node, const DiagnosticNode &geometry);
+        void                      finish_inline_text();
+        void                      cancel_inline_text();
+        void show_canvas_context(Point point, bool overlaps = false, std::optional<DiagnosticSnapshot> sample = {});
+        void update_drag_scroll(PreviewInput input, bool palette);
+        TimerHandle                 drag_scroll_timer;
+        std::optional<PreviewInput> drag_scroll_input;
+        bool                        drag_scroll_palette {};
+        bool                        drag_scroll_replay {};
+        std::optional<size_t>       drag_scroll_file;
+        u64                         drag_scroll_revision {};
 
         struct Gesture
         {
@@ -522,25 +557,26 @@ namespace StudioProject
             bool          pan {}, box {}, palette {}, moved {}, duplicate {};
             size_t        boundary {};
             bool          columns {};
+            Point         grab_offset {};
         };
 
-        std::optional<Gesture>          gesture;
-        std::unique_ptr<DesignSnapshot> projection;
-        std::optional<Extraction>       proposed, extraction;
-        std::optional<size_t>           definition;
-        u64                             design_generation {};
-        bool                            metrics_pending {}, space_pan {}, restore_canvas {};
-        void                            remember_canvas();
-        void                            toggle_design();
-        void                            sync_design();
+        std::optional<Gesture>                 gesture;
+        std::unique_ptr<DesignSnapshot>        projection;
+        std::optional<Extraction>              proposed, extraction;
+        std::optional<size_t>                  definition;
+        u64                                    design_generation {};
+        bool                                   metrics_pending {}, space_pan {}, restore_canvas {};
+        void                                   remember_canvas();
+        void                                   toggle_design();
+        void                                   sync_design();
         Control                               *canvas_navigation {};
         SegmentedButton                       *canvas_mode {};
         bool                                   canvas_navigation_mode {};
         std::optional<std::pair<Point, Point>> canvas_pan;
         bool                                   navigate_canvas(InputEvent &event);
         void                                   set_canvas_navigation(bool enabled);
-        void                            pick_design(size_t node, bool extend = false, bool preserve = false);
-        void                            change_structure(StructureEdit action);
+        void                                   pick_design(size_t node, bool extend = false, bool preserve = false);
+        void                                   change_structure(StructureEdit action);
         void setup_design(Container &grid, Button &drag, UiComponent *shell, Container &tree_host);
         void catalog();
         void zoom(float factor);
@@ -550,7 +586,7 @@ namespace StudioProject
         void measure_selection();
         void mount_design();
         bool current_design() const;
-        void commit_design(const str &text, size_t node);
+        void commit_design(const str &text, size_t node, std::vector<size_t> selection = {});
         void drop(const Placement &place, size_t moving);
         void component_info(bool reset);
         void edit_component();

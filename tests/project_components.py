@@ -391,6 +391,7 @@ with ExitStack() as stack:
     )
     window.find_one(automation_id="ActualSize").invoke()
     window.find_one(role="RadioButton", name="交互").invoke()
+    window.layout_stable()
 
     host = window.find_one(automation_id="ProjectCanvas").describe()["bounds"]
     x = rect["x"] + int(host[0] + 160)
@@ -409,11 +410,15 @@ with ExitStack() as stack:
         > host[0] + 40
     )
     window.find_one(automation_id="ActualSize").invoke()
+    window.layout_stable()
+    host = window.find_one(automation_id="ProjectCanvas").describe()["bounds"]
+    x = rect["x"] + int(host[0] + 160)
+    y = rect["y"] + int(host[1] + 100)
+    native_commands((f"move {x} {y}", "down", "up"))
+    window.layout_stable()
+    window.locator(automation_id="ProjectCanvas").wait("focused")
     native_commands(
         (
-            f"move {x} {y}",
-            "down",
-            "up",
             "keydown 57",
             "down",
             f"move {x + 35} {y + 20}",

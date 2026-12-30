@@ -172,6 +172,8 @@ namespace StudioProject
 
     void Workbench::stop_preview(str message)
     {
+        cancel_inline_text();
+        cancel_drag();
         log_preview("stopped", {
                                    {"reason", message}
         });
@@ -299,6 +301,8 @@ namespace StudioProject
 
     void Workbench::start_preview(bool alternate, bool canvas_state, std::optional<bool> editing)
     {
+        cancel_inline_text();
+        cancel_drag();
         using namespace std::chrono_literals;
         if (window.has_text_composition())
         {
@@ -837,6 +841,17 @@ namespace StudioProject
                 {
                     auto input = nlohmann::json::parse(line.substr(6)).get<PreviewInput>();
                     auto local = window.inspect({.root = native_canvas->id()});
+                    if (input.event.kind == InputEvent::Kind::Up)
+                    {
+                        log_preview("drag_release",
+                                    {
+                                        {"layout",         local && !local->nodes.empty() && local->nodes.front().has_layout},
+                                        {"frame",          input.stamp.frame                                                },
+                                        {"accepted_frame", session.frame ? session.frame->stamp.frame : 0                   },
+                                        {"x",              input.event.position.x                                           },
+                                        {"y",              input.event.position.y                                           }
+                        });
+                    }
                     if (local && !local->nodes.empty() && session.frame && input.stamp == session.frame->stamp)
                     {
                         const auto bounds    = local->nodes.front().bounds;

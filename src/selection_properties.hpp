@@ -6,12 +6,15 @@ namespace StudioProject
 {
     struct SelectionProperty
     {
-        str     name, group, literal;
+        str     name, group, literal, label, owner_type;
         TypePtr type;
         bool    mixed {}, locked {}, emphasized {};
         size_t  local {};
         bool    matches(const str &category, std::string_view query) const;
     };
+
+    str    property_label(std::string_view name);
+    size_t common_property_order(std::string_view name);
 
     std::vector<SelectionProperty> common_properties(const UiSourceBuffer &doc, std::span<const size_t> nodes);
 

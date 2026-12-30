@@ -113,6 +113,7 @@ studio_executable(
   src/source_edit.cpp
   src/design.cpp
   src/design_input.cpp
+  src/design_experience.cpp
   src/toolbox.cpp
   src/design_component.cpp
   src/design_model.cpp

@@ -62,6 +62,10 @@ namespace StudioProject
         {
             throw std::runtime_error("无法识别工作区文件");
         }
+        if (data.value("version", 1) < 1 || data.value("version", 1) > 2)
+        {
+            throw std::runtime_error("无法识别工作区版本");
+        }
         auto path = [&](const char *key)
         {
             auto utf8 = data.at(key).get<str>();
@@ -97,16 +101,22 @@ namespace StudioProject
         {
             for (auto &[name, state] : data.at("views").items())
             {
+                const auto mode = state.value("mode", str("canvas"));
+                if (mode != "canvas" && mode != "split" && mode != "code")
+                {
+                    throw std::runtime_error("无法识别文档视图：" + name);
+                }
                 views[name] = {
                     state.at("digest").get<str>(),
+                    state.value("mode", str("canvas")),
                     {state.at("anchor").get<size_t>(), state.at("caret").get<size_t>()},
                     {state.at("x").get<float>(), state.at("y").get<float>()},
                     state.value("folded", std::set<str> {}
-                    ),
+                     ),
                     state.value("canvas_locked", std::set<str> {}
-                    ),
+                     ),
                     state.value("canvas_hidden", std::set<str> {}
-                    ),
+                     ),
                     {state.value("canvas_x", 0.f), state.value("canvas_y", 0.f)},
                     std::clamp(state.value("canvas_zoom", 1.f), .25f, 8.f)
                 };
@@ -119,7 +129,7 @@ namespace StudioProject
         tabs.at(id).baseline = digest(index.files[id].session.document()->text());
     }
 
-    void Workbench::restore_workspace_views()
+    void Workbench::restore_workspace_views(std::vector<str> &notes)
     {
         const auto      path = recovery_file(settings.file);
         std::error_code ec;
@@ -212,7 +222,18 @@ namespace StudioProject
         {
             auto &file = index.files[id];
             auto  view = settings.views.find(file.name);
-            if (view != settings.views.end() && view->second.digest == digest(file.session.document()->text()))
+            if (view != settings.views.end())
+            {
+                tab.view = view->second.mode == "code"    ? Tab::View::Code
+                           : view->second.mode == "split" ? Tab::View::Split
+                                                          : Tab::View::Canvas;
+                if (view->second.digest != digest(file.session.document()->text()))
+                {
+                    notes.push_back(file.name + "：文档已变更，仅恢复视图");
+                    continue;
+                }
+            }
+            if (view != settings.views.end())
             {
                 tab.folded        = view->second.folded;
                 tab.canvas_locked = view->second.canvas_locked;
@@ -225,14 +246,28 @@ namespace StudioProject
                 }
             }
         }
+        if (active && index.files[*active].page())
+        {
+            const auto mode = tabs.at(*active).view;
+            select_view(mode != Tab::View::Code, mode == Tab::View::Canvas);
+            if (settings.layout)
+            {
+                const auto restored = workspace->restore_available(*settings.layout);
+                if (!restored)
+                {
+                    notes.push_back("布局恢复失败：" + restored.error().message);
+                }
+                sync_panels();
+            }
+        }
         if (recovery_pending || recovery_blocked)
         {
             if (inspecting)
             {
                 sync_properties(true);
             }
-            note(recovery_blocked ? "草稿恢复冲突，请核对工作区旁的 .recovery 文件，已暂停自动备份"
-                                  : "已恢复未保存草稿，保存前请核对");
+            notes.push_back(recovery_blocked ? "草稿恢复冲突，请核对工作区旁的 .recovery 文件，已暂停自动备份"
+                                             : "已恢复未保存草稿，保存前请核对");
         }
     }
 
@@ -309,12 +344,15 @@ namespace StudioProject
             const auto selection = tab.editor->buffer().selection();
             const auto scroll    = tab.editor->text_scroll();
             views[file.name]     = {
-                {"digest", doc.dirty() ? digest(doc.text()) : tab.baseline},
-                {"anchor", selection.anchor                               },
-                {"caret",  selection.caret                                },
-                {"x",      scroll.x                                       },
-                {"y",      scroll.y                                       },
-                {"folded", tab.folded                                     }
+                {"digest", doc.dirty() ? digest(doc.text()) : tab.baseline                },
+                {"anchor", selection.anchor                                               },
+                {"caret",  selection.caret                                                },
+                {"x",      scroll.x                                                       },
+                {"y",      scroll.y                                                       },
+                {"mode",   tab.view == Tab::View::Code    ? "code"
+                         : tab.view == Tab::View::Split ? "split"
+                                                        : "canvas"},
+                {"folded", tab.folded                                                     }
             };
             if (file.page())
             {
@@ -335,6 +373,7 @@ namespace StudioProject
         }
         const auto table = properties->table_state();
         Json       data  = {
+            {"version",              2                                                                 },
             {"format",               "simple-studio.workspace"                                         },
             {"project",              Path {root.native()}.path()                                       },
             {"entry",                Path {entry.native()}.path()                                      },

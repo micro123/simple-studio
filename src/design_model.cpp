@@ -130,6 +130,16 @@ namespace StudioProject
         {
             return refused("选区已变化");
         }
+        for (auto root : {moving, place.parent})
+        {
+            for (auto id = root; id; id = src->nodes.at(id - 1).parent)
+            {
+                if (src->nodes.at(id - 1).dynamic)
+                {
+                    return refused("动态模板结构请定位源码后编辑");
+                }
+            }
+        }
         auto   parent = place.parent;
         size_t id     = moving;
         if (!moving)

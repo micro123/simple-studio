@@ -288,7 +288,7 @@ component Main {
                     Grid DesignSurface {
                         Visibility: "Collapsed"; RowSpec: "*"; ColumnSpec: "*"; Gap: 0; Style: "Chrome";
                         Grid CanvasGrid {
-                            ColumnSpec: "*"; RowSpec: "28,auto,*,22"; Gap: 4; Padding: "10 6";
+                            ColumnSpec: "*"; RowSpec: "28,auto,*,auto,22"; Gap: 4; Padding: "10 6";
                             CommandBar {
                                 PopupOverflow: true; OverflowText: "更多"; Gap: 4;
                                 SegmentedButton CanvasMode { SemanticName: "画布交互模式"; Width: 88; MinWidth: 0; MinHeight: 0; Height: 28; ShowSelectedIcon: false; Style: "Tool"; }
@@ -333,7 +333,7 @@ component Main {
                             ScrollView Artboard { Grid.Row: 2; Grid.Column: 0; FreePan: true; HorizontalScrollBarVisibility: "Hidden"; VerticalScrollBarVisibility: "Hidden"; PointerWheelMode: "Always"; Style: "Paper"; }
                             TextBlock MountMessage { Grid.Row: 2; Grid.Column: 0; Margin: "16 12"; Visibility: "Collapsed"; Style: "Muted"; Wrap: true; VerticalAlignment: "Center"; }
                             TextArea Changes { Grid.Row: 2; Grid.Column: 0; Visibility: "Collapsed"; Style: "Paper"; Padding: 6; SemanticName: "提取变更预览"; }
-                            Grid { Grid.Row: 3; Grid.Column: 0; Gap: 5; ColumnSpec: "*,61,61"; RowSpec: "*";
+                            Grid { Grid.Row: 4; Grid.Column: 0; Gap: 5; ColumnSpec: "*,61,61"; RowSpec: "*";
                                 TextBlock DesignStatus { MinWidth: 0; Text: "设计画布"; Style: "Muted"; VerticalAlignment: "Center"; Wrap: false; ScrollOnOverflow: true; }
                                 Button GapLess { Text: "间距 −"; SemanticName: "减小子项间距"; Width: 61; MinWidth: 0; MinHeight: 0; Padding: 0; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool"; }
                                 Button GapMore { Text: "间距 +"; SemanticName: "增加子项间距"; Width: 61; MinWidth: 0; MinHeight: 0; Padding: 0; Style: "Tool"; Hover: "Hover"; Pressed: "Press"; Focused: "Focus"; Disabled: "DisabledTool"; }
@@ -382,6 +382,7 @@ component Main {
         }
         Panel Output {
             Gap: 0; Style: "Chrome";
+            MessageBar RecoveryNotice { Visibility: "Collapsed"; Title: "工作区恢复提示"; Kind: "Warning"; DismissLabel: "关闭"; BodyMaxHeight: 90; Style: "Side"; Margin: "12 6"; }
             Border TestResultsSlot { }
             TextBlock RunStatus { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Muted"; Visibility: "Collapsed"; }
             TextBlock Runtime { Height: 25; Padding: "14 3 14 2"; Wrap: false; ScrollOnOverflow: true; Style: "Accent"; Visibility: "Collapsed"; }

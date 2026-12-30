@@ -12,10 +12,45 @@ namespace StudioProject
 
     void Workbench::design_options(Options kind, str query)
     {
+        design_options_layout.disconnect();
         const bool theme = kind == Options::Theme, events = kind == Options::Event;
         if (!current_design() || !design_node)
         {
             return;
+        }
+        if (kind == Options::Properties && designing && canvas_ready && native_canvas->visible())
+        {
+            auto sampled = window.inspect({.root = native_canvas->id()});
+            if (sampled && !sampled->nodes.empty() && !sampled->nodes.front().has_layout)
+            {
+                const auto file       = active;
+                const auto revision   = design_revision;
+                const auto selection  = selected;
+                design_options_layout = take(window.presented.connect(
+                    [this, file, revision, selection, query = std::move(query)](const FrameStatistics &)
+                    {
+                        design_options_layout.disconnect();
+                        pending.push_back(
+                            [this, file, revision, selection, query]
+                            {
+                                if (closing || exiting || suggestions->is_open() || !current_design() ||
+                                    active != file || design_revision != revision || selected != selection ||
+                                    !designing || !canvas_ready || !native_canvas->visible())
+                                {
+                                    return;
+                                }
+                                auto sample = window.inspect({.root = native_canvas->id()});
+                                if (!sample || sample->nodes.empty() || !sample->nodes.front().has_layout)
+                                {
+                                    note("等待画布布局完成后，请重新打开选区属性操作");
+                                    return;
+                                }
+                                design_options(Options::Properties, query);
+                            });
+                    }));
+                window.request_redraw();
+                return;
+            }
         }
         auto loaded = StudioProfile::read(root, entry);
         if (!loaded)
@@ -985,7 +1020,7 @@ namespace StudioProject
                             for (auto id : selected)
                             {
                                 auto it = std::ranges::find(tree->nodes, mounted.at(id), &DiagnosticNode::id);
-                                if (it == tree->nodes.end() || !it->has_layout ||
+                                if (canvas_blocked.contains(id) || it == tree->nodes.end() || !it->has_layout ||
                                     it->visibility != Visibility::Visible ||
                                     std::ranges::count(hit_nodes, id,
                                                        [](auto &pair)

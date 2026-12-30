@@ -22,10 +22,10 @@ namespace StudioProject
 
     void Workbench::toggle_design()
     {
-        select_view(!designing, false);
+        select_view(!designing, false, true);
     }
 
-    void Workbench::select_view(bool design, bool full)
+    void Workbench::select_view(bool design, bool full, bool remember)
     {
         if (window.has_text_composition())
         {
@@ -37,6 +37,10 @@ namespace StudioProject
             note("请先打开设计文档");
             return;
         }
+        if (remember && active)
+        {
+            tabs.at(*active).view = !design ? Tab::View::Code : full ? Tab::View::Canvas : Tab::View::Split;
+        }
         if (designing == design && canvas_only == full)
         {
             return;
@@ -47,6 +51,7 @@ namespace StudioProject
             restore_canvas = design;
         }
         cancel_drag();
+        cancel_inline_text();
         canvas_only = design && full;
         sync_panels();
         for (auto button : {canvas_view, split_view, code_view})
@@ -621,6 +626,7 @@ namespace StudioProject
 
     void Workbench::decorate()
     {
+        sync_selection_path();
         auto &file = index.files[*active];
         auto  src  = file.session.document()->snapshot();
         auto &node = src->nodes.at(design_node - 1);
@@ -742,10 +748,11 @@ namespace StudioProject
         }
         take(tabs.at(*active).editor->select({take(doc.view_offset(range.begin)), take(doc.view_offset(range.end))}));
         design_node = node;
+        sync_selection_path();
         decorate();
     }
 
-    void Workbench::commit_design(const str &text, size_t node)
+    void Workbench::commit_design(const str &text, size_t node, std::vector<size_t> selection)
     {
         auto &file = index.files[*active];
         if (file.session.document()->text() == text)
@@ -788,7 +795,8 @@ namespace StudioProject
                 }
             }
             const auto request = preview->command + 1;
-            preview->edit      = Preview::Edit {*active, node, doc.revision(), request, text, selected};
+            preview->edit      = Preview::Edit {*active, node, doc.revision(),
+                                                request, text, selection.empty() ? selected : std::move(selection)};
             take(properties->set_enabled(false));
             take(apply_attribute->set_enabled(false));
             take(reset_attribute->set_enabled(false));
@@ -851,6 +859,10 @@ namespace StudioProject
                 }
             }
         }
+        if (!selection.empty())
+        {
+            keep_selection = std::move(selection);
+        }
         auto range = next->nodes.at(node - 1).type_range;
         take(editor->select({take(doc.view_offset(range.begin)), take(doc.view_offset(range.end))}));
         edited = true;
@@ -889,6 +901,11 @@ namespace StudioProject
     {
         if (!current_design() || (!moving && toolbox->selection().empty()))
         {
+            return;
+        }
+        if (canvas_blocked.contains(place.parent) || (moving && canvas_blocked.contains(moving)))
+        {
+            note("锁定、隐藏或重复挂载的控件不允许拖放");
             return;
         }
         auto       doc  = take(projection->candidate(index.files[*active]));
@@ -940,7 +957,7 @@ namespace StudioProject
                 return;
             }
         }
-        commit_design(doc->text(), *id);
+        commit_design(doc->text(), *id, {*id});
     }
 
     void Workbench::request_name(bool style)
@@ -1012,6 +1029,23 @@ namespace StudioProject
         {
             ask_assistant();
             return;
+        }
+        if (action == E::Remove || action == E::Cut || action == E::Duplicate)
+        {
+            if (std::ranges::any_of(selected,
+                                    [this](size_t id)
+                                    {
+                                        return canvas_blocked.contains(id) ||
+                                               (canvas_ready && std::ranges::count(hit_nodes, id,
+                                                                                   [](const auto &pair)
+                                                                                   {
+                                                                                       return pair.second;
+                                                                                   }) > 1);
+                                    }))
+            {
+                note("选区包含锁定、隐藏或重复挂载的控件");
+                return;
+            }
         }
         auto &file = index.files[*active];
         auto  doc  = take(projection->candidate(file));
