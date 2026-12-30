@@ -36,7 +36,9 @@ def checked_project(root, scope, files, connected, created=()):
 
 
 class Review:
-    def __init__(self, root, scope, edits, versions, connected, endpoint=None):
+    def __init__(
+        self, root, scope, edits, versions, connected, endpoint=None, reference=None
+    ):
         if not isinstance(edits, list) or not 1 <= len(edits) <= 64:
             raise ValueError("请一次提交 1 到 64 处修改")
         grouped = {}
@@ -55,6 +57,7 @@ class Review:
                 self.created.add(edit["file"])
         project = checked_project(root, scope, grouped, connected, self.created)
         self.scope = scope
+        self.reference = reference
         self.connected = project.snapshot["connected"]
         self.endpoint = project.snapshot.get("endpoint", "")
         self.external = self.connected
@@ -141,6 +144,7 @@ class Review:
                     if self.candidate
                     else dict(
                         op="prepare",
+                        reference=self.reference,
                         diff="".join(self.plan.diff()),
                         edits=[
                             dict(

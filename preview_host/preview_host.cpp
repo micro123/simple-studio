@@ -22,12 +22,7 @@ using namespace StudioUi;
 using namespace Simple::NativeDesigner;
 namespace fs = std::filesystem;
 
-int StudioPreview::run(int    argc,
-                       char **argv,
-                       std::function<Status(Page)>
-                           configure,
-                       std::function<std::unique_ptr<Control>(std::unique_ptr<UiComponent>)>
-                           wrap)
+int StudioPreview::run(int argc, char **argv, Host host)
 try
 {
     str               directory, project, page, requested_component;
@@ -68,7 +63,8 @@ try
     const auto root          = fs::canonical(project);
     const auto snapshot      = fs::canonical(directory);
     const bool review_export = !review_output.empty();
-    if (review_export && (root != snapshot || editor_mode || running || wrap || !automation.empty()))
+    if (review_export &&
+        (root != snapshot || editor_mode || running || host.wrap || host.native_runtime || !automation.empty()))
     {
         throw std::runtime_error("静态审阅仅允许冻结快照和内置宿主");
     }
@@ -98,7 +94,8 @@ try
         auto       override = take(StudioProfile::parse_object(take(read_ui_source_file(path)).text));
         for (const auto &[key, value] : override.items())
         {
-            if (key != "width" && key != "height" && key != "dark" && key != "language" && key != "sample")
+            if (key != "width" && key != "height" && key != "dark" && key != "language" && key != "sample" &&
+                key != "design_sample")
             {
                 throw std::runtime_error("场景不允许覆盖路径或宿主配置");
             }
@@ -191,10 +188,6 @@ try
     }
     if (editor_mode)
     {
-        if (wrap)
-        {
-            throw std::runtime_error("自定义包装宿主尚不支持编辑会话");
-        }
         if (canvas_id.empty())
         {
             throw std::runtime_error("编辑与运行会话需要 Studio 画布");
@@ -251,40 +244,49 @@ try
             take(load_studio_icons(*app, false));
             window.set_animations_enabled(false);
         }
-        else if (configure)
+        else if (host.configure)
         {
             auto builtin = ui_control_names(TypeDB::instance().snapshot());
-            take(configure({*app, context.ui, settings, component, dark}));
+            take(host.configure({*app, context.ui, settings, component, dark, editor_mode, false, frozen}));
             auto registered = ui_control_names(TypeDB::instance().snapshot());
             std::ranges::set_difference(registered, builtin, std::back_inserter(extra));
         }
 
+        auto fail = [&](const Error &error)
+        {
+            failure = error.message;
+            app->request_close();
+        };
+        Connection                          page_error;
         auto                                holder  = std::make_unique<UiHost>(window);
         auto                               *live    = holder.get();
         UiComponent                        *current = nullptr;
         std::unique_ptr<CanvasSession>      editor;
         std::unique_ptr<AutomationEndpoint> driver;
-        if (wrap)
         {
-            auto mounted = take(frozen.instantiate(window, component, std::move(context.ui)));
-            current      = mounted.get();
-            window.set_root(wrap(std::move(mounted)));
-        }
-        else
-        {
+            std::unique_ptr<Control> content = std::move(holder);
+            if (host.wrap)
+            {
+                content = host.wrap(std::move(content));
+            }
             if (editor_mode)
             {
                 editor    = std::make_unique<CanvasSession>(*app, *live, snapshot, dark);
                 auto view = std::make_unique<Viewbox>();
                 take(view->set_design_size({float(settings.width), float(settings.height)}));
-                view->append(std::move(holder));
+                view->append(std::move(content));
                 window.set_root(std::move(view));
             }
             else
             {
-                window.set_root(std::move(holder));
+                window.set_root(std::move(content));
             }
             take(live->show(frozen, component, context.ui));
+            if (host.mounted)
+            {
+                take(host.mounted({*app, context.ui, settings, component, dark, editor_mode, false, frozen},
+                                  *live->component()));
+            }
             if (editor)
             {
                 editor->loaded(frozen);
@@ -340,6 +342,27 @@ try
             };
             editor->changing_mode = [&](bool run) -> Status
             {
+                if (host.native_runtime)
+                {
+                    take(live->reset());
+                    auto reset = take(make_preview_context(settings, dark));
+                    if (host.configure)
+                    {
+                        take(host.configure({*app, reset.ui, settings, component, dark, true, run, active_document}));
+                    }
+                    edit_context = reset.ui;
+                    context.ui   = reset.ui;
+                    take(live->show(active_document, component, context.ui));
+                    if (host.mounted)
+                    {
+                        take(host.mounted({*app, context.ui, settings, component, dark, true, run, active_document},
+                                          *live->component()));
+                    }
+                    page_error = take(live->component()->errors().connect(fail));
+                    editor->loaded(active_document);
+                    editor->notify(run ? "原生模拟运行中 · 仅修改已有元素属性" : "原生设计数据已重置");
+                    return {};
+                }
                 if (!run)
                 {
                     auto reset              = take(make_preview_context(settings, dark));
@@ -350,6 +373,7 @@ try
                     context.ui = edit_context;
                     take(script->stop());
                     take(live->set_enabled(true));
+                    page_error = take(live->component()->errors().connect(fail));
                     editor->loaded(active_document);
                     return {};
                 }
@@ -409,6 +433,7 @@ try
                                                      return;
                                                  }
                                                  context.ui = std::move(*ui);
+                                                 page_error = take(live->component()->errors().connect(fail));
                                                  editor->loaded(active_document);
                                                  editor->notify("脚本运行中 · 属性修改同步到 Studio 草稿");
                                              });
@@ -435,12 +460,7 @@ try
                                                      .allow_screenshots        = true,
                                                      .allow_inspection_control = true}));
         }
-        auto fail = [&](const Error &error)
-        {
-            failure = error.message;
-            app->request_close();
-        };
-        auto                        page_error = take(current->errors().connect(fail));
+        page_error                             = take(current->errors().connect(fail));
         auto                        draw_error = take(window.rendering_failed.connect(fail));
         std::optional<ScreenshotId> review_capture;
         const auto                  review_deadline = SteadyClock::now() + std::chrono::seconds(15);
@@ -695,13 +715,13 @@ try
                                                                          {
                                                                              editor->update();
                                                                          }
-                                                                         if (!wrap && fs::exists(snapshot / "update"))
+                                                                         if (fs::exists(snapshot / "update"))
                                                                          {
                                                                              check = true;
                                                                              window.request_redraw();
                                                                          }
                                                                         }));
-        auto                        updating = take(app->updating.connect(
+        auto updating = take(app->updating.connect(
             [&]
             {
                 // A failed periodic callback will never poll another command. Let Studio
@@ -736,6 +756,10 @@ try
                         }));
                     bool retained  = false;
                     bool patched   = false;
+                    if (host.native_runtime && resources)
+                    {
+                        throw std::runtime_error("原生宿主资源配置已变化，请显式重启以重新创建隔离模型");
+                    }
                     if (resources)
                     {
                         auto changed = take(StudioProfile::read(root, entry));
@@ -780,7 +804,21 @@ try
                         {
                             throw std::runtime_error("运行期间只能调整已有元素属性；结构或绑定变更请停止后预览");
                         }
-                        auto result = patched ? Result<bool> {true} : live->refresh(candidate, component);
+                        Result<bool> result = patched ? Result<bool> {true} : Result<bool> {false};
+                        if (!patched && host.native_runtime)
+                        {
+                            take(live->show(candidate, component, context.ui));
+                            if (host.mounted)
+                            {
+                                take(host.mounted({*app, context.ui, settings, component, dark, editor_mode,
+                                                   editor && editor->running(), candidate},
+                                                  *live->component()));
+                            }
+                        }
+                        else if (!patched)
+                        {
+                            result = live->refresh(candidate, component);
+                        }
                         if (!result)
                         {
                             auto at = ui_error_location(result.error());
@@ -813,6 +851,7 @@ try
                     std::ranges::replace(text, '\n', ' ');
                     if (editor)
                     {
+                        page_error = take(live->component()->errors().connect(fail));
                         editor->loaded(active_document);
                         editor->notify("画面保留上一版本：" + text.substr(0, 512));
                     }

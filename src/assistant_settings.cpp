@@ -175,7 +175,7 @@ namespace StudioProject
             take(config.form->set_style({.foreground = colors.text,
                                          .background = colors.surface,
                                          .border     = colors.border,
-                                         .accent     = colors.focus,
+                                         .accent     = colors.accent,
                                          .font_size  = 14}));
             auto *intro =
                 add<TextBlock>(content, {}, "配置支持 Responses API 的服务。保存只校验配置，不发送模型请求。");

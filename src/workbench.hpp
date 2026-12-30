@@ -6,6 +6,7 @@
 #include <libsimple/native_gui/property_grid.hpp>
 #include "selection_properties.hpp"
 #include "preview_metrics.hpp"
+#include "visual_review.hpp"
 #include <libsimple/gpu/shared_texture.hpp>
 #include <libsimple/native_gui/value_editors.hpp>
 #include "regression.hpp"
@@ -165,22 +166,22 @@ namespace StudioProject
 
         struct Preview
         {
-            std::filesystem::path snapshot;
-            SubProcess            child;
-            TimerHandle           timer;
-            SteadyTimePoint       deadline;
-            str                   output;
-            str                                  phase {"starting"};
-            SteadyTimePoint                      started {SteadyClock::now()}, heartbeat {started};
-            u64                                  texture_serial {}, mapped_serial {};
-            str                                  page, component;
-            std::set<str>         controls;
-            bool                  ready {}, stale {}, alternate {}, canvas_state {}, live {}, in_flight {};
-            std::optional<bool>   editing, requested_mode;
-            StudioCanvas::CommandMetrics         metrics;
-            str                                  failure;
-            u64                                  texture_version {};
-            str                                  shown_message;
+            std::filesystem::path        snapshot;
+            SubProcess                   child;
+            TimerHandle                  timer;
+            SteadyTimePoint              deadline;
+            str                          output;
+            str                          phase {"starting"};
+            SteadyTimePoint              started {SteadyClock::now()}, heartbeat {started};
+            u64                          texture_serial {}, mapped_serial {};
+            str                          page, component;
+            std::set<str>                controls;
+            bool                         ready {}, stale {}, alternate {}, canvas_state {}, live {}, in_flight {};
+            std::optional<bool>          editing, requested_mode;
+            StudioCanvas::CommandMetrics metrics;
+            str                          failure;
+            u64                          texture_version {};
+            str                          shown_message;
 
             struct Transfer
             {
@@ -194,9 +195,9 @@ namespace StudioProject
             nlohmann::json                       texture_info, pending_texture_info;
             u64                                  pending_texture {}, semantic_revision {}, semantic_texture {};
             bool                                 texture_acknowledging {};
-            str                   texture_id;
-            IpcStream             texture_stream;
-            float                 texture_scale {};
+            str                                  texture_id;
+            IpcStream                            texture_stream;
+            float                                texture_scale {};
             std::shared_ptr<StudioCanvas::Frame> frame;
 
             struct Edit
@@ -660,38 +661,45 @@ namespace StudioProject
         SubProcessOptions                       project_command(std::vector<str> args);
         void                                    open_project_at(str directory);
 
-        void                        serve_assistant();
-        std::jthread                assistant;
-        Platform::FileSelectionId   folder_request;
-        bool                        open_selected_folder {};
-        std::unique_ptr<SubProcess> assistant_process;
-        void                        launch_assistant(SubProcessOptions options, str message);
-        std::shared_ptr<int>        assistant_life = std::make_shared<int>();
-        std::unique_ptr<CandidateReview> candidate_review;
-        nlohmann::json                   candidate_request(const nlohmann::json &, const str &scope);
-        bool                             candidate_saving() const;
-        bool                             candidate_current(const CandidateReview &) const;
-        std::unique_ptr<LayoutInspector> layout_inspector;
-        std::unique_ptr<Artboards>       artboards;
-        void                             show_artboards();
-        void                             show_artboard_settings();
-        void                             load_artboard_settings();
-        Status                           store_artboard_settings();
-        bool                             artboard_current() const;
-        void                             locate_artboard_node(size_t board, NodeId node);
-        void                             poll_artboards();
-        void                             refresh_artboards(bool force = false);
-        void                             update_artboard_cards();
-        void                             locate_artboard_issue(size_t board, size_t issue);
-        void                             show_layout_inspector();
-        void                             refresh_layout_inspector(bool force = false);
-        void                             edit_layout_box(bool reset, bool gap_only = false);
-        void                             locate_layout_node(NodeId live, bool source = false);
-        void                             poll_candidate();
-        void                             show_candidate();
-        void                             apply_candidate();
-        void                             save_candidate();
-        void                             sync_candidate_documents();
+        void                                  serve_assistant();
+        std::jthread                          assistant;
+        Platform::FileSelectionId             folder_request;
+        bool                                  open_selected_folder {};
+        std::unique_ptr<SubProcess>           assistant_process;
+        void                                  launch_assistant(SubProcessOptions options, str message);
+        std::shared_ptr<int>                  assistant_life = std::make_shared<int>();
+        std::unique_ptr<CandidateReview>      candidate_review;
+        nlohmann::json                        candidate_request(const nlohmann::json &, const str &scope);
+        bool                                  candidate_saving() const;
+        bool                                  candidate_current(const CandidateReview &) const;
+        std::unique_ptr<LayoutInspector>      layout_inspector;
+        std::unique_ptr<Artboards>            artboards;
+        std::unique_ptr<struct DesignLibrary> design_library_ui;
+        void                                  show_design_library();
+        void                                  filter_design_library();
+        void                                  select_design_library(size_t row);
+        void                                  preview_design_library();
+        void                                  poll_design_library();
+        void                                  insert_design_library();
+        void                                  show_artboards();
+        void                                  show_artboard_settings();
+        void                                  load_artboard_settings();
+        Status                                store_artboard_settings();
+        bool                                  artboard_current() const;
+        void                                  locate_artboard_node(size_t board, NodeId node);
+        void                                  poll_artboards();
+        void                                  refresh_artboards(bool force = false);
+        void                                  update_artboard_cards();
+        void                                  locate_artboard_issue(size_t board, size_t issue);
+        void                                  show_layout_inspector();
+        void                                  refresh_layout_inspector(bool force = false);
+        void                                  edit_layout_box(bool reset, bool gap_only = false);
+        void                                  locate_layout_node(NodeId live, bool source = false);
+        void                                  poll_candidate();
+        void                                  show_candidate();
+        void                                  apply_candidate();
+        void                                  save_candidate();
+        void                                  sync_candidate_documents();
 
         struct AssistantCapture
         {
@@ -704,6 +712,8 @@ namespace StudioProject
         };
 
         std::optional<AssistantCapture> assistant_capture;
+        std::optional<VisualRegion>     visual_region;
+        void                            set_visual_region();
 
 #ifdef STUDIO_ASSISTANT_BROWSER
         std::unique_ptr<AssistantPanel> assistant_panel;

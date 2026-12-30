@@ -59,5 +59,5 @@ namespace
 
 int main(int argc, char **argv)
 {
-    return StudioPreview::run(argc, argv, configure);
+    return StudioPreview::run(argc, argv, {.configure = configure, .native_runtime = true});
 }

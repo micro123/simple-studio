@@ -136,6 +136,8 @@ namespace StudioProject
             if (config.contains("sample") && config["sample"].contains("items"))
             {
                 scenario("empty", "空列表");
+                scenario("single", "单条记录");
+                scenario("missing", "缺字段 · 保留稳定键");
                 if (!config["sample"]["items"].empty())
                 {
                     scenario("long", "超长文本");

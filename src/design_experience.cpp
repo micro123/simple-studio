@@ -7,9 +7,58 @@ namespace StudioProject
 {
     using namespace StudioUi;
 
+    void Workbench::set_visual_region()
+    {
+        if (!current_design() || !canvas_ready || selected.empty() || canvas_running())
+        {
+            return;
+        }
+        auto         source = index.files[*active].session.document()->snapshot();
+        VisualRegion region {
+            index.files[*active].name,
+            source->digest,
+            index.files[*active].session.document()->revision(),
+            {source->text.size(), 0},
+            {}
+        };
+        bool first = true;
+        for (auto id : selected)
+        {
+            const auto &node = source->nodes.at(id - 1);
+            if (!mounted.contains(id) || node.dynamic || canvas_blocked.contains(id))
+            {
+                note("请选择可唯一定位的源码控件；重复实例请先定位模板定义");
+                return;
+            }
+            region.source.begin = std::min(region.source.begin, node.declaration.begin);
+            region.source.end   = std::max(region.source.end, node.declaration.end);
+            const auto *live    = canvas_node(mounted.at(id));
+            if (!live)
+            {
+                return;
+            }
+            auto r = live->view.bounds;
+            if (first)
+            {
+                region.bounds = r;
+                first         = false;
+            }
+            else
+            {
+                const auto x = std::min(region.bounds.x, r.x), y = std::min(region.bounds.y, r.y);
+                region.bounds = {x, y, std::max(region.bounds.x + region.bounds.width, r.x + r.width) - x,
+                                 std::max(region.bounds.y + region.bounds.height, r.y + r.height) - y};
+            }
+        }
+        visual_region = std::move(region);
+        note(
+            "视觉检查范围已限定：首尾选中元素及其间源码；其他文件和范围外修改将被拒绝。使用“附带当前画布”才发送截图。");
+        show_layout_inspector();
+    }
+
     void Workbench::setup_design_experience(Container &grid)
     {
-        selection_path = add<BreadcrumbBar>(grid, {.min_height = 44, .row = 3, .column = 0});
+        selection_path = add<BreadcrumbBar>(grid, {.height = 32, .row = 3, .column = 0});
         take(selection_path->set_automation_id("CanvasSelectionPath"));
         take(selection_path->set_style({
             .foreground = colors.secondary_text,
@@ -366,6 +415,40 @@ namespace StudioProject
             take(menu->append_item(std::move(item)));
         };
         auto src = index.files[file].session.document()->snapshot();
+        if (!overlaps)
+        {
+            for (auto it = sample->nodes.rbegin(); it != sample->nodes.rend(); ++it)
+            {
+                if (!it->has_layout || !it->clip.contains(p) || !it->bounds.contains(p))
+                {
+                    continue;
+                }
+                if (auto target = template_origin(
+                        index, it->origin,
+                        std::ranges::count_if(sample->nodes,
+                                              [&](const auto &other)
+                                              {
+                                                  return other.origin.source.file == it->origin.source.file &&
+                                                         other.origin.source_begin == it->origin.source_begin &&
+                                                         other.origin.source_end == it->origin.source_end;
+                                              }) > 1))
+                {
+                    const auto version = index.files[target->file].session.document()->revision();
+                    command("编辑重复模板定义",
+                            [this, target = *target, version]
+                            {
+                                if (index.files[target.file].session.document()->revision() != version)
+                                {
+                                    note("模板源码已变化，请重新定位");
+                                    return;
+                                }
+                                open(target.file, target.range, true);
+                                note("已定位共享模板定义；运行值保持只读，修改后所有实例同步预览");
+                            });
+                    break;
+                }
+            }
+        }
         if (overlaps)
         {
             std::set<size_t> seen;
@@ -393,10 +476,26 @@ namespace StudioProject
         }
         else
         {
-            const auto &node     = src->nodes.at(design_node - 1);
-            const bool  writable = !canvas_running() && !canvas_blocked.contains(design_node) && !node.dynamic &&
-                                   index.files[file].session.path();
-            const bool  selection_writable =
+            const auto &node = src->nodes.at(design_node - 1);
+            command(
+                "限定视觉检查到当前选区",
+                [this]
+                {
+                    set_visual_region();
+                },
+                !canvas_running());
+            if (visual_region)
+            {
+                command("清除视觉检查范围",
+                        [this]
+                        {
+                            visual_region.reset();
+                            note("已清除视觉检查范围");
+                        });
+            }
+            const bool writable = !canvas_running() && !canvas_blocked.contains(design_node) && !node.dynamic &&
+                                  index.files[file].session.path();
+            const bool selection_writable =
                 writable && std::ranges::all_of(selected,
                                                 [&](size_t id)
                                                 {

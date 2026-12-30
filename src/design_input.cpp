@@ -370,8 +370,8 @@ namespace StudioProject
                 }
             })));
         take(tree->set_factory(
-            [this, tree, tip,
-             hint](const SequenceRow &source, Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
+            [this, tree, tip, hint](const SequenceRow           &source,
+                                    Ref<const ISequenceSnapshot> snapshot) -> Result<RepeaterItem>
             {
                 const auto &item = tree_rows.at(source.source_row);
                 auto        row  = take(tree->make_list_row(source, snapshot->info(), item.caption,
@@ -1003,7 +1003,7 @@ namespace StudioProject
             }
             if (e.source != InputSource::Keyboard)
             {
-                if (auto id = locate(input.hit))
+                if (auto id = locate(input.hit); id && std::ranges::find(selected, id) == selected.end())
                 {
                     pick_design(id, false);
                 }
@@ -1018,6 +1018,33 @@ namespace StudioProject
             const auto  id       = locate(input.hit);
             const auto *geometry = find(input.hit);
             const auto *remote   = canvas_node(input.hit);
+            if (remote)
+            {
+                if (auto target = template_origin(
+                        index, remote->view.origin,
+                        std::ranges::count_if(scene->nodes,
+                                              [&](const auto &other)
+                                              {
+                                                  return other.origin.source.file == remote->view.origin.source.file &&
+                                                         other.origin.source_begin ==
+                                                             remote->view.origin.source_begin &&
+                                                         other.origin.source_end == remote->view.origin.source_end;
+                                              }) > 1))
+                {
+                    pending.push_back(
+                        [this, target = *target, revision = index.files[target->file].session.document()->revision()]
+                        {
+                            if (index.files[target.file].session.document()->revision() != revision)
+                            {
+                                note("模板源码已变化，请重新定位");
+                                return;
+                            }
+                            open(target.file, target.range, true);
+                            note("已定位重复模板定义；编辑源码后所有实例同步预览，运行值保持只读");
+                        });
+                    return;
+                }
+            }
             if (geometry && remote && remote->view.origin.type == "TextBlock")
             {
                 const auto &origin      = remote->view.origin;

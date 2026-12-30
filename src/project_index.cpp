@@ -10,6 +10,36 @@ namespace StudioProject
 {
     namespace fs = std::filesystem;
 
+    std::optional<Position> template_origin(const Index &index, const DiagnosticOrigin &origin, bool repeated)
+    {
+        if (origin.source_digest.empty())
+        {
+            return {};
+        }
+        const auto file = std::ranges::find(index.files, origin.source.file, &File::name);
+        if (file == index.files.end() || !file->page())
+        {
+            return {};
+        }
+        auto source = file->session.document()->snapshot();
+        if (!source || source->digest != origin.source_digest)
+        {
+            return {};
+        }
+        const auto node = std::ranges::find_if(source->nodes,
+                                               [&](const auto &part)
+                                               {
+                                                   return (part.dynamic || repeated) &&
+                                                          part.declaration.begin == origin.source_begin &&
+                                                          part.declaration.end == origin.source_end;
+                                               });
+        if (node == source->nodes.end())
+        {
+            return {};
+        }
+        return Position {size_t(file - index.files.begin()), node->declaration};
+    }
+
     Result<Index> read(const fs::path &root, const fs::path &entry)
     {
         if (entry.has_root_path())

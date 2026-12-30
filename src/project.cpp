@@ -2,6 +2,7 @@
 #include "candidate_review.hpp"
 #include "layout_inspector.hpp"
 #include "artboards.hpp"
+#include "design_library.hpp"
 #include "assistant_configuration.hpp"
 #ifdef STUDIO_ASSISTANT_BROWSER
 #include "assistant_panel.hpp"
@@ -61,7 +62,7 @@ namespace StudioProject
             preview_host = Path {fs::absolute(host_path).native()};
         }
         take(window.set_theme(
-            {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
+            {.foreground = colors.text, .border = colors.border, .accent = colors.accent, .font_size = 15}));
         take(window.set_background(colors.canvas));
         if (auto font = resolve_system_font("monospace", U"0Wm"))
         {
@@ -1170,6 +1171,11 @@ namespace StudioProject
                 shortcut(key, action);
             }
         };
+        tool_item(view_menu, "组件与设计系统", "Ctrl+Alt+Y",
+                  [this]
+                  {
+                      show_design_library();
+                  });
         tool_item(view_menu, "场景画板", "Ctrl+Alt+S",
                   [this]
                   {
@@ -1179,6 +1185,17 @@ namespace StudioProject
                   [this]
                   {
                       show_layout_inspector();
+                  });
+        tool_item(view_menu, "限定视觉检查到当前选区", "",
+                  [this]
+                  {
+                      set_visual_region();
+                  });
+        tool_item(view_menu, "清除视觉检查范围", "",
+                  [this]
+                  {
+                      visual_region.reset();
+                      note("已清除视觉检查范围");
                   });
         tool_item(file_menu, "审阅助手候选", "",
                   [this]
@@ -2449,6 +2466,7 @@ namespace StudioProject
 
     Workbench::~Workbench()
     {
+        design_library_ui.reset();
         candidate_review.reset();
 #ifdef STUDIO_ASSISTANT_BROWSER
         assistant_panel.reset();
@@ -2895,6 +2913,7 @@ namespace StudioProject
         poll_candidate();
         refresh_layout_inspector();
         poll_artboards();
+        poll_design_library();
         sync_candidate_documents();
         sync_project_files();
 #ifdef STUDIO_ASSISTANT_BROWSER
@@ -2923,6 +2942,7 @@ namespace StudioProject
             schedule_checkpoint();
             caret.reset();
             preview_changed();
+            index.relink_imports();
             index.rebuild();
             inspected.reset();
             refresh_files();

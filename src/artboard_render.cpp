@@ -33,7 +33,8 @@ namespace StudioProject
             }
             for (const auto &[key, value] : spec.overrides.items())
             {
-                if (key != "width" && key != "height" && key != "dark" && key != "language" && key != "sample")
+                if (key != "width" && key != "height" && key != "dark" && key != "language" && key != "sample" &&
+                    key != "design_sample")
                 {
                     return StudioProfile::invalid("画板只允许尺寸、主题、语言和样例覆盖");
                 }
@@ -261,11 +262,12 @@ namespace StudioProject
                 {
                     effective[key] = value;
                 }
-                effective["width"]       = board.view.at("width");
-                effective["height"]      = board.view.at("height");
-                effective["dark"]        = effective.value("dark", false);
-                effective["language"]    = effective.value("language", str("en"));
-                effective["sample"]      = effective.value("sample", Json::object());
+                effective["width"]    = board.view.at("width");
+                effective["height"]   = board.view.at("height");
+                effective["dark"]     = effective.value("dark", false);
+                effective["language"] = effective.value("language", str("en"));
+                effective["sample"]   = effective.value("sample", Json::object());
+                StudioProfile::apply_sample(effective, "");
                 effective["font_size"]   = effective.value("font_size", 16.0);
                 effective["font_family"] = effective.value("font_family", str("sans-serif"));
                 board.conditions         = Json {

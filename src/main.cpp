@@ -1268,7 +1268,7 @@ namespace
             if (!pane)
             {
                 take(host_window.set_theme(
-                    {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
+                    {.foreground = colors.text, .border = colors.border, .accent = colors.accent, .font_size = 15}));
             }
             if (!pane)
             {

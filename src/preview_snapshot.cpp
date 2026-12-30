@@ -15,6 +15,12 @@ namespace StudioProject
     using Json   = nlohmann::json;
     using namespace std::chrono_literals;
 
+    fs::path static_preview_host()
+    {
+        const fs::path current {take(current_module_path()).path()};
+        return current.parent_path() / ("simple-studio-preview" + current.extension().string());
+    }
+
     FrozenPreview::~FrozenPreview()
     {
         std::error_code ec;
@@ -73,7 +79,7 @@ namespace StudioProject
         if (!profile.empty())
         {
             options.arguments.push_back("--scene-profile");
-            options.arguments.push_back(profile.string());
+            options.arguments.push_back(fs::canonical(profile).string());
             options.arguments.push_back("--review-budget");
             options.arguments.push_back(std::to_string(output_budget ? output_budget : 80 * 1024 * 1024));
         }

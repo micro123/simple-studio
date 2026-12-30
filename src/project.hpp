@@ -2,6 +2,7 @@
 #include "project_path.hpp"
 #include <libsimple/native_gui/source_file.hpp>
 #include <libsimple/native_gui/ui_source.hpp>
+#include <libsimple/native_gui/diagnostics.hpp>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -69,6 +70,8 @@ namespace StudioProject
         std::map<str, str> candidates;
     };
 
-    Completion    complete(const Index &, size_t file, TextSelection selection);
-    Result<Index> read(const std::filesystem::path &root, const std::filesystem::path &entry);
+    Completion              complete(const Index &, size_t file, TextSelection selection);
+    // 仅按同版本源码摘要和准确声明范围定位重复模板，不按名称猜测实例。
+    std::optional<Position> template_origin(const Index &, const DiagnosticOrigin &, bool repeated = false);
+    Result<Index>           read(const std::filesystem::path &root, const std::filesystem::path &entry);
 } // namespace StudioProject

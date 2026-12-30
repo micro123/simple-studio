@@ -1,0 +1,12 @@
+import "Shared.gui";
+style SharedStyle { FontSize: 12; }
+component Main {
+    Panel Root {
+        Card First { caption: "Override"; }
+        Button Global { Style: "SharedStyle"; Text: "Global"; }
+    }
+}
+component Secondary {
+    style SharedStyle { FontSize: 20; }
+    Button Local { Style: "SharedStyle"; Text: "Local"; }
+}

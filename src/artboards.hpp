@@ -52,7 +52,7 @@ namespace StudioProject
         Simple::NativeGui::FormFlyout *dialog {}, *settings {};
         Simple::NativeGui::Container  *cards {};
         Simple::NativeGui::TextBlock  *status {};
-        Simple::NativeGui::ComboBox   *selector {}, *scale {}, *theme {};
+        Simple::NativeGui::ComboBox   *selector {}, *scale {}, *theme {}, *sample_mode {};
         Simple::NativeGui::TextBox    *name {}, *width {}, *height {}, *language {};
         std::vector<ArtboardSpec>      editing;
         size_t                         selected {}, editing_index {};

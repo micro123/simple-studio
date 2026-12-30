@@ -285,4 +285,5 @@ F10 采集整个目标窗口，并按相邻成功提交关联输入交付。点�
 - [S13 Linux 工作台与工程稳定性](docs/s13-linux.md)
 - [M2 画布操作、多文件组件和播放器复跑](docs/m2-design.md)
 - [产品路线图](docs/simple-studio-roadmap.md)
+- [组件库、设计数据与原生预览](docs/design-library-and-native-preview.md)
 - [布局检查器分阶段计划](docs/native-gui-layout-inspector-plan.md)

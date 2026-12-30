@@ -258,8 +258,11 @@ void StudioPreview::CanvasSession::sample()
     {
         return;
     }
-    auto sample =
-        window_.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .layout_evidence = true});
+    auto sample = window_.inspect({.max_nodes               = 4096,
+                                   .max_depth               = 128,
+                                   .max_bytes               = 4 * 1024 * 1024,
+                                   .max_style_contributions = 0,
+                                   .layout_evidence         = true});
     if (!sample || sample->truncated || sample->nodes.empty() || !sample->nodes.front().has_layout)
     {
         return;
@@ -304,14 +307,14 @@ void StudioPreview::CanvasSession::sample()
         rebuild_ = false;
     }
     StudioCanvas::Frame frame;
-    frame.version = source_version_;
+    frame.version        = source_version_;
     frame.submitted      = sample->frame.submitted;
     frame.scene          = sample->scene;
     frame.window         = sample->window;
     frame.layout_partial = sample->layout_evidence_partial;
-    frame.stamp   = window_.preview_stamp();
-    frame.running = running_;
-    frame.picking = picking_;
+    frame.stamp          = window_.preview_stamp();
+    frame.running        = running_;
+    frame.picking        = picking_;
     // Geometry stays in worker dp; Studio applies viewport scale and translation.
     if (auto native = window_.native_window())
     {
@@ -401,7 +404,7 @@ void StudioPreview::CanvasSession::sample()
         }
         frame.nodes.push_back(std::move(node));
     }
-    const auto name = "frame-" + std::to_string(++serial_) + ".json";
+    const auto name           = "frame-" + std::to_string(++serial_) + ".json";
     size_t     evidence_bytes = 0;
     for (auto &node : frame.nodes)
     {
@@ -455,9 +458,9 @@ void StudioPreview::CanvasSession::update()
         if (op == "input")
         {
             using namespace Platform;
-            const auto input    = message.at("event").get<InputEvent>();
+            const auto input = message.at("event").get<InputEvent>();
             ++command_ack_.inputs.at(size_t(input.kind));
-            auto       dispatch = [this](const Event &event)
+            auto dispatch = [this](const Event &event)
             {
                 auto result = window_.dispatch_external(event);
                 if (!result)

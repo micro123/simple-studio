@@ -1,5 +1,7 @@
 #include "../src/selection_properties.hpp"
 #include "../src/preview_metrics.hpp"
+#include "../src/design_library.hpp"
+#include "../src/visual_review.hpp"
 #include <algorithm>
 #include <iostream>
 
@@ -465,5 +467,58 @@ component Main { Panel {
         check(!result && result.error().message.contains(str(entry) == "Main.gui" ? "Main.gui:2:8" : "循环导入"),
               "locate failed import");
     }
+    check(property_label("MinWidth") == "最小宽度" && property_label("MaxWidth") == "最大宽度" &&
+              property_label("Visibility") == "可见性",
+          "localized property labels preserve complete constraint names");
+    {
+        auto project = read(fs::canonical(fs::path(argv[2]).parent_path() / "design-library"), "Main.gui");
+        check(bool(project), "load library fixture");
+        if (!project)
+        {
+            return 1;
+        }
+        const auto entries = design_library(*project);
+        auto       card    = std::ranges::find(entries, str("Card"), &LibraryEntry::name);
+        check(card != entries.end() && card->references.size() == 1 && card->affected == std::vector<str> {"Main.gui"},
+              "library exact component references and affected import pages");
+        check(card != entries.end() && card->detail.contains("caption = \"Default\""),
+              "library formal parameter fallback");
+        size_t styles = 0;
+        for (const auto &e : entries)
+        {
+            if (!e.component && e.name == "SharedStyle")
+            {
+                ++styles;
+                check(e.references.size() == 1, "style references honor lexical shadowing");
+            }
+        }
+        check(styles == 2, "distinct file and component style scopes");
+        auto required = std::ranges::find(entries, str("Required"), &LibraryEntry::name);
+        check(required != entries.end() && required->required == std::vector<str> {"title"} &&
+                  required->slots == std::vector<str> {"actions"},
+              "library required inputs and slots");
+        DesignSnapshot snapshot;
+        check(bool(snapshot.stage(*project)), "stage shared library source");
+        auto document = snapshot.candidate(project->files[0]);
+        auto inserted =
+            insert_library_component(**document, TypeDB::instance().snapshot(), 1, "Main.gui", *required, {});
+        check(!inserted, "formal component command rejects missing input");
+        const std::pair<str, str> input[] {
+            {"title", "\"New\""}
+        };
+        document = snapshot.candidate(project->files[0]);
+        inserted = insert_library_component(**document, TypeDB::instance().snapshot(), 1, "Main.gui", *required, input);
+        check(inserted && (*document)->text().contains("content actions"),
+              "library insert fills required slot through formal source command");
+        check((*document)->text().contains("caption: \"Override\""),
+              "library insert preserves existing instance override");
+    }
+    check(within_visual_region("outside[target]tail", "outside[new target]tail", {8, 14}),
+          "visual scope accepts changes inside selection");
+    check(!within_visual_region("outside[target]tail", "changed[target]tail", {8, 14}),
+          "visual scope rejects prefix change");
+    check(!within_visual_region("outside[target]tail", "outside[target]changed", {8, 14}),
+          "visual scope rejects suffix change");
+    check(!within_visual_region("abc", "new", {0, 10}), "visual scope rejects stale range");
     return failures ? 1 : 0;
 }

@@ -55,7 +55,7 @@ namespace StudioProject
             take(ui.dialog->set_style({.foreground = colors.text,
                                        .background = colors.surface,
                                        .border     = colors.border,
-                                       .accent     = colors.focus,
+                                       .accent     = colors.accent,
                                        .font_size  = 14}));
             take(ui.dialog->set_options(
                 {.mode = OverlayMode::Popup, .placement = OverlayPlacement::Centered, .dismiss_on_outside = false}));
@@ -494,10 +494,8 @@ namespace StudioProject
             }
             const auto directory = fs::path(runtime->path().path()) / ("studio-boards-" + Guid {}.to_string());
             ui.task              = take(ui.scope->submit(
-                [root       = root,
-                 executable = fs::path((take(current_module_path()).parent() / "simple-studio-preview").path()),
-                 directory, page = ui.page, component = ui.component, config = *config, sources = std::move(sources),
-                 specs = ui.specs, generation = ui.generation,
+                [root = root, executable = static_preview_host(), directory, page = ui.page, component = ui.component,
+                 config = *config, sources = std::move(sources), specs = ui.specs, generation = ui.generation,
                  software = window.statistics().renderer_api == RenderApi::Software,
                  previous = ui.only ? ui.current : nullptr, only = ui.only](TaskContext &ctx)
                 {

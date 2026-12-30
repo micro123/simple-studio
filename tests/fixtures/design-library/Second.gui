@@ -1,0 +1,6 @@
+import "Shared.gui";
+component Main {
+    Panel Root {
+        Card Bound { caption: resource("caption"); }
+    }
+}

@@ -1,6 +1,8 @@
 #include "workbench.hpp"
 #include "assistant_ipc.hpp"
 #include "canvas_protocol.hpp"
+#include "artboards.hpp"
+#include <libsimple/native_gui/layout_analysis.hpp>
 #include <nlohmann/json.hpp>
 #include <libsimple/native_gui/menu.hpp>
 #include <libsimple/image/png.hpp>
@@ -128,7 +130,7 @@ namespace StudioProject
                                 const auto &node = layout->nodes.front();
                                 const float x    = std::max(node.bounds.x, node.clip.x);
                                 const float y    = std::max(node.bounds.y, node.clip.y);
-                                const Rect  bounds {
+                                Rect        bounds {
                                     x, y,
                                     std::max(
                                         0.f,
@@ -137,6 +139,25 @@ namespace StudioProject
                                         0.f,
                                         std::min(node.bounds.y + node.bounds.height, node.clip.y + node.clip.height) -
                                             y)};
+                                if (visual_region)
+                                {
+                                    const auto &region = *visual_region;
+                                    if (region.file != index.files[*active].name ||
+                                        region.revision != index.files[*active].session.document()->revision())
+                                    {
+                                        return respond({
+                                            {"error", "视觉检查范围已过期，请重新框选或清除范围"}
+                                        });
+                                    }
+                                    const auto scale = node.bounds.width / preview->frame->size.x;
+                                    const Rect r {node.bounds.x + region.bounds.x * scale,
+                                                  node.bounds.y + region.bounds.y * scale, region.bounds.width * scale,
+                                                  region.bounds.height * scale};
+                                    const auto left = std::max(bounds.x, r.x), top = std::max(bounds.y, r.y);
+                                    bounds = {left, top,
+                                              std::max(0.f, std::min(bounds.x + bounds.width, r.x + r.width) - left),
+                                              std::max(0.f, std::min(bounds.y + bounds.height, r.y + r.height) - top)};
+                                }
                                 auto      &doc      = *index.files[*active].session.document();
                                 auto       source   = doc.snapshot();
                                 const bool matching = std::ranges::all_of(
@@ -276,6 +297,54 @@ namespace StudioProject
                                 {"connected", true          },
                                 {"documents", Json::object()}
                             };
+                            if (visual_region)
+                            {
+                                const auto &region       = *visual_region;
+                                const auto  file         = std::ranges::find(index.files, region.file, &File::name);
+                                snapshot["visual_check"] = {
+                                    {"file",     region.file                                                                                              },
+                                    {"revision", region.revision                                                                                          },
+                                    {"begin",    region.source.begin                                                                                      },
+                                    {"end",      region.source.end                                                                                        },
+                                    {"current",  file != index.files.end() &&
+                                                    file->session.document()->revision() == region.revision},
+                                    {"images",   "仅用户本轮显式附带的截图会发送；模型结论不是本地实测"                                                   }
+                                };
+                                auto evidence = canvas_sample();
+                                if (evidence)
+                                {
+                                    const auto report    = analyze_layout(*evidence);
+                                    auto      &check     = snapshot["visual_check"];
+                                    check["partial"]     = report.partial;
+                                    check["local_rules"] = Json::array();
+                                    for (const auto &issue : report.issues)
+                                    {
+                                        const auto node =
+                                            std::ranges::find(evidence->nodes, issue.node, &DiagnosticNode::id);
+                                        if (node != evidence->nodes.end() && node->origin.source.file == region.file &&
+                                            node->origin.source_begin >= region.source.begin &&
+                                            node->origin.source_end <= region.source.end)
+                                        {
+                                            check["local_rules"].push_back({
+                                                {"kind",   int(issue.kind)},
+                                                {"detail", issue.detail   }
+                                            });
+                                        }
+                                    }
+                                }
+                                if (artboards && artboards->current)
+                                {
+                                    for (const auto &board : artboards->current->boards)
+                                    {
+                                        snapshot["visual_check"]["scenes"].push_back({
+                                            {"name",         board.spec.name             },
+                                            {"error",        board.error                 },
+                                            {"local_issues", board.analysis.issues.size()},
+                                            {"current",      artboard_current()          }
+                                        });
+                                    }
+                                }
+                            }
                             for (size_t key = 0; key < index.files.size(); ++key)
                             {
                                 if (!query.contains("inspect") || query["inspect"] != true)

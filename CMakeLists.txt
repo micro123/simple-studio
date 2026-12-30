@@ -37,7 +37,8 @@ if(STUDIO_LIBSIMPLE_SOURCE_DIR)
   include(
     "${STUDIO_LIBSIMPLE_SOURCE_DIR}/cmake/LibsimpleRuntimeDeployment.cmake")
 else()
-  set(studio_components native_gui native_gui_gpu native_gui_script image Crypto)
+  set(studio_components native_gui native_gui_gpu native_gui_script image
+                        Crypto)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND studio_components native_gui_cef)
   elseif(WIN32)
@@ -50,7 +51,7 @@ set(STUDIO_RUNTIME_DIRS
     ""
     CACHE STRING "Additional runtime DLL directories for libsimple deployment")
 
-if(STUDIO_LIBSIMPLE_SOURCE_DIR AND TARGET libsimple::script_python_plugin)
+if(TARGET libsimple::script_python_plugin)
   find_package(Python3 3.12 REQUIRED COMPONENTS Interpreter Development.Embed)
 endif()
 
@@ -101,6 +102,8 @@ studio_executable(
   simple-studio
   src/assistant.cpp
   src/assistant_settings.cpp
+  src/design_library.cpp
+  src/design_library_ui.cpp
   src/main.cpp
   src/frame_panel.cpp
   src/trace_panel.cpp
@@ -122,9 +125,14 @@ studio_executable(
   src/design_options.cpp
   src/resources.cpp
   src/canvas_bridge.cpp
-  src/project_preview.cpp src/preview_transport.cpp
-  src/candidate_review.cpp src/candidate_render.cpp src/preview_snapshot.cpp
-  src/artboard_render.cpp src/artboards.cpp src/artboard_settings.cpp
+  src/project_preview.cpp
+  src/preview_transport.cpp
+  src/candidate_review.cpp
+  src/candidate_render.cpp
+  src/preview_snapshot.cpp
+  src/artboard_render.cpp
+  src/artboards.cpp
+  src/artboard_settings.cpp
   src/layout_inspector.cpp
   src/project_properties.cpp
   src/property_panel.cpp
@@ -164,8 +172,9 @@ if(studio_script_plugins)
     add_dependencies(studio-script-backends ${plugin})
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND STUDIO_LIBSIMPLE_SOURCE_DIR)
       get_target_property(studio_plugin_target ${plugin} ALIASED_TARGET)
-      set_property(TARGET ${studio_plugin_target} PROPERTY INSTALL_RPATH
-                   "$ORIGIN/../../../${CMAKE_INSTALL_LIBDIR}")
+      set_property(
+        TARGET ${studio_plugin_target}
+        PROPERTY INSTALL_RPATH "$ORIGIN/../../../${CMAKE_INSTALL_LIBDIR}")
       install(TARGETS ${studio_plugin_target}
               LIBRARY DESTINATION "${CMAKE_INSTALL_BINDIR}/libsimple/plugins")
     else()
@@ -208,8 +217,9 @@ studio_configure_test(src/replay.hpp.in generated/replay.hpp)
 target_include_directories(simple-studio
                            PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(
-  simple-studio PRIVATE nlohmann_json::nlohmann_json libsimple::image libsimple::native_gui_gpu
-                        libsimple::crypto libsimple::ipc)
+  simple-studio
+  PRIVATE nlohmann_json::nlohmann_json libsimple::image
+          libsimple::native_gui_gpu libsimple::crypto libsimple::ipc)
 set_target_properties(
   simple-studio simple-studio-preview
   PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
@@ -315,8 +325,9 @@ if(BUILD_TESTING)
       studio-shared-canvas-tests
       "${STUDIO_LIBSIMPLE_SOURCE_DIR}/tests/native_gui/shared_canvas_probe.cpp")
     target_link_libraries(
-      studio-shared-canvas-tests PRIVATE libsimple::native_gui_gpu libsimple::ipc
-                                        nlohmann_json::nlohmann_json)
+      studio-shared-canvas-tests
+      PRIVATE libsimple::native_gui_gpu libsimple::ipc
+              nlohmann_json::nlohmann_json)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       add_test(
         NAME studio_shared_gpu_canvas
@@ -342,7 +353,7 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/project")
   studio_executable(
     studio-design-tests tests/design_tests.cpp src/selection_properties.cpp
-    src/design_model.cpp src/project_index.cpp)
+    src/design_model.cpp src/project_index.cpp src/design_library.cpp)
   target_link_libraries(studio-design-tests
                         PRIVATE nlohmann_json::nlohmann_json)
   add_test(
@@ -365,11 +376,12 @@ if(BUILD_TESTING)
                     src/artboard_render.cpp src/preview_snapshot.cpp)
   target_compile_definitions(studio-artboard-tests
                              PRIVATE JSON_DIAGNOSTIC_POSITIONS=1)
-  target_link_libraries(studio-artboard-tests
-                        PRIVATE nlohmann_json::nlohmann_json libsimple::image
-                                libsimple::crypto)
+  target_link_libraries(
+    studio-artboard-tests PRIVATE nlohmann_json::nlohmann_json libsimple::image
+                                  libsimple::crypto)
   add_test(NAME studio_artboard_settings COMMAND studio-artboard-tests)
-  studio_executable(studio-layout-analysis-tests tests/layout_analysis_tests.cpp)
+  studio_executable(studio-layout-analysis-tests
+                    tests/layout_analysis_tests.cpp)
   add_test(NAME studio_layout_analysis COMMAND studio-layout-analysis-tests)
   studio_executable(studio-layout-tests tests/layout_tests.cpp)
   add_test(NAME studio_layout_values COMMAND studio-layout-tests)
@@ -870,9 +882,10 @@ if(TARGET libsimple::assistant AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux"
         "${CMAKE_CURRENT_BINARY_DIR}")
     add_test(
       NAME studio_candidate_save
-      COMMAND "${Python3_EXECUTABLE}" -X utf8 -B
-              "${CMAKE_CURRENT_SOURCE_DIR}/tests/candidate_save_tests.py"
-              "${CMAKE_CURRENT_BINARY_DIR}")
+      COMMAND
+        "${Python3_EXECUTABLE}" -X utf8 -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/candidate_save_tests.py"
+        "${CMAKE_CURRENT_BINARY_DIR}")
     add_test(
       NAME studio_agent_review
       COMMAND

@@ -5,6 +5,8 @@
 #include <libsimple/core/utils/uuid.hpp>
 #include <libsimple/extras/crypto/crypto.hpp>
 #include <libsimple/native_gui/ui_catalog.hpp>
+#include <libsimple/image/image_asset.hpp>
+#include <libsimple/native_gui/layout_analysis.hpp>
 #include <fstream>
 #include <sstream>
 
@@ -49,6 +51,10 @@ namespace StudioProject
 
     bool Workbench::candidate_current(const CandidateReview &review) const
     {
+        if (review.region != visual_region)
+        {
+            return false;
+        }
         if (!active || index.files[*active].name != review.page || !preview || !preview->editing ||
             !*preview->editing || preview->component != review.component)
         {
@@ -149,12 +155,48 @@ namespace StudioProject
         {
             throw std::runtime_error("候选需要1至64份GUI文件");
         }
-        auto review            = std::make_unique<CandidateReview>();
-        review->id             = Guid {}.to_string();
-        review->page           = index.files[*active].name;
-        review->component      = preview->component;
-        review->selection      = selected;
-        review->selected_node  = design_node;
+        auto review           = std::make_unique<CandidateReview>();
+        review->id            = Guid {}.to_string();
+        review->page          = index.files[*active].name;
+        review->component     = preview->component;
+        review->selection     = selected;
+        review->selected_node = design_node;
+        review->region        = visual_region;
+        if (request.contains("reference") && !request["reference"].is_null())
+        {
+            const auto &reference = request.at("reference");
+            const auto  url       = reference.at("data_url").get<str>();
+            const auto  comma     = url.find(',');
+            if (comma == str::npos || url.size() > 2 * 1024 * 1024)
+            {
+                throw std::runtime_error("参考图片无效或超过2MiB");
+            }
+            const auto kind = url.substr(0, comma);
+            if (kind == "data:image/png;base64")
+            {
+                review->reference_extension = ".png";
+            }
+            else if (kind == "data:image/jpeg;base64")
+            {
+                review->reference_extension = ".jpg";
+            }
+            else if (kind == "data:image/webp;base64")
+            {
+                review->reference_extension = ".webp";
+            }
+            else
+            {
+                throw std::runtime_error("参考图片格式无效");
+            }
+            review->reference = take(Crypto::base64_decode(std::string_view(url).substr(comma + 1)));
+            auto image        = take(Simple::Image::inspect(
+                {reinterpret_cast<const std::byte *>(review->reference.data()), review->reference.size()}));
+            if (u64(image.metadata().width) * image.metadata().height > 16 * 1024 * 1024)
+            {
+                throw std::runtime_error("参考图片尺寸超过预算");
+            }
+            review->reference_name = reference.at("name").get<str>().substr(0, 256);
+        }
         review->config         = take(StudioProfile::read(root, fs::u8path(review->page)));
         review->config["dark"] = preview_dark.value_or(review->config.value("dark", false));
         if (preview_language)
@@ -291,6 +333,26 @@ namespace StudioProject
         {
             throw std::runtime_error("候选没有实际修改");
         }
+        if (review->region)
+        {
+            const auto &region = *review->region;
+            const auto  file   = std::ranges::find(index.files, region.file, &File::name);
+            if (file == index.files.end() || file->session.document()->revision() != region.revision ||
+                file->session.document()->snapshot()->digest != region.digest)
+            {
+                throw std::runtime_error("视觉检查范围已过期，请重新框选并限定范围");
+            }
+            for (const auto &change : review->changes)
+            {
+                if (change.created || change.name != region.file ||
+                    !within_visual_region(change.before, change.after, region.source))
+                {
+                    throw std::runtime_error("候选修改超出已限定的视觉检查范围");
+                }
+            }
+            review->tree_diff = "本地范围约束：" + region.file + "，仅允许字节 " + std::to_string(region.source.begin) +
+                                ".." + std::to_string(region.source.end) + " 内的更改。\n";
+        }
         review->diff.clear();
         for (const auto &change : review->changes)
         {
@@ -370,7 +432,7 @@ namespace StudioProject
         const auto directory = Workspace::state_dir() / "reviews" / review->id;
         review->rendering    = take(review->scope->submit(
             [project    = root,
-             executable = fs::path((take(current_module_path()).parent() / "simple-studio-preview").path()),
+             executable = static_preview_host(),
              directory,
              page      = review->page,
              component = review->component,
@@ -446,8 +508,38 @@ namespace StudioProject
             else
             {
                 review.artifacts = std::move(*result);
-                review.phase     = "ready";
-                review.message   = "同条件前后预览已完成。应用到草稿不会保存文件。";
+                if (!review.reference.empty())
+                {
+                    const auto    path = review.artifacts->directory / ("reference" + review.reference_extension);
+                    std::ofstream output(path, std::ios::binary);
+                    output.write(reinterpret_cast<const char *>(review.reference.data()), review.reference.size());
+                    output.close();
+                    if (output && review.reference_image)
+                    {
+                        take(review.reference_image->set_source(path.string()));
+                    }
+                }
+                for (const auto &[label, view] : {
+                         std::pair {"修改前", &review.artifacts->before},
+                         std::pair {"候选后", &review.artifacts->after }
+                })
+                {
+                    DiagnosticSnapshot snapshot;
+                    snapshot.window                  = WindowId(view->at("window").get<u64>());
+                    snapshot.scene                   = view->at("scene").get<u64>();
+                    snapshot.frame.submitted         = view->at("frame").get<u64>();
+                    snapshot.layout_evidence_partial = view->at("layout_partial").get<bool>();
+                    snapshot.nodes                   = view->at("nodes").get<std::vector<DiagnosticNode>>();
+                    const auto measured              = analyze_layout(snapshot);
+                    review.tree_diff +=
+                        str("\n本地布局规则 · ") + label + (measured.partial ? " · 证据不完整\n" : "\n");
+                    for (const auto &issue : measured.issues)
+                    {
+                        review.tree_diff += issue.detail + "\n";
+                    }
+                }
+                review.phase   = "ready";
+                review.message = "同条件前后预览已完成。应用到草稿不会保存文件。";
                 for (const auto &change : review.changes)
                 {
                     bool covered = false;
@@ -637,23 +729,30 @@ namespace StudioProject
             const bool narrow = window.statistics().size.x < 1000;
             if (review.narrow != narrow)
             {
-                review.narrow = narrow;
-                auto layout   = review.images->layout();
-                layout.height = narrow ? 240 : 190;
+                review.narrow         = narrow;
+                auto           layout = review.images->layout();
+                const unsigned offset = review.reference_image ? 1 : 0;
+                layout.height         = narrow ? (offset ? 360 : 240) : 190;
                 take(review.images->set_layout(layout));
                 take(review.images->set_grid_columns(
-                    narrow ? std::vector<GridTrack> {GridTrack::star()}
-                           : std::vector<GridTrack> {GridTrack::star(), GridTrack::star()}));
+                    narrow   ? std::vector<GridTrack> {GridTrack::star()}
+                    : offset ? std::vector<GridTrack> {GridTrack::star(), GridTrack::star(), GridTrack::star()}
+                             : std::vector<GridTrack> {GridTrack::star(), GridTrack::star()}));
                 auto before_panel = review.before_panel;
                 auto after_panel  = review.after_panel;
                 auto first = before_panel->layout(), second = after_panel->layout();
-                first.row = first.column = 0;
-                second.row               = narrow ? 1 : 0;
-                second.column            = narrow ? 0 : 1;
+                first.row     = narrow ? offset : 0;
+                first.column  = narrow ? 0 : offset;
+                second.row    = narrow ? offset + 1 : 0;
+                second.column = narrow ? 0 : offset + 1;
                 take(before_panel->set_layout(first));
                 take(after_panel->set_layout(second));
-                for (auto *image : {review.before_image, review.after_image})
+                for (auto *image : {review.before_image, review.after_image, review.reference_image})
                 {
+                    if (!image)
+                    {
+                        continue;
+                    }
                     auto image_layout       = image->layout();
                     image_layout.height     = narrow ? 92 : 155;
                     image_layout.max_height = narrow ? 92 : 155;
@@ -687,7 +786,7 @@ namespace StudioProject
         if (!review.dialog)
         {
             review.dialog = add<FormFlyout>(*body, {});
-            take(review.dialog->set_title("审阅助手候选 · 当前场景"));
+            take(review.dialog->set_title("审阅助手候选 · 本地实测与模型建议"));
             take(review.dialog->set_automation_id("CandidateReview"));
             take(review.dialog->set_apply_text("关闭"));
             take(review.dialog->set_cancel_text("返回编辑"));
@@ -702,15 +801,31 @@ namespace StudioProject
             auto  content_layout = content.layout();
             content_layout.gap   = 10;
             take(content.set_layout(content_layout));
+            take(content.set_vertical_scrollbar(ScrollBarVisibility::Visible));
             review.status = add<TextBlock>(content, {});
             review.status->set_wrap(true);
+            label(content,
+                  "模型建议需人工核对；下方渲染及布局诊断为本地实测。其他尺寸和设计数据请用场景画板复验。",
+                  colors.secondary_text)
+                ->set_wrap(true);
             take(review.status->set_automation_id("CandidateStatus"));
-            auto *images  = add<Container>(content, {.height = 190, .gap = 10}, Flow::Grid);
-            review.images = images;
-            take(images->set_grid_columns({GridTrack::star(), GridTrack::star()}));
+            auto *images          = add<Container>(content, {.height = 190, .gap = 10}, Flow::Grid);
+            review.images         = images;
+            const unsigned offset = review.reference.empty() ? 0 : 1;
+            take(images->set_grid_columns(
+                offset ? std::vector<GridTrack> {GridTrack::star(), GridTrack::star(), GridTrack::star()}
+                       : std::vector<GridTrack> {GridTrack::star(), GridTrack::star()}));
+            if (offset)
+            {
+                review.reference_panel = add<Container>(*images, {.gap = 4, .flex = 1, .column = 0});
+                label(*review.reference_panel, "本轮显式附带的参考图", colors.secondary_text);
+                review.reference_image =
+                    add<ImageView>(*review.reference_panel, {.height = 155, .min_height = 0, .max_height = 155});
+                take(review.reference_image->set_automation_id("CandidateReference"));
+            }
             for (bool after : {false, true})
             {
-                auto *panel = add<Container>(*images, {.gap = 4, .flex = 1, .column = after ? 1u : 0u});
+                auto *panel = add<Container>(*images, {.gap = 4, .flex = 1, .column = offset + (after ? 1u : 0u)});
                 if (after)
                 {
                     review.after_panel = panel;
@@ -836,6 +951,11 @@ namespace StudioProject
         }
         if (review.artifacts)
         {
+            if (review.reference_image && !review.reference.empty())
+            {
+                take(review.reference_image->set_source(
+                    (review.artifacts->directory / ("reference" + review.reference_extension)).string()));
+            }
             take(review.before_image->set_source((review.artifacts->directory / "before-view/canvas.png").string()));
             take(review.after_image->set_source((review.artifacts->directory / "after-view/canvas.png").string()));
             take(review.tree->set_text(review.tree_diff));

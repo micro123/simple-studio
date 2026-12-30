@@ -68,7 +68,7 @@ namespace StudioProject
             take(ui.dialog->set_style({.foreground = colors.text,
                                        .background = colors.surface,
                                        .border     = colors.border,
-                                       .accent     = colors.focus,
+                                       .accent     = colors.accent,
                                        .font_size  = 14}));
             take(ui.dialog->set_options(
                 {.mode = OverlayMode::Popup, .placement = OverlayPlacement::Centered, .dismiss_on_outside = false}));
@@ -83,7 +83,7 @@ namespace StudioProject
                 take(field.set_style({.foreground   = colors.text,
                                       .background   = colors.canvas,
                                       .border       = colors.border,
-                                      .accent       = colors.focus,
+                                      .accent       = colors.accent,
                                       .font_size    = 14,
                                       .border_width = 1}));
                 take(field.set_corner_radius(4));

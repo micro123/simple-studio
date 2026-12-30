@@ -462,7 +462,7 @@ namespace
         {
             auto &window = app.window();
             take(window.set_theme(
-                {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
+                {.foreground = colors.text, .border = colors.border, .accent = colors.accent, .font_size = 15}));
             take(window.set_background(colors.canvas));
             auto root = std::make_unique<Container>(Flow::Grid);
             take(root->set_grid_columns({GridTrack::star()}));

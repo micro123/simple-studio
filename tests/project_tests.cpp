@@ -49,6 +49,84 @@ int main(int argc, char **argv)
         values["script.value"] = 12;
         check(binding_issue("script.value", field, values).empty(), "numeric sample");
     }
+    {
+        using namespace StudioProfile;
+        const auto original = Json::parse(
+            R"({"sample":{"items":[{"key":"a","title":"Short"},{"key":"b","title":"Other"}]},"resources":{"script.canEdit":true,"script.loading":false,"script.message":"Ready"}})");
+        auto scene = original;
+        apply_sample(scene, "empty");
+        check(scene["sample"]["items"].empty(), "empty sample is genuinely empty");
+        scene = original;
+        apply_sample(scene, "single");
+        check(scene["sample"]["items"].size() == 1, "single sample");
+        scene = original;
+        apply_sample(scene, "many");
+        std::set<str> keys;
+        for (const auto &item : scene["sample"]["items"])
+        {
+            keys.insert(item.at("key").get<str>());
+        }
+        check(keys.size() == 50, "large sample has stable unique keys");
+        scene = original;
+        apply_sample(scene, "missing");
+        check(scene["sample"]["items"][0] ==
+                  Json {
+                      {"key", "a"}
+        },
+              "missing fields preserve instance key");
+        scene = original;
+        apply_sample(scene, "long");
+        check(scene["sample"]["items"][0]["title"].get<str>().size() > 60, "long sample exercises layout");
+        scene = original;
+        apply_sample(scene, "loading");
+        check(scene["resources"]["script.loading"] == true && scene["sample"]["enabled"] == false, "loading mock");
+        scene = original;
+        apply_sample(scene, "error");
+        check(scene["resources"]["script.loading"] == false && !scene["sample"]["error"].get<str>().empty(),
+              "failed mock");
+        scene                  = original;
+        scene["design_sample"] = "readonly";
+        apply_sample(scene, "");
+        check(scene["resources"]["script.canEdit"] == false && scene["sample"]["enabled"] == false,
+              "scene preset applied to both mock roots");
+        check(original["sample"]["items"].size() == 2 && original["resources"]["script.canEdit"] == true,
+              "samples preserve input business data");
+        check(!parse(R"({"design_sample":"unknown"})"), "unknown persisted scenario rejected at boundary");
+    }
+    {
+        auto repeated = read(fs::canonical(argv[2]), "Repeating.gui");
+        check(bool(repeated), "repeat fixture parses");
+        if (!repeated)
+        {
+            return 1;
+        }
+        const auto snapshot = repeated->files.front().session.document()->snapshot();
+        const auto node     = std::ranges::find(snapshot->nodes, "Item", &UiSourceNode::name);
+        check(node != snapshot->nodes.end() && node->dynamic, "repeat declaration retains template identity");
+        if (node == snapshot->nodes.end())
+        {
+            return 1;
+        }
+        DiagnosticOrigin origin;
+        origin.source.file   = "Repeating.gui";
+        origin.source_digest = snapshot->digest;
+        origin.source_begin  = node->declaration.begin;
+        origin.source_end    = node->declaration.end;
+        check(template_origin(*repeated, origin) == Position {0, node->declaration},
+              "instance maps to exact template declaration");
+        const auto root_node       = std::ranges::find(snapshot->nodes, "Root", &UiSourceNode::name);
+        auto       static_origin   = origin;
+        static_origin.source_begin = root_node->declaration.begin;
+        static_origin.source_end   = root_node->declaration.end;
+        check(!template_origin(*repeated, static_origin) &&
+                  template_origin(*repeated, static_origin, true) == Position {0, root_node->declaration},
+              "only observed repeats enable a static template declaration");
+        origin.source_end++;
+        check(!template_origin(*repeated, origin), "wrong template range refused");
+        origin.source_end--;
+        origin.source_digest = "old";
+        check(!template_origin(*repeated, origin), "stale instance source refused");
+    }
     auto good = read(fs::canonical(argv[1]), "Main.gui");
     if (!good || good->files.size() != 2 || good->files[0].symbols.size() != 4)
     {

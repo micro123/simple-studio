@@ -60,7 +60,7 @@ namespace StudioProject
             take(preview_diagnostics->set_style({.foreground = colors.text,
                                                  .background = colors.surface,
                                                  .border     = colors.border,
-                                                 .accent     = colors.focus,
+                                                 .accent     = colors.accent,
                                                  .font_size  = 14}));
             auto layout = preview_diagnostics->body().layout();
             layout.gap  = 12;
@@ -352,17 +352,7 @@ namespace StudioProject
             note("请先完成输入法组合");
             return;
         }
-        // Project-owned wrapper hosts keep their explicit native lifecycle and preview contract.
-        if (editing && !settings.host.empty())
-        {
-            if (*editing)
-            {
-                preview_note("当前项目使用专属预览宿主，请在 Studio 编辑源码并运行项目预览");
-                return;
-            }
-            editing.reset();
-        }
-        if (editing && settings.host.empty())
+        if (editing)
         {
             if (window.statistics().renderer_api == RenderApi::OpenGl)
             {
@@ -395,7 +385,8 @@ namespace StudioProject
             preview_note("导入已更改，请先保存并按 F5 重新读取项目");
             return;
         }
-        auto            session = std::make_unique<Preview>();
+        auto session = std::make_unique<Preview>();
+        take(mount_message->set_visibility(Visibility::Collapsed));
         std::error_code ec;
         auto            runtime_directory = ProcessRuntimeDirectory::open({"studio.preview"});
         if (!runtime_directory)
@@ -412,7 +403,7 @@ namespace StudioProject
         session->snapshot     = dir;
         session->alternate    = alternate;
         session->canvas_state = canvas_state;
-        session->live         = settings.host.empty();
+        session->live         = true;
         session->editing      = editing;
         session->page         = editing && *editing && active ? index.files[*active].name : index.files.front().name;
         auto watch            = [&](fs::path file)
@@ -840,8 +831,8 @@ namespace StudioProject
                                 break;
                             }
                         }
-                        const auto file     = session.snapshot / ("texture-" + std::to_string(serial) + ".json");
-                        auto               info     = StudioCanvas::consume(file);
+                        const auto         file = session.snapshot / ("texture-" + std::to_string(serial) + ".json");
+                        auto               info = StudioCanvas::consume(file);
                         Gpu::SharedTexture texture;
                         texture.info = info.at("texture").get<Gpu::SharedTextureInfo>();
                         if (software)
@@ -1127,7 +1118,7 @@ namespace StudioProject
                     {
                         session.displayed = 1;
                     }
-                    session.ready     = true;
+                    session.ready = true;
                     if (index.project_controls != session.controls)
                     {
                         index.project_controls = std::move(session.controls);

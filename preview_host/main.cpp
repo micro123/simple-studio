@@ -4,8 +4,8 @@
 int main(int argc, char **argv)
 {
     return StudioPreview::run(argc, argv,
-                              [](StudioPreview::Page page)
-                              {
-                                  return StudioUi::load_studio_icons(page.app, false);
-                              });
+                              {.configure = [](StudioPreview::Page page)
+                               {
+                                   return StudioUi::load_studio_icons(page.app, false);
+                               }});
 }

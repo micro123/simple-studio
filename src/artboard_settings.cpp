@@ -29,6 +29,14 @@ namespace StudioProject
         take(ui.theme->set_selection({
             {theme, theme}
         }));
+        auto mode = spec.overrides.value("design_sample", str {});
+        if (mode.empty())
+        {
+            mode = "project";
+        }
+        take(ui.sample_mode->set_selection({
+            {mode, mode}
+        }));
         take(ui.configuration->set_text(
             spec.overrides.value("sample", ui.config.value("sample", Json::object())).dump(2)));
     }
@@ -70,7 +78,9 @@ namespace StudioProject
             {"language", ui.language->buffer().text()},
             {"sample",   *sample                     }
         };
-        auto valid = validate_artboards(std::span(&spec, 1));
+        const auto mode                 = choice(*ui.sample_mode);
+        spec.overrides["design_sample"] = mode == "project" ? "" : mode;
+        auto valid                      = validate_artboards(std::span(&spec, 1));
         if (!valid)
         {
             return valid;
@@ -93,7 +103,7 @@ namespace StudioProject
             take(ui.settings->set_style({.foreground = colors.text,
                                          .background = colors.surface,
                                          .border     = colors.border,
-                                         .accent     = colors.focus}));
+                                         .accent     = colors.accent}));
             take(ui.settings->set_options(
                 {.mode = OverlayMode::Modal, .placement = OverlayPlacement::Centered, .dismiss_on_outside = false}));
             auto      &content = ui.settings->body();
@@ -103,7 +113,7 @@ namespace StudioProject
                 take(control.set_style({.foreground   = colors.text,
                                         .background   = colors.canvas,
                                         .border       = colors.border,
-                                        .accent       = colors.focus,
+                                        .accent       = colors.accent,
                                         .border_width = 1}));
             };
             const auto combo = [&](Container &parent, const str &id, std::vector<LookupEntry> entries)
@@ -153,6 +163,13 @@ namespace StudioProject
                                  {"dark",  str("dark"),  "深色"}
             });
             label(content, "样例数据 JSON · 仅用于隔离设计预览", colors.secondary_text);
+            std::vector<LookupEntry> modes;
+            for (const auto &[key, title] : StudioProfile::sample_modes)
+            {
+                const auto id = key.empty() ? str("project") : key;
+                modes.push_back({id, id, title});
+            }
+            ui.sample_mode   = combo(content, "ArtboardSampleMode", std::move(modes));
             ui.configuration = add<TextArea>(content, {.height = 140, .padding = 12});
             style(*ui.configuration);
             take(ui.configuration->set_automation_id("ArtboardSample"));

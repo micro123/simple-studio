@@ -12,6 +12,18 @@ namespace StudioProfile
     using Json   = nlohmann::json;
     namespace fs = std::filesystem;
 
+    inline const std::map<str, str> sample_modes {
+        {"",         "项目样本"      },
+        {"empty",    "空列表"        },
+        {"single",   "单条记录"      },
+        {"many",     "滚动列表 50 行"},
+        {"long",     "超长文本"      },
+        {"missing",  "缺字段"        },
+        {"loading",  "加载中"        },
+        {"error",    "读取失败"      },
+        {"readonly", "只读权限"      }
+    };
+
     inline auto invalid(str why)
     {
         return std::unexpected(Error {ErrorKind::InvalidArgument, "studio.profile", 0, std::move(why)});
@@ -24,7 +36,7 @@ namespace StudioProfile
         if (relative.empty() || relative.has_root_path() || *relative.begin() == ".." ||
             path != path.lexically_normal() || fs::canonical(path, ec) != path || !fs::is_regular_file(path, ec))
         {
-            return invalid("需要项目内的普通文件");
+            return invalid("需要项目内的普通文件：" + Path {relative.native()}.path());
         }
         return Path {path.native()};
     }
@@ -68,6 +80,11 @@ namespace StudioProfile
             return parsed;
         }
         auto &config = *parsed;
+        if (config.contains("design_sample") &&
+            (!config["design_sample"].is_string() || !sample_modes.contains(config["design_sample"].get<str>())))
+        {
+            return invalid("design_sample 需要受支持的设计数据场景");
+        }
         for (auto key : {"resources", "sample", "alternate", "bindings", "languages"})
         {
             if (config.contains(key) && !config[key].is_object())
@@ -316,8 +333,9 @@ namespace StudioProfile
         return {};
     }
 
-    inline void apply_sample(Json &config, const str &mode)
+    inline void apply_sample(Json &config, const str &selected)
     {
+        const auto mode = selected.empty() ? config.value("design_sample", str {}) : selected;
         if (mode.empty())
         {
             return;
@@ -325,18 +343,18 @@ namespace StudioProfile
         if (mode == "readonly")
         {
             config["resources"]["script.canEdit"] = false;
+            config["sample"]["enabled"]           = false;
             return;
         }
         if (mode == "loading" || mode == "error")
         {
-            auto &values = config["resources"];
-            if (values.contains("script.loading"))
+            auto &values              = config["resources"];
+            values["script.loading"]  = mode == "loading";
+            values["script.message"]  = mode == "loading" ? "正在加载…" : "读取失败，请重试";
+            config["sample"]["error"] = values["script.message"];
+            if (mode == "loading")
             {
-                values["script.loading"] = mode == "loading";
-            }
-            if (values.contains("script.message"))
-            {
-                values["script.message"] = mode == "loading" ? "正在加载…" : "读取失败，请重试";
+                config["sample"]["enabled"] = false;
             }
             return;
         }
@@ -349,14 +367,38 @@ namespace StudioProfile
         {
             items = Json::array();
         }
+        else if (mode == "single" && items.size() > 1)
+        {
+            items.erase(items.begin() + 1, items.end());
+        }
+        else if (mode == "missing")
+        {
+            for (auto &item : items)
+            {
+                for (auto field = item.begin(); field != item.end();)
+                {
+                    if (field.key() == "key")
+                    {
+                        ++field;
+                    }
+                    else
+                    {
+                        field = item.erase(field);
+                    }
+                }
+            }
+        }
         else if (mode == "long")
         {
             for (auto &item : items)
             {
-                if (item.contains("title") && item["title"].is_string())
+                for (auto &[key, value] : item.items())
                 {
-                    item["title"] = item["title"].get<str>() +
-                                    "   ·   长文本与多语言排版检查   ·   Preview with a long description";
+                    if (key != "key" && value.is_string())
+                    {
+                        value =
+                            value.get<str>() + "   ·   长文本与多语言排版检查   ·   Preview with a long description";
+                    }
                 }
             }
         }

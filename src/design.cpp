@@ -1,3 +1,4 @@
+#include "design_library.hpp"
 #include "toolbox.hpp"
 #include "workbench.hpp"
 #include "canvas_protocol.hpp"
@@ -83,7 +84,7 @@ namespace StudioProject
             take(design_surface->set_visibility(Visibility::Visible));
             take(window.set_preview_scope(
                 canvas->id(),
-                {.foreground = colors.text, .border = colors.border, .accent = colors.focus, .font_size = 15}));
+                {.foreground = colors.text, .border = colors.border, .accent = colors.accent, .font_size = 15}));
             take(window.set_design_mode(false));
             take(design_button->set_style({.foreground = colors.info_text, .background = colors.info_surface}));
             if (!inspecting)
@@ -168,6 +169,17 @@ namespace StudioProject
         for (auto &[name, tool] : data_tools)
         {
             options.entries.push_back({name, name, "模型  " + name});
+        }
+        if (design_library_ui)
+        {
+            for (const auto &item : design_library_ui->items)
+            {
+                if (item.component)
+                {
+                    const str key = "component:" + item.file + ":" + item.name;
+                    options.entries.push_back({key, key, "项目组件  " + item.name + " · " + item.file});
+                }
+            }
         }
         std::ranges::sort(options.entries,
                           [this](auto &a, auto &b)
@@ -275,9 +287,9 @@ namespace StudioProject
         take(canvas->set_layout({.width = float(spec.width), .height = float(spec.height)}));
         take(native_canvas->set_layout({.width = float(spec.width), .height = float(spec.height)}));
         take(canvas->set_visibility(Visibility::Visible));
-        if (!settings.host.empty())
+        if (!settings.host.empty() && (!preview || !preview->editing))
         {
-            take(mount_message->set_text("当前项目使用专属预览宿主。F7 运行项目；静态声明仍可在工作台编辑。"));
+            take(mount_message->set_text("项目原生宿主尚未启动。点击“编辑”或“运行”显式启动受信任的独立进程。"));
             take(mount_message->set_visibility(Visibility::Visible));
             return;
         }
@@ -663,6 +675,10 @@ namespace StudioProject
             {
                 type = data_tools.at(type).type;
             }
+            else if (type.starts_with("component:"))
+            {
+                type = "Control";
+            }
             else if (templates.contains(type))
             {
                 type = templates.at(type).type;
@@ -922,10 +938,38 @@ namespace StudioProject
             note("锁定、隐藏或重复挂载的控件不允许拖放");
             return;
         }
-        auto       doc  = take(projection->candidate(index.files[*active]));
-        const auto key  = moving ? str {} : toolbox->selection().front().key;
-        auto       tool = data_tools.find(key);
-        auto       id   = place_node(*doc, moving, place, tool == data_tools.end() ? key : tool->second.type);
+        auto           doc  = take(projection->candidate(index.files[*active]));
+        const auto     key  = moving ? str {} : toolbox->selection().front().key;
+        auto           tool = data_tools.find(key);
+        Result<size_t> id   = StudioProfile::invalid("项目组件工具已过期，请重新选择");
+        if (!moving && key.starts_with("component:") && design_library_ui)
+        {
+            auto &u = *design_library_ui;
+            auto  item =
+                std::ranges::find_if(u.items,
+                                     [&](const auto &item)
+                                     {
+                                         return item.component && key == "component:" + item.file + ":" + item.name;
+                                     });
+            if (item != u.items.end() &&
+                index.files[item->declaration.file].session.document()->revision() == item->revision)
+            {
+                id = insert_library_component(*doc,
+                                              TypeDB::instance().snapshot(),
+                                              place.parent,
+                                              index.files[*active].name,
+                                              *item,
+                                              u.tool_arguments[key]);
+                if (id)
+                {
+                    id = place_node(*doc, *id, place, item->name);
+                }
+            }
+        }
+        else
+        {
+            id = place_node(*doc, moving, place, tool == data_tools.end() ? key : tool->second.type);
+        }
         if (!id)
         {
             note(id.error().message);

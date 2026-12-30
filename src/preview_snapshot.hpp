@@ -18,6 +18,9 @@ namespace StudioProject
         ~FrozenPreview();
     };
 
+    // 与当前工作台同目录、同平台后缀的内置静态宿主。
+    std::filesystem::path static_preview_host();
+
     void           freeze_preview(const std::filesystem::path &root, FrozenPreview &snapshot,
                                   std::vector<std::pair<str, str>> additional_imports, Simple::StopToken stop,
                                   size_t max_gui_bytes = 0);

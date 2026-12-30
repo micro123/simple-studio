@@ -36,7 +36,7 @@ namespace StudioProject
                                                  auto name = property_label(field.name);
                                                  if (name != field.name)
                                                  {
-                                                     field.display_name = name + " · " + field.name;
+                                                     field.display_name = name;
                                                  }
                                                  if (auto it = ranks.find(field.path); it != ranks.end())
                                                  {
@@ -118,8 +118,8 @@ namespace StudioProject
                                  });
         attribute_index.reset();
         std::map<str, size_t> ranks;
-        std::map<str, str> groups;
-        std::set<str>      local;
+        std::map<str, str>    groups;
+        std::set<str>         local;
         for (size_t i = 0; i < attributes.size(); ++i)
         {
             const auto &field = attributes[i];

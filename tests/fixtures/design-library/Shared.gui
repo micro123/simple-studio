@@ -1,0 +1,7 @@
+component Card(caption: "Default") {
+    TextBlock Label { Text: caption; }
+}
+component Required(title) {
+    slot actions required;
+    Panel { TextBlock { Text: title; } present actions }
+}

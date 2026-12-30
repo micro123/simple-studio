@@ -46,6 +46,18 @@ RULES = """你是 Simple Studio 内置使用助手。只解答本工作台、lib
 
 
 class Agent(assistant.Agent):
+    def send(self, chat, question, files, inspect, diagnose, propose, images=None):
+        images = assistant.checked_images(images or [])
+        if not hasattr(self, "reference_images"):
+            self.reference_images = {}
+        self.reference_images[chat] = images
+        try:
+            return super().send(
+                chat, question, files, inspect, diagnose, propose, images
+            )
+        finally:
+            self.reference_images.pop(chat, None)
+
     def capture(self, scope):
         import time
 
@@ -161,9 +173,9 @@ class Agent(assistant.Agent):
             "diagnose": diagnose,
         }
         label += " · 按需查询" + (" · 项目诊断" if diagnose else "")
-        return label, prepare(
-            self.root, grant, encoded, self.selection.get(chat, {}), True
-        )
+        job = prepare(self.root, grant, encoded, self.selection.get(chat, {}), True)
+        job["reference_images"] = getattr(self, "reference_images", {}).get(chat, [])
+        return label, job
 
     def result(self, item, observed):
         name, args, text = item["name"], item["arguments"], item["text"]
@@ -197,6 +209,7 @@ class Agent(assistant.Agent):
             observed,
             job["connected"],
             job["endpoint"],
+            reference=(job.get("reference_images") or [None])[0],
         )
 
 
@@ -219,6 +232,11 @@ def prepare(root, grant, encoded, selection, propose):
         snapshot = Project(**grant).snapshot
         connected = snapshot["connected"]
         endpoint = snapshot.get("endpoint", "")
+        if "visual_check" in snapshot:
+            context += (
+                "\n本地视觉检查（先核对；范围不代表应用或写盘授权）："
+                + json.dumps(snapshot["visual_check"], ensure_ascii=False)
+            )
         context += "\n" + (
             "工作台已连接，按需调用 workbench_snapshot 读取当前范围内的选区与编辑版本。"
             if connected
@@ -266,7 +284,7 @@ def prepare(root, grant, encoded, selection, propose):
         stage_schema = json.loads(json.dumps(job["draft"]["schema"]))
         stage_schema["properties"]["edits"]["items"]["properties"]["after"][
             "maxBytes"
-        ] = (12 * 1024)
+        ] = 12 * 1024
         stage_schema["properties"]["edits"]["maxItems"] = 1
         job["draft"]["staging"] = dict(
             name="stage_edits",
