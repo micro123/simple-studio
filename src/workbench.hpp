@@ -43,6 +43,7 @@ namespace StudioProject
     class ProjectFileTree;
     struct AssistantConfiguration;
     struct CandidateReview;
+    struct LayoutInspector;
     Result<str> run_tool(SubProcessOptions options, const str &target, StopToken stop);
 
     struct Workspace
@@ -668,6 +669,11 @@ namespace StudioProject
         nlohmann::json                   candidate_request(const nlohmann::json &, const str &scope);
         bool                             candidate_saving() const;
         bool                             candidate_current(const CandidateReview &) const;
+        std::unique_ptr<LayoutInspector> layout_inspector;
+        void                             show_layout_inspector();
+        void                             refresh_layout_inspector(bool force = false);
+        void                             edit_layout_box(bool reset, bool gap_only = false);
+        void                             locate_layout_node(NodeId live, bool source = false);
         void                             poll_candidate();
         void                             show_candidate();
         void                             apply_candidate();

@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "layout_inspector.hpp"
 #include "canvas_protocol.hpp"
 #include <libsimple/reflection/refl/type_db.hpp>
 #include <fstream>
@@ -76,6 +77,12 @@ namespace StudioProject
         auto edit = std::move(*preview->edit);
         preview->edit.reset();
         const bool inline_request = inline_edit && inline_edit->request == serial;
+        const bool layout_request = layout_inspector && layout_inspector->pending_request == serial &&
+                                    layout_inspector->pending_session == preview->snapshot;
+        if (layout_request)
+        {
+            layout_inspector->pending_request = 0;
+        }
         if (!active || *active != edit.file || !current_design() ||
             index.files[edit.file].session.document()->revision() != edit.revision)
         {
@@ -85,6 +92,10 @@ namespace StudioProject
                 inline_edit->request    = 0;
                 take(inline_text->set_read_only(false));
                 take(inline_status->set_text("当前状态无法提交，文本已保留，请结束输入后重试"));
+            }
+            if (layout_request)
+            {
+                take(layout_inspector->status->set_text("源码或选区已变化，本次修改未接纳，请刷新"));
             }
             note("源码或选中文档已变化，本次修改未接纳，请重试");
             take(properties->set_enabled(true));
@@ -97,6 +108,10 @@ namespace StudioProject
         if (!response.at("accepted").get<bool>())
         {
             preview_note("属性未应用：" + response.at("message").get<str>());
+            if (layout_request)
+            {
+                take(layout_inspector->status->set_text("修改未通过验证：" + response.at("message").get<str>()));
+            }
             if (inline_request)
             {
                 inline_edit->submitting = false;
@@ -111,6 +126,12 @@ namespace StudioProject
         preview->validated = true;
         commit_design(edit.text, edit.node);
         preview->validated = false;
+        if (layout_request)
+        {
+            take(layout_inspector->status->set_text(
+                index.files[edit.file].session.document()->revision() != edit.revision ? "已接纳本地草稿；Ctrl+Z可撤销"
+                                                                                       : "当前状态未接纳修改，请刷新"));
+        }
         if (edited)
         {
             if (inline_request)
@@ -123,7 +144,7 @@ namespace StudioProject
 
     void Workbench::canvas_frame(u64 serial)
     {
-        auto path  = preview->snapshot / ("frame-" + std::to_string(serial) + ".json");
+        auto       path    = preview->snapshot / ("frame-" + std::to_string(serial) + ".json");
         auto       frame   = StudioCanvas::consume(path, &preview->metrics.semantic_bytes).get<StudioCanvas::Frame>();
         const bool changed = !preview->frame || preview->frame->stamp != frame.stamp ||
                              preview->frame->sources != frame.sources || preview->frame->version != frame.version;
@@ -228,8 +249,8 @@ namespace StudioProject
             mounted.try_emplace(found->id, node.view.id);
             hit_nodes.emplace(node.view.id, found->id);
         }
-        design_generation      = frame.stamp.dependencies;
-        canvas_ready           = true;
+        design_generation = frame.stamp.dependencies;
+        canvas_ready      = true;
         update_canvas_semantics();
         native_canvas->set_connected(true);
         preview->mapped_serial = frame.stamp.frame;

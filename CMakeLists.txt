@@ -123,7 +123,7 @@ studio_executable(
   src/resources.cpp
   src/canvas_bridge.cpp
   src/project_preview.cpp src/preview_transport.cpp
-  src/candidate_review.cpp src/candidate_render.cpp
+  src/candidate_review.cpp src/candidate_render.cpp src/layout_inspector.cpp
   src/project_properties.cpp
   src/property_panel.cpp
   src/project_run.cpp)
@@ -359,6 +359,8 @@ if(BUILD_TESTING)
   target_link_libraries(studio-session-edit-tests
                         PRIVATE nlohmann_json::nlohmann_json)
   add_test(NAME studio_session_edit COMMAND studio-session-edit-tests)
+  studio_executable(studio-layout-analysis-tests tests/layout_analysis_tests.cpp)
+  add_test(NAME studio_layout_analysis COMMAND studio-layout-analysis-tests)
   studio_executable(studio-layout-tests tests/layout_tests.cpp)
   add_test(NAME studio_layout_values COMMAND studio-layout-tests)
   studio_executable(studio-trace-panel-tests tests/trace_panel_tests.cpp

@@ -107,7 +107,66 @@ namespace Simple::NativeGui
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(BindingDiagnostic, property, source, dependencies, state, last_error,
                                        local_binding, edit_blocked)
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(PropertyDiagnostic, name, value_type, kind, declaration, layer, winner)
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DiagnosticNode, id, parent, origin, layout, style, presentation_style,
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LayoutCaptionEvidence, available, width, height, content_height, clipped, drawn,
+                                       scrolling)
+
+    inline void to_json(nlohmann::json &j, const AcceptedLayoutEvidence &v)
+    {
+        j = {
+            {"declaration",      v.declaration     },
+            {"submitted",        v.submitted       },
+            {"available",        v.available       },
+            {"inner",            v.inner           },
+            {"content",          v.content         },
+            {"desired",          v.desired         },
+            {"slot",             v.slot            },
+            {"content_box",      v.content_box     },
+            {"scale",            v.scale           },
+            {"flow",             v.flow            },
+            {"scroll_offset",    v.scroll_offset   },
+            {"scroll_extent",    v.scroll_extent   },
+            {"scroll_viewport",  v.scroll_viewport },
+            {"scroll_x",         v.scroll_x        },
+            {"scroll_y",         v.scroll_y        },
+            {"free_pan",         v.free_pan        },
+            {"columns",          v.columns         },
+            {"rows",             v.rows            },
+            {"captions",         v.captions        },
+            {"partial",          v.partial         },
+            {"paint_compatible", v.paint_compatible}
+        };
+    }
+
+    inline void from_json(const nlohmann::json &j, AcceptedLayoutEvidence &v)
+    {
+        j.at("declaration").get_to(v.declaration);
+        j.at("submitted").get_to(v.submitted);
+        auto point = [](const nlohmann::json &p)
+        {
+            return Point {p.at("x").is_null() ? std::numeric_limits<float>::infinity() : p.at("x").get<float>(),
+                          p.at("y").is_null() ? std::numeric_limits<float>::infinity() : p.at("y").get<float>()};
+        };
+        v.available = point(j.at("available"));
+        v.inner     = point(j.at("inner"));
+        v.content   = point(j.at("content"));
+        v.desired   = point(j.at("desired"));
+        j.at("slot").get_to(v.slot);
+        j.at("content_box").get_to(v.content_box);
+        j.at("scale").get_to(v.scale);
+        j.at("flow").get_to(v.flow);
+        j.at("scroll_offset").get_to(v.scroll_offset);
+        j.at("scroll_extent").get_to(v.scroll_extent);
+        j.at("scroll_viewport").get_to(v.scroll_viewport);
+        j.at("scroll_x").get_to(v.scroll_x);
+        j.at("scroll_y").get_to(v.scroll_y);
+        j.at("free_pan").get_to(v.free_pan);
+        j.at("columns").get_to(v.columns);
+        j.at("rows").get_to(v.rows);
+        j.at("captions").get_to(v.captions);
+        j.at("partial").get_to(v.partial);
+        j.at("paint_compatible").get_to(v.paint_compatible);
+    }
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DiagnosticNode, id, parent, origin, measured, layout, style, presentation_style,
                                        style_motion_active, style_origins, style_contributions,
                                        style_contributions_partial, properties, bindings, bounds, clip, visibility,
                                        enabled, focused, error, has_layout, overlay)
@@ -141,14 +200,16 @@ namespace StudioCanvas
 
     struct Frame
     {
-        u64                                version {};
+        u64                                version {}, submitted {}, scene {};
+        WindowId                           window {};
         PreviewStamp                       stamp;
         std::map<std::string, std::string> sources;
         std::vector<Node>                  nodes;
         Point                              size;
-        bool                               running {}, picking {};
+        bool                               running {}, picking {}, layout_partial {};
     };
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Frame, version, stamp, sources, nodes, size, running, picking)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Frame, version, submitted, scene, window, stamp, sources, nodes, size, running,
+                                       picking, layout_partial)
 
     // A renamed message can already be visible while the publisher still holds
     // the rename handle. MappedFile shares delete access on Windows.

@@ -3,6 +3,8 @@
 #include <libsimple/native_gui/ui_source_query.hpp>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <format>
 
 namespace StudioProject
 {
@@ -86,8 +88,8 @@ namespace StudioProject
             }
             const auto       &value = selection->values.at(field.name);
             SelectionProperty item;
-            item.name       = field.name;
-            item.label      = property_label(field.name);
+            item.name  = field.name;
+            item.label = property_label(field.name);
             if (nodes.size() == 1)
             {
                 item.owner_type = doc.snapshot()->nodes[nodes.front() - 1].type;
@@ -289,6 +291,57 @@ namespace StudioProject
             return refused("请输入有效的样式名");
         }
         return replace_source(doc, doc.revision(), next->text);
+    }
+
+    Status change_box(UiSourceBuffer &doc, u64 revision, size_t node, const str &property, std::array<float, 4> values,
+                      BoxLink link, bool reset, size_t driver)
+    {
+        if (property != "Padding" && property != "Margin")
+        {
+            return StudioSource::refused("只支持内外边距");
+        }
+        if (std::ranges::any_of(values,
+                                [](float value)
+                                {
+                                    return !std::isfinite(value) || value < 0;
+                                }))
+        {
+            return StudioSource::refused("四边需要有限非负dp数字");
+        }
+        const auto fields = common_properties(doc, std::array {node});
+        const auto field  = std::ranges::find(fields, property, &SelectionProperty::name);
+        if (field == fields.end() || field->locked)
+        {
+            return StudioSource::refused("绑定或来源未知，不能覆盖");
+        }
+        if (driver >= 4)
+        {
+            return StudioSource::refused("未知边");
+        }
+        if (link == BoxLink::Horizontal && driver % 2 == 0)
+        {
+            values[2 - driver] = values[driver];
+        }
+        if (link == BoxLink::Vertical && driver % 2 == 1)
+        {
+            values[4 - driver] = values[driver];
+        }
+        if (link == BoxLink::All)
+        {
+            values.fill(values[driver]);
+        }
+        if (!reset)
+        {
+            const auto previous = doc.read_literal(TypeDB::instance().snapshot(), revision, node, property);
+            if (previous && previous->value<Thickness>() == Thickness {values[0], values[1], values[2], values[3]})
+            {
+                return {};
+            }
+        }
+        return change_literals(
+            doc, revision, std::array {node}, property,
+            reset ? std::nullopt
+                  : std::optional(std::format("\"{} {} {} {}\"", values[0], values[1], values[2], values[3])));
     }
 
     Status change_literals(UiSourceBuffer &doc, u64 revision, std::span<const size_t> nodes, const str &name,

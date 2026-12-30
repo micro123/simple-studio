@@ -1,5 +1,6 @@
 #include "workbench.hpp"
 #include "candidate_review.hpp"
+#include "layout_inspector.hpp"
 #include "assistant_configuration.hpp"
 #ifdef STUDIO_ASSISTANT_BROWSER
 #include "assistant_panel.hpp"
@@ -1168,6 +1169,11 @@ namespace StudioProject
                 shortcut(key, action);
             }
         };
+        tool_item(view_menu, "布局诊断", "Ctrl+Alt+E",
+                  [this]
+                  {
+                      show_layout_inspector();
+                  });
         tool_item(file_menu, "审阅助手候选", "",
                   [this]
                   {
@@ -2881,6 +2887,7 @@ namespace StudioProject
     void Workbench::update()
     {
         poll_candidate();
+        refresh_layout_inspector();
         sync_candidate_documents();
         sync_project_files();
 #ifdef STUDIO_ASSISTANT_BROWSER

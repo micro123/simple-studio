@@ -23,6 +23,43 @@ int main(int argc, char **argv)
     };
 
     {
+        auto made = UiSourceBuffer::create(
+            "component Main { Panel Root { Padding: \"1 2\"; TextBlock Child { Text: \"中文\"; } } }");
+        if (!made)
+        {
+            return 1;
+        }
+        auto       source            = std::move(*made);
+        const auto original_revision = source->revision();
+        check(bool(change_box(*source, original_revision, 1, "Padding", {1, 2, 1, 2}, BoxLink::Single)) &&
+                  source->revision() == original_revision,
+              "same box preserves shorthand and history");
+        check(bool(change_box(*source, source->revision(), 1, "Padding", {3, 2, 1, 2}, BoxLink::Horizontal)),
+              "box paired edit");
+        auto parsed = source->read_literal(TypeDB::instance().snapshot(), source->revision(), 1, "Padding");
+        check(parsed && parsed->value<Thickness>().left == 3 && parsed->value<Thickness>().right == 3 &&
+                  parsed->value<Thickness>().top == 2,
+              "LTRB pairing");
+        check(bool(source->undo()), "box undo");
+        check(source->text().find("Padding: \"1 2\"") != str::npos, "box undo preserves original");
+        const auto text = source->text();
+        check(!change_box(*source, source->revision(), 1, "Padding", {-1, 0, 0, 0}, BoxLink::Single) &&
+                  source->text() == text,
+              "invalid box zero modification");
+        check(bool(change_box(*source, source->revision(), 1, "Padding", {1.23456789f, 2, 9.87654321f, 4},
+                              BoxLink::Horizontal, false, 2)),
+              "right drives horizontal pair");
+        parsed = source->read_literal(TypeDB::instance().snapshot(), source->revision(), 1, "Padding");
+        check(parsed && parsed->value<Thickness>().left == 9.87654321f &&
+                  parsed->value<Thickness>().right == 9.87654321f,
+              "float round trip without six digit loss");
+        check(bool(change_box(*source, source->revision(), 1, "Padding", {5, 0, 0, 0}, BoxLink::All)), "all edges");
+        check(bool(change_box(*source, source->revision(), 1, "Padding", {}, BoxLink::Single, true)),
+              "reset local box");
+        check(source->text().find("Padding:") == str::npos, "reset removes local property");
+    }
+
+    {
         StudioCanvas::CommandMetrics metrics;
         const auto                   now = SteadyClock::now();
         metrics.published(80, now - std::chrono::milliseconds(10));
@@ -239,9 +276,9 @@ component Main { Panel {
                                        "\"覆盖\"") &&
               !expression_doc->can_undo(),
           "inline text never overwrites an expression");
-    auto             width  = std::ranges::find(common, "Width", &SelectionProperty::name);
-    auto             size   = std::ranges::find(common, "FontSize", &SelectionProperty::name);
-    auto             label  = std::ranges::find(common, "Text", &SelectionProperty::name);
+    auto width = std::ranges::find(common, "Width", &SelectionProperty::name);
+    auto size  = std::ranges::find(common, "FontSize", &SelectionProperty::name);
+    auto label = std::ranges::find(common, "Text", &SelectionProperty::name);
     check(width != common.end() && width->mixed && width->local == 2 && width->matches("本地", "wIdTH") &&
               !width->matches("样式", "width"),
           "filter common width and mixed local values");

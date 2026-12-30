@@ -259,8 +259,13 @@ void StudioPreview::CanvasSession::sample()
         return;
     }
     auto sample =
-        window_.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = page_.id()});
+        window_.inspect({.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .layout_evidence = true});
     if (!sample || sample->truncated || sample->nodes.empty() || !sample->nodes.front().has_layout)
+    {
+        return;
+    }
+    const auto page = std::ranges::find(sample->nodes, page_.id(), &DiagnosticNode::id);
+    if (page == sample->nodes.end() || !page->has_layout)
     {
         return;
     }
@@ -300,6 +305,10 @@ void StudioPreview::CanvasSession::sample()
     }
     StudioCanvas::Frame frame;
     frame.version = source_version_;
+    frame.submitted      = sample->frame.submitted;
+    frame.scene          = sample->scene;
+    frame.window         = sample->window;
+    frame.layout_partial = sample->layout_evidence_partial;
     frame.stamp   = window_.preview_stamp();
     frame.running = running_;
     frame.picking = picking_;
@@ -331,6 +340,35 @@ void StudioPreview::CanvasSession::sample()
             node.view.origin.source_begin  = declaration.declaration.begin;
             node.view.origin.source_end    = declaration.declaration.end;
             node.view.origin.source_digest = source->digest;
+        }
+        const auto source_path = [&](UiSourceLocation &location)
+        {
+            if (location.file.empty())
+            {
+                return;
+            }
+            auto relative = fs::u8path(Path {location.file}.path()).lexically_relative(snapshot_);
+            if (!relative.empty() && (*relative.begin() == "next" || *relative.begin() == "validation"))
+            {
+                relative = relative.lexically_relative(*relative.begin());
+            }
+            const auto key = StudioProject::project_path(relative);
+            if (frame.sources.contains(key))
+            {
+                location.file = key;
+            }
+        };
+        for (auto &property : node.view.properties)
+        {
+            source_path(property.declaration);
+        }
+        for (auto &binding : node.view.bindings)
+        {
+            source_path(binding.source);
+        }
+        for (auto &origin : node.view.style_origins)
+        {
+            source_path(origin.source);
         }
         auto layout = window_.preview_layout(node.view.id);
         if (layout)
@@ -364,6 +402,23 @@ void StudioPreview::CanvasSession::sample()
         frame.nodes.push_back(std::move(node));
     }
     const auto name = "frame-" + std::to_string(++serial_) + ".json";
+    size_t     evidence_bytes = 0;
+    for (auto &node : frame.nodes)
+    {
+        if (node.view.measured)
+        {
+            const auto bytes = StudioCanvas::Json(*node.view.measured).dump().size();
+            if (bytes + evidence_bytes > 512 * 1024)
+            {
+                node.view.measured.reset();
+                frame.layout_partial = true;
+            }
+            else
+            {
+                evidence_bytes += bytes;
+            }
+        }
+    }
     StudioCanvas::publish(snapshot_, name, frame);
     sampled_frame_ = submitted;
     std::cout << "FRAME " << serial_ << std::endl;

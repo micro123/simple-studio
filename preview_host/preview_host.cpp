@@ -577,11 +577,12 @@ try
                     }
                     StudioCanvas::publish(snapshot, "texture-" + std::to_string(texture_frame) + ".json",
                                           {
-                                              {"version",   rendered_version                    },
-                                              {"texture",   info                                },
-                                              {"size",      Point {float(size.x), float(size.y)}},
-                                              {"caret",     window.external_text_input_area()   },
-                                              {"semantics", semantics                           }
+                                              {"version",      rendered_version                    },
+                                              {"layout_exact", !software                           },
+                                              {"texture",      info                                },
+                                              {"size",         Point {float(size.x), float(size.y)}},
+                                              {"caret",        window.external_text_input_area()   },
+                                              {"semantics",    semantics                           }
                     });
                     std::cout << (software ? "PIXELS " : "TEXTURE ") << texture_frame << std::endl;
                     if (texture)

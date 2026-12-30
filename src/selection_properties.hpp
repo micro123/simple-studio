@@ -18,6 +18,16 @@ namespace StudioProject
 
     std::vector<SelectionProperty> common_properties(const UiSourceBuffer &doc, std::span<const size_t> nodes);
 
+    enum class BoxLink
+    {
+        Single,
+        Horizontal,
+        Vertical,
+        All
+    };
+    Status change_box(UiSourceBuffer &, u64 revision, size_t node, const str &property, std::array<float, 4> values,
+                      BoxLink link, bool reset = false, size_t driver = 0);
+
     struct StateOption
     {
         VisualState state;
