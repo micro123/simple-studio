@@ -141,17 +141,18 @@ namespace StudioCanvas
 
     struct Frame
     {
+        u64                                version {};
         PreviewStamp                       stamp;
         std::map<std::string, std::string> sources;
         std::vector<Node>                  nodes;
         Point                              size;
         bool                               running {}, picking {};
     };
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Frame, stamp, sources, nodes, size, running, picking)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Frame, version, stamp, sources, nodes, size, running, picking)
 
     // A renamed message can already be visible while the publisher still holds
     // the rename handle. MappedFile shares delete access on Windows.
-    inline Json consume(const std::filesystem::path &path)
+    inline Json consume(const std::filesystem::path &path, u64 *bytes = nullptr)
     {
         Json message;
         {
@@ -160,6 +161,10 @@ namespace StudioCanvas
             {
                 throw std::runtime_error("无法读取画布消息 " + path.filename().string());
             }
+            if (bytes)
+            {
+                *bytes += file.size();
+            }
             const auto *first = static_cast<const char *>(file.data());
             message           = Json::parse(first, first + file.size());
         }
@@ -167,16 +172,18 @@ namespace StudioCanvas
         return message;
     }
 
-    inline void publish(const std::filesystem::path &directory, const std::string &name, const Json &value)
+    inline size_t publish(const std::filesystem::path &directory, const std::string &name, const Json &value)
     {
         auto          temporary = directory / (name + ".pending");
         std::ofstream stream(temporary, std::ios::binary);
-        stream << value.dump();
+        const auto    text = value.dump();
+        stream << text;
         stream.close();
         if (!stream)
         {
             throw std::runtime_error("无法写入画布消息");
         }
         std::filesystem::rename(temporary, directory / name);
+        return text.size();
     }
 } // namespace StudioCanvas

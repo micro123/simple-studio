@@ -12,7 +12,9 @@ namespace StudioProject
 
     void Workbench::remember_canvas()
     {
-        if (designing && active && !restore_canvas && canvas_ready && design_file == active)
+        if (designing && active && !restore_canvas &&
+            ((canvas_ready && design_file == active) ||
+             (preview && preview->page == index.files[*active].name && preview->texture_serial && canvas->visible())))
         {
             auto &tab         = tabs.at(*active);
             tab.canvas_scroll = viewport->scroll();
@@ -484,6 +486,14 @@ namespace StudioProject
         auto  source = doc.snapshot();
         if (design_file != active || design_revision != doc.revision())
         {
+            const bool retained_frame = preview && preview->editing && preview->page == index.files[*active].name &&
+                                        preview->texture_serial && preview->frame && canvas->visible();
+            remember_canvas();
+            if (retained_frame)
+            {
+                native_canvas->set_connected(false);
+                take(native_canvas->set_text_input({}));
+            }
             cancel_drag();
             cancel_extract();
             take(mount_message->set_visibility(Visibility::Collapsed));
@@ -499,7 +509,10 @@ namespace StudioProject
             hit_nodes.clear();
             canvas_ready = false;
             take(canvas_highlight(0));
-            take(canvas->set_visibility(Visibility::Collapsed));
+            if (!retained_frame)
+            {
+                take(canvas->set_visibility(Visibility::Collapsed));
+            }
             take(component_bar->set_visibility(Visibility::Collapsed));
             for (auto *button : {insert_node, delete_node, move_up, move_down, definition_button, extract_button})
             {
@@ -512,7 +525,8 @@ namespace StudioProject
             if (!staged)
             {
                 projection.reset();
-                take(mount_message->set_text(staged.error().message));
+                take(mount_message->set_text((retained_frame ? "更新失败，保留上次有效画面\n" : "") +
+                                             staged.error().message));
                 take(mount_message->set_visibility(Visibility::Visible));
                 take(design_status->set_text(staged.error().message));
                 return;
@@ -794,7 +808,7 @@ namespace StudioProject
                     files[part.name] = &part == &file ? text : part.session.document()->text();
                 }
             }
-            const auto request = preview->command + 1;
+            const auto request = preview->metrics.sent + 1;
             preview->edit      = Preview::Edit {*active, node, doc.revision(),
                                                 request, text, selection.empty() ? selected : std::move(selection)};
             take(properties->set_enabled(false));

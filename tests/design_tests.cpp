@@ -1,4 +1,5 @@
 #include "../src/selection_properties.hpp"
+#include "../src/preview_metrics.hpp"
 #include <algorithm>
 #include <iostream>
 
@@ -20,6 +21,61 @@ int main(int argc, char **argv)
             ++failures;
         }
     };
+
+    {
+        StudioCanvas::CommandMetrics metrics;
+        const auto                   now = SteadyClock::now();
+        metrics.published(80, now - std::chrono::milliseconds(10));
+        metrics.published(90, now - std::chrono::milliseconds(5));
+        StudioCanvas::CommandAck ack;
+        ack.processed = 1;
+        ack.bytes     = 80;
+        ack.batch = ack.max_batch = ack.batches = 1;
+        ack.inputs[3]                           = 1;
+        metrics.acknowledge(nlohmann::json(ack), now);
+        check(metrics.pending.size() == 1 && metrics.pending_bytes == 90 && metrics.recent_ms == 10,
+              "ACK measures host clock and drains only acknowledged commands");
+        metrics.acknowledge(nlohmann::json(ack), now);
+        check(metrics.pending.size() == 1, "duplicate ACK does not consume pending command");
+        auto rejected = [&](nlohmann::json value)
+        {
+            try
+            {
+                metrics.acknowledge(value, now);
+                return false;
+            }
+            catch (const std::exception &)
+            {
+                return true;
+            }
+        };
+        auto invalid         = nlohmann::json(ack);
+        invalid["processed"] = u64(3);
+        check(rejected(invalid), "reject ACK beyond sent sequence");
+        invalid["processed"] = u64(0);
+        check(rejected(invalid), "reject regressed ACK");
+        invalid              = nlohmann::json(ack);
+        invalid["processed"] = u64(2);
+        invalid["bytes"]     = u64(80);
+        check(rejected(invalid), "reject ACK whose processed count contradicts batch and bytes");
+        invalid          = nlohmann::json(ack);
+        invalid["bytes"] = -1;
+        check(rejected(invalid), "reject negative byte count before unsigned conversion");
+        ack.processed = 2;
+        ack.bytes     = 170;
+        ack.batches   = 2;
+        metrics.acknowledge(nlohmann::json(ack), now);
+        check(metrics.pending.empty() && !metrics.pending_bytes && metrics.peak_ms == 10,
+              "ACK catches up and retains RTT peak");
+        check(!metrics.accepts(8 * 1024 * 1024 + 1), "reject oversized message at queue boundary");
+        for (int i = 0; i < 4096; ++i)
+        {
+            metrics.published(1, now);
+        }
+        check(!metrics.accepts(1), "bounded pending command count");
+        StudioCanvas::CommandMetrics replacement;
+        check(replacement.sent == 0 && replacement.pending.empty(), "new session does not inherit old ACK state");
+    }
 
     {
         const str original = "style Base { FontSize: 11; }\r\ncomponent Main { Panel Root {\r\n"

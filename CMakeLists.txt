@@ -122,7 +122,7 @@ studio_executable(
   src/design_options.cpp
   src/resources.cpp
   src/canvas_bridge.cpp
-  src/project_preview.cpp
+  src/project_preview.cpp src/preview_transport.cpp
   src/project_properties.cpp
   src/property_panel.cpp
   src/project_run.cpp)

@@ -5,6 +5,8 @@
 #include "project_properties.hpp"
 #include <libsimple/native_gui/property_grid.hpp>
 #include "selection_properties.hpp"
+#include "preview_metrics.hpp"
+#include <libsimple/gpu/shared_texture.hpp>
 #include <libsimple/native_gui/value_editors.hpp>
 #include "regression.hpp"
 #include <libsimple/core/execution/task_scope.hpp>
@@ -171,7 +173,23 @@ namespace StudioProject
             std::set<str>         controls;
             bool                  ready {}, stale {}, alternate {}, canvas_state {}, live {}, in_flight {};
             std::optional<bool>   editing, requested_mode;
-            u64                   command {};
+            StudioCanvas::CommandMetrics         metrics;
+            str                                  failure;
+            u64                                  texture_version {};
+            str                                  shown_message;
+
+            struct Transfer
+            {
+                IpcStream          stream;
+                Gpu::SharedTexture texture;
+                bool               acknowledged {};
+            };
+
+            std::shared_ptr<TaskScope>           texture_scope;
+            std::optional<TaskHandle<Transfer>>  texture_task;
+            nlohmann::json                       texture_info, pending_texture_info;
+            u64                                  pending_texture {}, semantic_revision {}, semantic_texture {};
+            bool                                 texture_acknowledging {};
             str                   texture_id;
             IpcStream             texture_stream;
             float                 texture_scale {};
@@ -200,6 +218,7 @@ namespace StudioProject
 
         std::unique_ptr<Preview> preview;
         bool                     preview_retarget {};
+        Connection               canvas_mapping_layout;
         Path                     preview_host;
         std::filesystem::path    preview_log_path;
         str                      preview_log_tail, preview_log_error;
@@ -209,6 +228,11 @@ namespace StudioProject
         str                      preview_diagnostics_report;
         void                     log_preview(str event, nlohmann::json detail);
         void                     show_preview_diagnostics();
+        void                     restart_preview();
+        bool                     poll_canvas_texture();
+        void                     accept_canvas_texture(u64, const nlohmann::json &);
+        void                     update_canvas_semantics();
+        void                     confirm_canvas_version();
         TextBlock               *preview_status {};
         Button                  *stop_preview_button {}, *canvas_pick_button {};
         Status                   stage_script_snapshot(const std::filesystem::path &);

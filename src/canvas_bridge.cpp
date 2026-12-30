@@ -18,7 +18,19 @@ namespace StudioProject
         {
             return;
         }
-        StudioCanvas::publish(preview->snapshot, "command-" + std::to_string(++preview->command) + ".json", message);
+        if (!preview->failure.empty())
+        {
+            return;
+        }
+        const auto bytes = message.dump().size();
+        if (!preview->metrics.accepts(bytes))
+        {
+            preview->failure = "预览命令过载，草稿已保留，请重启";
+            return;
+        }
+        StudioCanvas::publish(preview->snapshot, "command-" + std::to_string(preview->metrics.sent + 1) + ".json",
+                              message);
+        preview->metrics.published(bytes, SteadyClock::now());
     }
 
     const StudioCanvas::Node *Workbench::canvas_node(NodeId id) const
@@ -112,9 +124,9 @@ namespace StudioProject
     void Workbench::canvas_frame(u64 serial)
     {
         auto path  = preview->snapshot / ("frame-" + std::to_string(serial) + ".json");
-        auto       frame = StudioCanvas::consume(path).get<StudioCanvas::Frame>();
-        const bool changed =
-            !preview->frame || preview->frame->stamp != frame.stamp || preview->frame->sources != frame.sources;
+        auto       frame   = StudioCanvas::consume(path, &preview->metrics.semantic_bytes).get<StudioCanvas::Frame>();
+        const bool changed = !preview->frame || preview->frame->stamp != frame.stamp ||
+                             preview->frame->sources != frame.sources || preview->frame->version != frame.version;
         if (!preview->frame || preview->frame->running != frame.running || preview->frame->picking != frame.picking)
         {
             take(canvas_pick_button->set_enabled(frame.running));
@@ -127,6 +139,7 @@ namespace StudioProject
         {
             map_canvas();
         }
+        confirm_canvas_version();
     }
 
     void Workbench::map_canvas()
@@ -157,6 +170,10 @@ namespace StudioProject
         {
             return;
         }
+        if (preview->texture_version != preview->source || frame.version != preview->source)
+        {
+            return;
+        }
         const bool first = !canvas_ready;
         take(canvas->set_layout({.width = frame.size.x, .height = frame.size.y}));
         take(native_canvas->set_layout({.width = frame.size.x, .height = frame.size.y}));
@@ -165,8 +182,30 @@ namespace StudioProject
         if (!sample)
         {
             canvas_ready = false;
+            if (sample.error().kind == ErrorKind::Stale && !canvas_mapping_layout.connected())
+            {
+                const auto snapshot   = preview->snapshot;
+                const auto version    = preview->source;
+                canvas_mapping_layout = take(window.presented.connect(
+                    [this, snapshot, version](const FrameStatistics &)
+                    {
+                        canvas_mapping_layout.disconnect();
+                        pending.push_back(
+                            [this, snapshot, version]
+                            {
+                                if (preview && preview->snapshot == snapshot && preview->source == version &&
+                                    !canvas_ready)
+                                {
+                                    map_canvas();
+                                    confirm_canvas_version();
+                                }
+                            });
+                    }));
+                window.request_redraw();
+            }
             return;
         }
+        canvas_mapping_layout.disconnect();
         design_tree = std::move(*sample);
         mounted.clear();
         hit_nodes.clear();
@@ -191,6 +230,8 @@ namespace StudioProject
         }
         design_generation      = frame.stamp.dependencies;
         canvas_ready           = true;
+        update_canvas_semantics();
+        native_canvas->set_connected(true);
         preview->mapped_serial = frame.stamp.frame;
         if (first)
         {

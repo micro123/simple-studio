@@ -58,7 +58,8 @@ namespace StudioProject
             return true;
         }
         const auto position = event.root_position;
-        if (event.kind == K::Down && (event.button == 2 || (!event.button && (canvas_navigation_mode || space_pan))))
+        if ((event.kind == K::Down || event.kind == K::DoubleClick) &&
+            (event.button == 2 || (!event.button && (canvas_navigation_mode || space_pan))))
         {
             canvas_pan = std::pair {position, viewport->scroll()};
             event.handle();

@@ -42,11 +42,11 @@ namespace StudioCanvas
         }
     };
 
-    inline Simple::IpcStream connect_texture(const std::string &id)
+    inline Simple::IpcStream connect_texture(const std::string &id, Simple::StopToken stop = {})
     {
         auto directory  = StudioUi::take(Simple::ProcessRuntimeDirectory::open({id, false}));
         auto descriptor = StudioUi::take(Simple::discover_ipc_endpoint(directory, "canvas"));
-        return StudioUi::take(
-            Simple::connect_ipc_endpoint(descriptor, directory, Simple::SteadyClock::now() + std::chrono::seconds(2)));
+        return StudioUi::take(Simple::connect_ipc_endpoint(descriptor, directory,
+                                                           Simple::SteadyClock::now() + std::chrono::seconds(2), stop));
     }
 } // namespace StudioCanvas

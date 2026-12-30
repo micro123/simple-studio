@@ -2,6 +2,7 @@
 #include "widgets.hpp"
 #include <libsimple/native_gui/ui_document.hpp>
 #include "canvas_protocol.hpp"
+#include "preview_metrics.hpp"
 #include <libsimple/core/event/connection_group.hpp>
 
 namespace StudioPreview
@@ -16,6 +17,11 @@ namespace StudioPreview
         void                 update();
         Simple::Result<bool> refresh_properties(const Simple::NativeGui::UiDocument &, bool apply = true);
         std::function<Simple::Status(const std::map<std::string, std::string> &)> validate;
+
+        void presented_version(u64 version)
+        {
+            source_version_ = version;
+        }
 
         bool running() const noexcept
         {
@@ -70,5 +76,7 @@ namespace StudioPreview
         bool                                           running_ {}, picking_ {}, rebuild_ {};
         u64                                            loaded_frame_ {}, serial_ {}, command_ {}, revision_ {};
         Simple::SteadyTimePoint                        sampled_ {};
+        StudioCanvas::CommandAck                       command_ack_;
+        u64                                            source_version_ {1}, sampled_frame_ {};
     };
 } // namespace StudioPreview

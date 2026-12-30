@@ -252,7 +252,9 @@ Result<bool> StudioPreview::CanvasSession::refresh_properties(const UiDocument &
 
 void StudioPreview::CanvasSession::sample()
 {
-    if (!document_ || window_.statistics().submitted <= loaded_frame_)
+    const auto submitted = window_.statistics().submitted;
+    if (!document_ || submitted <= loaded_frame_ || window_.preview_stamp().revision != revision_ ||
+        (!rebuild_ && submitted == sampled_frame_))
     {
         return;
     }
@@ -297,6 +299,7 @@ void StudioPreview::CanvasSession::sample()
         rebuild_ = false;
     }
     StudioCanvas::Frame frame;
+    frame.version = source_version_;
     frame.stamp   = window_.preview_stamp();
     frame.running = running_;
     frame.picking = picking_;
@@ -362,6 +365,7 @@ void StudioPreview::CanvasSession::sample()
     }
     const auto name = "frame-" + std::to_string(++serial_) + ".json";
     StudioCanvas::publish(snapshot_, name, frame);
+    sampled_frame_ = submitted;
     std::cout << "FRAME " << serial_ << std::endl;
 }
 
@@ -376,20 +380,28 @@ void StudioPreview::CanvasSession::update()
         std::cout << "INPUT " << StudioCanvas::Json(*move_).dump() << std::endl;
         move_.reset();
     }
-    for (;;)
+    const auto started = SteadyClock::now();
+    u64        batch {};
+    for (; batch < 64;)
     {
+        if (batch && SteadyClock::now() - started >= std::chrono::milliseconds(2))
+        {
+            break;
+        }
         const auto path = snapshot_ / ("command-" + std::to_string(command_ + 1) + ".json");
         if (!fs::exists(path))
         {
             break;
         }
-        auto message = StudioCanvas::consume(path);
+        auto message = StudioCanvas::consume(path, &command_ack_.bytes);
         ++command_;
+        ++batch;
         const auto op = message.at("op").get<str>();
         if (op == "input")
         {
             using namespace Platform;
             const auto input    = message.at("event").get<InputEvent>();
+            ++command_ack_.inputs.at(size_t(input.kind));
             auto       dispatch = [this](const Event &event)
             {
                 auto result = window_.dispatch_external(event);
@@ -526,6 +538,16 @@ void StudioPreview::CanvasSession::update()
                                                                               : Visibility::Visible);
             }
         }
+    }
+    if (batch)
+    {
+        command_ack_.processed = command_;
+        command_ack_.batch     = batch;
+        command_ack_.max_batch = std::max(command_ack_.max_batch, batch);
+        ++command_ack_.batches;
+        command_ack_.elapsed_us =
+            std::chrono::duration_cast<std::chrono::microseconds>(SteadyClock::now() - started).count();
+        std::cout << "ACK " << StudioCanvas::Json(command_ack_).dump() << std::endl;
     }
     if (auto clipboard = app_.read_clipboard(); clipboard && clipboard->text != clipboard_)
     {

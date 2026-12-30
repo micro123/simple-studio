@@ -69,7 +69,7 @@ namespace StudioProject
             preview_diagnostics_summary->set_wrap(true);
             take(preview_diagnostics_summary->set_automation_id("PreviewDiagnosticsSummary"));
             take(preview_diagnostics_summary->set_style({.foreground = colors.secondary_text, .font_size = 13}));
-            preview_diagnostics_text = add<TextArea>(preview_diagnostics->body(), {.height = 280, .padding = 12});
+            preview_diagnostics_text = add<TextArea>(preview_diagnostics->body(), {.height = 160, .padding = 12});
             take(preview_diagnostics_text->set_style({.foreground   = colors.text,
                                                       .background   = colors.canvas,
                                                       .border       = colors.border,
@@ -78,9 +78,23 @@ namespace StudioProject
             take(preview_diagnostics_text->set_corner_radius(6));
             take(preview_diagnostics_text->set_read_only(true));
             take(preview_diagnostics_text->set_automation_id("PreviewDiagnosticsText"));
-            auto *refresh =
-                add<Button>(preview_diagnostics->body(), {.width = 112, .height = 32, .min_height = 0}, "刷新诊断");
+            auto *actions = add<Container>(preview_diagnostics->body(), {.gap = 8}, Flow::Row);
+            auto *refresh = add<Button>(*actions, {.width = 112, .height = 32, .min_height = 0}, "刷新诊断");
+            take(refresh->set_automation_id("RefreshPreviewDiagnostics"));
             take(apply_fluent_button(*refresh, colors));
+            auto *restart = add<Button>(*actions, {.width = 128, .height = 32, .min_height = 0}, "重启预览");
+            take(restart->set_automation_id("RestartPreview"));
+            take(apply_fluent_button(*restart, colors));
+            take(links.add(restart->clicked.connect(
+                [this]
+                {
+                    preview_diagnostics->close();
+                    pending.push_back(
+                        [this]
+                        {
+                            restart_preview();
+                        });
+                })));
             take(links.add(refresh->clicked.connect(
                 [this]
                 {
@@ -93,7 +107,7 @@ namespace StudioProject
                     take(preview_diagnostics->complete(request, result ? "" : result.error().message));
                 })));
         }
-        str text = "日志：" + preview_log_path.string() + "\n";
+        str text = "日志：" + preview_log_path.filename().string() + "\n";
         if (preview)
         {
             const Point size {native_canvas->layout().width.value_or(0), native_canvas->layout().height.value_or(0)};
@@ -102,6 +116,24 @@ namespace StudioProject
                                 preview->page, preview->component, preview->child.id(), preview->phase, preview->ready,
                                 preview->texture_serial, preview->mapped_serial, canvas_ready, size.x, size.y,
                                 window.submitted_frames());
+            const auto &metrics = preview->metrics;
+            text += std::format("会话：{}  命令发送：{}  已处理：{}  等待：{}\n"
+                                "确认 RTT 最近／峰值：{:.1f} / {:.1f} ms  最老等待：{:.0f} ms\n"
+                                "命令写／读：{} / {} B  语义读：{} B  源码写：{} B\n"
+                                "处理批次：{}  峰值批量：{}  最近处理：{} µs\n"
+                                "源码／已发送／已显示：{} / {} / {}  最近更新：{:.0f} ms\n",
+                                preview->texture_id, metrics.sent, metrics.acknowledged.processed,
+                                metrics.pending.size(), metrics.recent_ms, metrics.peak_ms,
+                                metrics.waiting_ms(SteadyClock::now()), metrics.written, metrics.acknowledged.bytes,
+                                metrics.semantic_bytes, metrics.source_bytes, metrics.acknowledged.batches,
+                                metrics.acknowledged.max_batch, metrics.acknowledged.elapsed_us, preview->source,
+                                preview->sent, preview->displayed, metrics.source_ms);
+            text += std::format("RTT 样本：{}  P50 / P95：{:.1f} / {:.1f} ms\n", metrics.samples.size(),
+                                metrics.percentile(.5), metrics.percentile(.95));
+            text += metrics.waiting_ms(SteadyClock::now()) > 1000 ? "命令等待处理；工作台仍可编辑，必要时手动重启。\n"
+                    : preview->source != preview->displayed       ? "更新中，保留上次有效画面。\n"
+                                                                  : "静态／已就绪，无新帧正常。\n";
+            text += "RTT 包含本机队列和轮询，不等于输入到光子；重启不恢复宿主未声明的业务运行状态。\n";
             text += "静态页面没有新帧是正常的；纹理已接纳和宿主提交不保证像素内容正确。\n";
             text += std::format("缩放：{:.0f}%  偏移：{}, {}  输入连接：{}\n", viewport->zoom() * 100,
                                 viewport->scroll().x, viewport->scroll().y, native_canvas->connected());
@@ -120,7 +152,8 @@ namespace StudioProject
             text += "最近状态：" + preview_status->text() + "\n";
         }
         text += preview_log_error;
-        preview_diagnostics_report = text + "\n最近记录：\n" + preview_log_tail;
+        preview_diagnostics_report =
+            "日志路径：" + preview_log_path.string() + "\n" + text + "\n最近记录：\n" + preview_log_tail;
         take(preview_diagnostics_summary->set_text(text));
         take(preview_diagnostics_text->set_text(preview_log_tail));
         take(preview_diagnostics_text->select({0, 0}));
@@ -137,6 +170,10 @@ namespace StudioProject
     Workbench::Preview::~Preview()
     {
         timer.cancel();
+        if (texture_scope)
+        {
+            texture_scope->request_stop();
+        }
         if (child.started() && child.kill())
         {
             (void)child.wait();
@@ -174,9 +211,15 @@ namespace StudioProject
     {
         cancel_inline_text();
         cancel_drag();
+        canvas_mapping_layout.disconnect();
         log_preview("stopped", {
                                    {"reason", message}
         });
+        remember_canvas();
+        if (preview && preview->editing)
+        {
+            take(native_canvas->set_semantics(++preview->semantic_revision, {}));
+        }
         preview.reset();
         if (native_canvas)
         {
@@ -336,6 +379,7 @@ namespace StudioProject
                 return;
             }
         }
+        canvas_mapping_layout.disconnect();
         if (preview && preview->editing)
         {
             // F10 replaces the embedded session. Its mapped frame must not retarget the new window.
@@ -490,6 +534,7 @@ namespace StudioProject
                 preview_note("无法生成预览快照    " + file.name);
                 return;
             }
+            session->metrics.source_bytes += doc.text().size();
         }
         if (editing)
         {
@@ -514,6 +559,7 @@ namespace StudioProject
             preview_note("无法启动预览    " + preview_host.filename() + "    " + started.error().message);
             return;
         }
+        session->sent     = session->source;
         session->deadline = SteadyClock::now() + 10s;
         auto &runtime     = app.runtime();
         auto  timer = runtime.scheduler()->schedule_every(16ms, PeriodicPolicy::FixedRateSkip, runtime.main_executor(),
@@ -542,7 +588,17 @@ namespace StudioProject
             return;
         }
         auto &s = *preview;
+        canvas_mapping_layout.disconnect();
+        remember_canvas();
         ++s.source;
+        if (s.editing)
+        {
+            native_canvas->set_connected(false);
+            take(native_canvas->set_text_input({}));
+            take(native_canvas->set_semantics(++s.semantic_revision, {}));
+            s.semantic_texture = 0;
+            canvas_ready       = false;
+        }
         s.resources_changed |= resources;
         s.stale      = true;
         s.changed_at = SteadyClock::now();
@@ -553,6 +609,15 @@ namespace StudioProject
     void Workbench::poll_preview()
     {
         using namespace std::chrono_literals;
+        if (!preview->failure.empty())
+        {
+            stop_preview(preview->failure);
+            return;
+        }
+        if (!poll_canvas_texture())
+        {
+            return;
+        }
         auto                &session = *preview;
         std::error_code      ec;
         std::array<u8, 4096> errors;
@@ -571,14 +636,26 @@ namespace StudioProject
         {
             session.heartbeat = SteadyClock::now();
             log_preview("status", {
-                                      {"phase",          session.phase            },
-                                      {"ready",          session.ready            },
-                                      {"texture",        session.texture_serial   },
-                                      {"mapped",         session.mapped_serial    },
-                                      {"canvas_ready",   canvas_ready             },
-                                      {"host_submitted", window.submitted_frames()},
-                                      {"source",         session.source           },
-                                      {"displayed",      session.displayed        }
+                                      {"phase",            session.phase                  },
+                                      {"ready",            session.ready                  },
+                                      {"texture",          session.texture_serial         },
+                                      {"mapped",           session.mapped_serial          },
+                                      {"canvas_ready",     canvas_ready                   },
+                                      {"host_submitted",   window.submitted_frames()      },
+                                      {"source",           session.source                 },
+                                      {"displayed",        session.displayed              },
+                                      {"sent_commands",    session.metrics.sent           },
+                                      {"ack",              session.metrics.acknowledged   },
+                                      {"pending_commands", session.metrics.pending.size() },
+                                      {"pending_bytes",    session.metrics.pending_bytes  },
+                                      {"rtt_ms",           session.metrics.recent_ms      },
+                                      {"peak_rtt_ms",      session.metrics.peak_ms        },
+                                      {"rtt_samples",      session.metrics.samples.size() },
+                                      {"p50_rtt_ms",       session.metrics.percentile(.5) },
+                                      {"p95_rtt_ms",       session.metrics.percentile(.95)},
+                                      {"command_bytes",    session.metrics.written        },
+                                      {"semantic_bytes",   session.metrics.semantic_bytes },
+                                      {"source_bytes",     session.metrics.source_bytes   }
             });
         }
         if (session.editing && session.ready)
@@ -643,7 +720,7 @@ namespace StudioProject
             }
             if (!session.live)
             {
-                return start_preview(session.alternate, session.canvas_state, session.editing);
+                return fail("资源或宿主已变化，需要手动重启预览");
             }
             auto next = session.snapshot / "next";
             fs::remove_all(next, ec);
@@ -657,15 +734,15 @@ namespace StudioProject
                 fs::create_directories(path.parent_path(), ec);
                 std::ofstream stream(path, std::ios::binary);
                 stream << file.session.document()->text();
+                session.metrics.source_bytes += file.session.document()->text().size();
                 stream.close();
                 if (!stream || ec)
                 {
                     return fail("无法写入预览快照");
                 }
             }
-            session.sent = session.source;
             std::ofstream marker(session.snapshot / "pending");
-            marker << session.sent << " " << session.resources_changed << "\n";
+            marker << session.source << " " << session.resources_changed << "\n";
             marker.close();
             if (!marker)
             {
@@ -676,6 +753,7 @@ namespace StudioProject
             {
                 return fail(ec.message());
             }
+            session.sent              = session.source;
             session.sent_at           = session.changed_at;
             session.sent_resources    = session.resources_changed;
             session.in_flight         = true;
@@ -692,6 +770,9 @@ namespace StudioProject
         if (bytes && *bytes)
         {
             session.output.append(reinterpret_cast<const char *>(buffer.data()), *bytes);
+        }
+        if (!session.output.empty())
+        {
             if (session.output.size() > 65536)
             {
                 stop_preview("预览诊断过长，请检查宿主输出");
@@ -707,6 +788,19 @@ namespace StudioProject
                 }
                 if (!is_valid_utf8(line) || line.contains('\0'))
                 {
+                    continue;
+                }
+                if (line.starts_with("ACK ") && session.editing)
+                {
+                    try
+                    {
+                        session.metrics.acknowledge(nlohmann::json::parse(line.substr(4)), SteadyClock::now());
+                    }
+                    catch (const std::exception &error)
+                    {
+                        stop_preview("预览命令确认失败：" + str(error.what()));
+                        return;
+                    }
                     continue;
                 }
                 if (line.starts_with("PHASE "))
@@ -734,6 +828,18 @@ namespace StudioProject
                     {
                         const bool software = line.starts_with("PIXELS ");
                         const auto serial   = std::stoull(line.substr(software ? 7 : 8));
+                        if (!software && session.texture_task && session.texture_acknowledging)
+                        {
+                            if (!poll_canvas_texture())
+                            {
+                                return;
+                            }
+                            if (session.texture_task)
+                            {
+                                session.output.insert(0, line + "\n");
+                                break;
+                            }
+                        }
                         const auto file     = session.snapshot / ("texture-" + std::to_string(serial) + ".json");
                         auto               info     = StudioCanvas::consume(file);
                         Gpu::SharedTexture texture;
@@ -768,6 +874,10 @@ namespace StudioProject
                                               : 0);
                                 }
                             }
+                            if (info.at("version").get<u64>() != session.source)
+                            {
+                                continue;
+                            }
                             take(native_canvas->set_frame(native_canvas->source(), serial,
                                                           {data, *data, texture.info.width, texture.info.height, 0, 0,
                                                            size_t(texture.info.width) * 4},
@@ -775,33 +885,44 @@ namespace StudioProject
                         }
                         else
                         {
-                            if (!session.texture_stream.open())
+                            if (session.texture_task && session.texture_task->state() != TaskState::Pending &&
+                                session.texture_task->state() != TaskState::Running)
                             {
-                                session.texture_stream = StudioCanvas::connect_texture(session.texture_id);
+                                if (!poll_canvas_texture())
+                                {
+                                    return;
+                                }
                             }
-                            texture.memory = take(session.texture_stream.read_handle(SteadyClock::now() + 2s));
-                            take(import_canvas_texture(window, *native_canvas, native_canvas->source(), serial, texture,
-                                                       info.at("size").get<Point>()));
-                            u8 accepted = 1;
-                            if (take(session.texture_stream.write_some({&accepted, 1}, SteadyClock::now() + 2s)) != 1)
+                            if (session.texture_task)
                             {
-                                throw std::runtime_error("无法确认 GPU 画布");
+                                throw std::runtime_error("GPU 画布出现重复在途纹理");
                             }
+                            if (!session.texture_scope)
+                            {
+                                session.texture_scope = take(TaskScope::create(app.runtime().task_environment()));
+                            }
+                            session.pending_texture      = serial;
+                            session.pending_texture_info = std::move(info);
+                            session.texture_task         = take(session.texture_scope->submit(
+                                [id = session.texture_id, stream = std::move(session.texture_stream),
+                                 texture = std::move(texture)](TaskContext &ctx) mutable -> Result<Preview::Transfer>
+                                {
+                                    if (!stream.open())
+                                    {
+                                        stream = StudioCanvas::connect_texture(id, ctx.stop.stop_token());
+                                    }
+                                    auto memory = stream.read_handle(SteadyClock::now() + 2s, ctx.stop.stop_token());
+                                    if (!memory)
+                                    {
+                                        return std::unexpected(memory.error());
+                                    }
+                                    texture.memory = std::move(*memory);
+                                    return Preview::Transfer {std::move(stream), std::move(texture), false};
+                                }));
+                            continue;
                         }
-                        take(native_canvas->set_text_input(info.at("caret").get<std::optional<Rect>>()));
-                        take(native_canvas->set_semantics(
-                            serial, info.at("semantics").get<std::vector<ExternalSemanticNode>>()));
-                        if (!session.texture_serial)
-                        {
-                            log_preview("first_texture_accepted", {
-                                                                      {"serial",    serial                   },
-                                                                      {"width",     texture.info.width       },
-                                                                      {"height",    texture.info.height      },
-                                                                      {"transport", software ? "rgba" : "gpu"}
-                            });
-                        }
-                        session.texture_serial = serial;
-                        session.phase          = "texture-accepted";
+                        session.texture_info = info;
+                        accept_canvas_texture(serial, info);
                     }
                     catch (const std::exception &error)
                     {
@@ -965,7 +1086,11 @@ namespace StudioProject
                     session.in_flight = false;
                     if (line.starts_with("SHOWN "))
                     {
-                        session.displayed = session.sent;
+                        session.shown_message = line.substr(6);
+                        if (!session.editing)
+                        {
+                            session.displayed = session.sent;
+                        }
                     }
                     else
                     {
@@ -973,7 +1098,9 @@ namespace StudioProject
                     }
                     preview_note(std::format(
                         "源码 v{}    画面 v{}    {}    {} ms", session.source, session.displayed,
-                        line.substr(line.find(' ') + 1),
+                        line.starts_with("SHOWN ") && session.editing && !canvas_ready
+                            ? "更新中，保留上次有效画面"
+                            : line.substr(line.find(' ') + 1),
                         std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - session.sent_at)
                             .count()));
                 }
@@ -996,7 +1123,10 @@ namespace StudioProject
                 if (line.starts_with("READY "))
                 {
                     // The child has frozen all imports and presented its first frame.
-                    session.displayed = 1;
+                    if (!session.editing)
+                    {
+                        session.displayed = 1;
+                    }
                     session.ready     = true;
                     if (index.project_controls != session.controls)
                     {
@@ -1008,7 +1138,7 @@ namespace StudioProject
                             outline_for(*active);
                         }
                     }
-                    if (!session.stale)
+                    if (!session.stale && (!session.editing || canvas_ready))
                     {
                         preview_note("预览已显示    " + line.substr(6) + "    画面 v1");
                     }

@@ -423,7 +423,7 @@ try
         };
         str                         refreshed;
         bool                        check = false;
-        u64                         texture_frame {};
+        u64                         texture_frame {}, rendered_version {1}, applied_version {1};
         std::optional<ScreenshotId> software_capture;
         auto                        texture_update = take(app->updating.connect(
             [&]
@@ -495,6 +495,7 @@ try
                     }
                     StudioCanvas::publish(snapshot, "texture-" + std::to_string(texture_frame) + ".json",
                                           {
+                                              {"version",   rendered_version                    },
                                               {"texture",   info                                },
                                               {"size",      Point {float(size.x), float(size.y)}},
                                               {"caret",     window.external_text_input_area()   },
@@ -629,6 +630,7 @@ try
                         editor->loaded(candidate);
                     }
                     displayed = sources(candidate);
+                    applied_version = generation;
                     refreshed = retained ? (resources ? "资源已更新 · 已保留控件" : "已保留控件") : "已重新挂载";
                     window.request_redraw();
                 }
@@ -650,6 +652,11 @@ try
             {
                 if (!refreshed.empty())
                 {
+                    rendered_version = applied_version;
+                    if (editor)
+                    {
+                        editor->presented_version(rendered_version);
+                    }
                     std::cout << "SHOWN " << std::exchange(refreshed, {}) << std::endl;
                 }
                 if (!editor)
