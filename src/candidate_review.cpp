@@ -454,7 +454,7 @@ namespace StudioProject
                     for (const auto &node : review.artifacts->after.at("nodes"))
                     {
                         const auto file = node.at("origin").at("source").value("file", str {});
-                        covered |= file.ends_with("/" + change.name);
+                        covered |= file == change.name;
                     }
                     if (!covered)
                     {

@@ -44,6 +44,7 @@ namespace StudioProject
     struct AssistantConfiguration;
     struct CandidateReview;
     struct LayoutInspector;
+    struct Artboards;
     Result<str> run_tool(SubProcessOptions options, const str &target, StopToken stop);
 
     struct Workspace
@@ -52,6 +53,7 @@ namespace StudioProject
         str                               project, entry, host, candidate, active;
         std::vector<str>                  documents, recent;
         std::optional<DockWorkspaceState> layout;
+        nlohmann::json                    artboards;
 
         struct Preset
         {
@@ -670,6 +672,17 @@ namespace StudioProject
         bool                             candidate_saving() const;
         bool                             candidate_current(const CandidateReview &) const;
         std::unique_ptr<LayoutInspector> layout_inspector;
+        std::unique_ptr<Artboards>       artboards;
+        void                             show_artboards();
+        void                             show_artboard_settings();
+        void                             load_artboard_settings();
+        Status                           store_artboard_settings();
+        bool                             artboard_current() const;
+        void                             locate_artboard_node(size_t board, NodeId node);
+        void                             poll_artboards();
+        void                             refresh_artboards(bool force = false);
+        void                             update_artboard_cards();
+        void                             locate_artboard_issue(size_t board, size_t issue);
         void                             show_layout_inspector();
         void                             refresh_layout_inspector(bool force = false);
         void                             edit_layout_box(bool reset, bool gap_only = false);

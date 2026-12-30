@@ -1,6 +1,7 @@
 #include "workbench.hpp"
 #include "candidate_review.hpp"
 #include "layout_inspector.hpp"
+#include "artboards.hpp"
 #include "assistant_configuration.hpp"
 #ifdef STUDIO_ASSISTANT_BROWSER
 #include "assistant_panel.hpp"
@@ -1169,6 +1170,11 @@ namespace StudioProject
                 shortcut(key, action);
             }
         };
+        tool_item(view_menu, "场景画板", "Ctrl+Alt+S",
+                  [this]
+                  {
+                      show_artboards();
+                  });
         tool_item(view_menu, "布局诊断", "Ctrl+Alt+E",
                   [this]
                   {
@@ -2888,6 +2894,7 @@ namespace StudioProject
     {
         poll_candidate();
         refresh_layout_inspector();
+        poll_artboards();
         sync_candidate_documents();
         sync_project_files();
 #ifdef STUDIO_ASSISTANT_BROWSER

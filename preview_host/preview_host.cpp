@@ -16,6 +16,7 @@
 #include <iostream>
 #include <fstream>
 #include <cstring>
+#include <cmath>
 
 using namespace StudioUi;
 using namespace Simple::NativeDesigner;
@@ -31,8 +32,9 @@ try
 {
     str               directory, project, page, requested_component;
     bool              alternate {}, editor_mode {}, running {};
-    str               automation, canvas_id, review_output;
+    str               automation, canvas_id, review_output, scene_profile;
     float             canvas_scale {1};
+    u64               review_budget {80 * 1024 * 1024};
     bool              software {};
     CommandLineParser parser;
     take(parser.add_option("snapshot", directory, 's', "DIR", "工作台临时快照"));
@@ -47,6 +49,8 @@ try
     take(parser.add_option<float>("canvas-scale", canvas_scale, 0, "SCALE", "画布像素比例"));
     take(parser.add_flag("software", software, 0, "宿主没有 GPU 后端，使用软件画布"));
     take(parser.add_option("review-export", review_output, 0, "DIR", "冻结候选的本地静态审阅导出"));
+    take(parser.add_option("scene-profile", scene_profile, 0, "FILE", "冻结快照内的受限场景配置"));
+    take(parser.add_option<u64>("review-budget", review_budget, 0, "BYTES", "场景剩余产物预算"));
     bool force_dark {}, force_light {};
     str  sample_mode;
     str  language;
@@ -83,6 +87,25 @@ try
             return StudioSource::resolve(snapshot, file).has_value();
         }));
     auto config   = take(StudioProfile::read(root, entry));
+    if (!scene_profile.empty())
+    {
+        if (!review_export)
+        {
+            throw std::runtime_error("场景配置仅用于静态冻结导出");
+        }
+        const auto relative = fs::u8path(scene_profile).lexically_relative(snapshot);
+        const auto path     = take(StudioProfile::local(snapshot, relative));
+        auto       override = take(StudioProfile::parse_object(take(read_ui_source_file(path)).text));
+        for (const auto &[key, value] : override.items())
+        {
+            if (key != "width" && key != "height" && key != "dark" && key != "language" && key != "sample")
+            {
+                throw std::runtime_error("场景不允许覆盖路径或宿主配置");
+            }
+            config[key] = value;
+        }
+        config = take(StudioProfile::parse(config.dump()));
+    }
     std::cout << "PHASE configure-preview" << std::endl;
     if (force_dark || force_light)
     {
@@ -124,7 +147,16 @@ try
     const bool dark     = config.value("dark", false);
     input.resources     = take(StudioProfile::resources(root, config, input.language, dark)).dump();
     const auto settings = take(parse_preview_settings(input));
-    auto       context  = take(make_preview_context(settings, dark));
+    if (!scene_profile.empty())
+    {
+        if ((canvas_scale != 1 && canvas_scale != 1.5f && canvas_scale != 2) ||
+            u64(settings.width) * settings.height > 2'000'000 ||
+            std::ceil(settings.width * canvas_scale) * std::ceil(settings.height * canvas_scale) * 4 > 32 * 1024 * 1024)
+        {
+            throw std::runtime_error("场景有效尺寸或像素预算超限");
+        }
+    }
+    auto context = take(make_preview_context(settings, dark));
     if (config.contains("definitions"))
     {
         auto base               = take(StudioProfile::definitions(root, config));
@@ -145,7 +177,7 @@ try
     options.window.height = settings.height;
     if (review_export)
     {
-        options.platform.offscreen_scale = 1.f;
+        options.platform.offscreen_scale = canvas_scale;
         options.window.visible           = false;
     }
     if (std::ranges::any_of(document.source_snapshot()->nodes,
@@ -436,20 +468,86 @@ try
                         return;
                     }
                     auto sample = take(window.inspect(
-                        {.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .root = live->id()}));
+                        {.max_nodes = 4096, .max_depth = 128, .max_bytes = 4 * 1024 * 1024, .layout_evidence = true}));
                     if (sample.truncated || sample.nodes.empty() || !sample.nodes.front().has_layout)
                     {
                         throw std::runtime_error("静态审阅缺少完整同帧控件树");
                     }
-                    if (sample.frame.submitted != shot->frame.submitted)
+                    if (sample.window != shot->window || sample.frame.submitted != shot->frame.submitted)
                     {
                         review_capture.reset();
                         return;
                     }
                     auto bytes =
                         take(Simple::Image::encode_png(shot->pixels.pixels, shot->pixels.width, shot->pixels.height));
+                    if (!scene_profile.empty() && bytes.size() > 32 * 1024 * 1024)
+                    {
+                        throw std::runtime_error("画板PNG超过32MiB");
+                    }
                     const auto output = fs::path(review_output);
                     fs::create_directories(output);
+                    std::map<str, str> source_digests;
+                    for (const auto &source : frozen.source_snapshots())
+                    {
+                        const auto relative =
+                            fs::u8path(Path {source->file}.path()).lexically_relative(snapshot).generic_string();
+                        source_digests[relative] = source->digest;
+                    }
+                    const auto normalize = [&](UiSourceLocation &location)
+                    {
+                        if (location.file.empty())
+                        {
+                            return;
+                        }
+                        const auto relative =
+                            fs::u8path(Path {location.file}.path()).lexically_relative(snapshot).generic_string();
+                        location.file = source_digests.contains(relative) ? relative : str {};
+                    };
+                    for (auto &node : sample.nodes)
+                    {
+                        normalize(node.origin.source);
+                        for (auto &property : node.properties)
+                        {
+                            normalize(property.declaration);
+                        }
+                        for (auto &binding : node.bindings)
+                        {
+                            normalize(binding.source);
+                        }
+                        for (auto &origin : node.style_origins)
+                        {
+                            normalize(origin.source);
+                        }
+                        for (auto &contribution : node.style_contributions)
+                        {
+                            normalize(contribution.origin.source);
+                        }
+                    }
+                    StudioCanvas::Json result {
+                        {"window",         u64(sample.window)                                           },
+                        {"scene",          sample.scene                                                 },
+                        {"sources",        source_digests                                               },
+                        {"scale",          shot->scale                                                  },
+                        {"logical_size",   shot->logical_size                                           },
+                        {"pixels",         Point {float(shot->pixels.width), float(shot->pixels.height)}},
+                        {"renderer",       int(shot->frame.renderer_api)                                },
+                        {"layout_partial", sample.layout_evidence_partial                               },
+                        {"frame",          shot->frame.submitted                                        },
+                        {"nodes",          sample.nodes                                                 },
+                        {"component",      component                                                    },
+                        {"width",          settings.width                                               },
+                        {"height",         settings.height                                              },
+                        {"gpu",            window.statistics().renderer_api != RenderApi::Software      }
+                    };
+                    if (!scene_profile.empty() && result.dump().size() > 4 * 1024 * 1024)
+                    {
+                        throw std::runtime_error("画板诊断超过4MiB");
+                    }
+                    if (!scene_profile.empty() &&
+                        (bytes.size() > review_budget || result.dump().size() > review_budget - bytes.size()))
+                    {
+                        throw std::runtime_error("画板产物超过批次剩余额度");
+                    }
                     std::ofstream png(output / "canvas.png", std::ios::binary);
                     png.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
                     png.close();
@@ -457,14 +555,6 @@ try
                     {
                         throw std::runtime_error("静态审阅图片无法写入");
                     }
-                    StudioCanvas::Json result {
-                        {"frame",     shot->frame.submitted                                  },
-                        {"nodes",     sample.nodes                                           },
-                        {"component", component                                              },
-                        {"width",     settings.width                                         },
-                        {"height",    settings.height                                        },
-                        {"gpu",       window.statistics().renderer_api != RenderApi::Software}
-                    };
                     StudioCanvas::publish(output, "view.json", result);
                     std::cout << "REVIEW_EXPORTED " << shot->frame.submitted << std::endl;
                     app->request_close();

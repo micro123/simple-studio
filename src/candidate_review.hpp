@@ -1,5 +1,6 @@
 #pragma once
 #include "widgets.hpp"
+#include "preview_snapshot.hpp"
 #include <libsimple/native_gui/ui_source.hpp>
 #include <libsimple/native_gui/source_file.hpp>
 #include <libsimple/core/execution/task_scope.hpp>
@@ -13,13 +14,9 @@ namespace StudioProject
 {
     using Simple::str;
 
-    struct ReviewArtifacts
+    struct ReviewArtifacts: FrozenPreview
     {
-        std::filesystem::path                                    directory;
-        nlohmann::json                                           before, after, disk;
-        std::map<str, str>                                       gui_dependencies;
-        std::map<std::filesystem::path, Simple::FileObservation> dependencies;
-        ~ReviewArtifacts();
+        nlohmann::json before, after, disk;
     };
 
     struct CandidateReview

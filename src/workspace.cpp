@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "artboards.hpp"
 #include "profile.hpp"
 #include <libsimple/core/io/atomic_file_writer.hpp>
 #include <nlohmann/json.hpp>
@@ -85,6 +86,7 @@ namespace StudioProject
         layout                    = take(parse_dock_workspace(data.at("layout").dump()));
         grouped                   = data.value("group_properties", true);
         filtering                 = data.value("show_property_search", false);
+        artboards                 = data.value("artboards", Json::array());
         favorites                 = data.value("favorites", std::set<str> {});
         favorite_properties       = data.value("favorite_properties", std::set<str> {});
         property_table.collapsed  = data.value("collapsed_properties", std::set<str> {});
@@ -520,8 +522,10 @@ namespace StudioProject
                 }
             }
         }
+        const Json artboard_settings = artboards ? Json(artboards->specs) : settings.artboards;
         const auto table = properties->table_state();
-        Json       data  = {
+        Json       data              = {
+            {"artboards",            artboard_settings                                                 },
             {"version",              2                                                                 },
             {"format",               "simple-studio.workspace"                                         },
             {"project",              Path {root.native()}.path()                                       },
