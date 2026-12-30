@@ -185,17 +185,18 @@ component Main { ToggleButton A { Style: "Large"; /* keep */ Hover: "Cool"; } })
         }
         auto      &canvas = **tree;
         const auto before = canvas.text();
-        check(!move_tree_nodes(canvas, {2}, 3, TreeDrop::Inside) && canvas.text() == before, "reject cycles");
-        auto group = move_tree_nodes(canvas, {7, 3, 4}, 6, TreeDrop::Before);
+        check(!move_tree_nodes(canvas, canvas.revision(), {2}, 3, TreeDrop::Inside) && canvas.text() == before,
+              "reject cycles");
+        auto group = move_tree_nodes(canvas, canvas.revision(), {7, 3, 4}, 6, TreeDrop::Before);
         check(group && *group == std::vector<size_t>({4, 5, 6}) && canvas.snapshot()->nodes.at(3).name == "A" &&
                   canvas.snapshot()->nodes.at(4).name.empty() && canvas.snapshot()->nodes.at(5).name == "C" &&
                   canvas.snapshot()->nodes.at(6).name == "B",
               "mixed parent drop keeps anonymous nodes and document order");
-        auto back = move_tree_nodes(canvas, {4, 5, 6}, 2, TreeDrop::Inside);
+        auto back = move_tree_nodes(canvas, canvas.revision(), {4, 5, 6}, 2, TreeDrop::Inside);
         check(back && *back == std::vector<size_t>({3, 4, 5}) && canvas.snapshot()->nodes.at(2).parent == 2 &&
                   canvas.snapshot()->nodes.at(4).name == "C",
               "move back across earlier container");
-        auto nested = move_tree_nodes(canvas, {2, 3}, 6, TreeDrop::After);
+        auto nested = move_tree_nodes(canvas, canvas.revision(), {2, 3}, 6, TreeDrop::After);
         check(nested && *nested == std::vector<size_t>({4}) && canvas.snapshot()->nodes.at(3).name == "Left" &&
                   canvas.text().contains("Keep"),
               "same-parent reorder merges descendants");
@@ -218,22 +219,25 @@ component Main { ToggleButton A { Style: "Large"; /* keep */ Hover: "Cool"; } })
             {3, {66, 49, 40, 30},  {62, 45} }
         };
         using A = CanvasArrange;
-        check(arrange_canvas(doc, items, true, A::Distribute) && doc.text().contains("Canvas.X: 86;") && doc.undo() &&
-                  doc.text() == original,
+        check(arrange_canvas(doc, doc.revision(), items, true, A::Distribute) && doc.text().contains("Canvas.X: 86;") &&
+                  doc.undo() && doc.text() == original,
               "distribute measured widths, subtract margin and undo");
-        check(arrange_canvas(doc, items, false, A::Center) && doc.text().contains("Canvas.Y: 98.5;") &&
+        check(arrange_canvas(doc, doc.revision(), items, false, A::Center) && doc.text().contains("Canvas.Y: 98.5;") &&
                   doc.text().contains("Canvas.Y: 95.5;") && doc.undo() && doc.text() == original,
               "vertical center fractional");
-        check(arrange_canvas(doc, items, true, A::End) && doc.text().contains("Canvas.X: 180;") &&
+        check(arrange_canvas(doc, doc.revision(), items, true, A::End) && doc.text().contains("Canvas.X: 180;") &&
                   doc.text().contains("Canvas.X: 186;") && doc.undo() && doc.text() == original,
               "right aligned");
         std::swap(items[0], items[1]);
-        check(!arrange_canvas(doc, items, true, A::End) && doc.text() == original, "reject negative coordinates");
+        check(!arrange_canvas(doc, doc.revision(), items, true, A::End) && doc.text() == original,
+              "reject negative coordinates");
         items[0].bounds.width = 140;
-        check(!arrange_canvas(doc, items, true, A::Distribute) && doc.text() == original, "reject negative gap");
+        check(!arrange_canvas(doc, doc.revision(), items, true, A::Distribute) && doc.text() == original,
+              "reject negative gap");
         auto bound = UiSourceBuffer::create(
             "component Main { Canvas Root { Panel A {} Panel B { Canvas.X: model.x; } Panel C {} } }");
-        check(bound && !arrange_canvas(**bound, items, true, A::Start) && !(**bound).can_undo(),
+        check(bound && !arrange_canvas(**bound, bound->get()->revision(), items, true, A::Start) &&
+                  !(**bound).can_undo(),
               "protect bound position and roll back siblings");
     }
     auto multi = UiSourceBuffer::create(R"(style Shared { FontSize: 18; }
@@ -368,8 +372,8 @@ component Main { Panel {
         auto                  &doc    = **tracks;
         auto                   source = doc.text();
         std::vector<GridTrack> next {GridTrack::pixels(100), GridTrack::star()};
-        check(!edit_tracks(doc, 1, true, next, 2) && doc.text() == source, "refuse to orphan a child");
-        auto status = edit_tracks(doc, 1, true, next, 1);
+        check(!edit_tracks(doc, doc.revision(), 1, true, next, 2) && doc.text() == source, "refuse to orphan a child");
+        auto status = edit_tracks(doc, doc.revision(), 1, true, next, 1);
         if (!status)
         {
             std::cerr << status.error().message << '\n';
@@ -377,7 +381,7 @@ component Main { Panel {
         check(status && doc.text().contains("Grid.ColumnSpan: 1;") && doc.text().contains("Grid.Column: 1;") &&
                   doc.text().contains("// keep track comment") && doc.undo() && doc.text() == source,
               "delete track maps children and undo");
-        check(edit_tracks(doc, 1, false, {GridTrack::automatic(), GridTrack::star(2)}) &&
+        check(edit_tracks(doc, doc.revision(), 1, false, {GridTrack::automatic(), GridTrack::star(2)}) &&
                   doc.text().contains("auto,2*"),
               "change row units");
     }

@@ -1008,8 +1008,116 @@ namespace StudioProject
         take(dock->set_layout_model({
             LayoutNode {"studio", std::move(layout)}
         }));
-        workspace       = take(DockWorkspace::create(app, window, *dock, "main",
-                                                     {.floating_presentation = DockFloatingPresentation::Overlay}));
+        workspace = take(DockWorkspace::create(app, window, *dock, "main",
+                                               {.floating_presentation = DockFloatingPresentation::Overlay}));
+        documents = std::make_unique<WorkbenchDocuments>(window, *workspace);
+        take(links.add(documents->activated.connect(
+            [this](const str &key)
+            {
+                for (const auto &[id, tab] : tabs)
+                {
+                    if (tab.item->key() == key && active != id)
+                    {
+                        pending.push_back(
+                            [this, id, key]
+                            {
+                                if (tabs.contains(id) && documents->active() == key && active != id)
+                                {
+                                    open(id, {}, true);
+                                }
+                            });
+                        break;
+                    }
+                }
+            })));
+        take(links.add(documents->confirmation_requested.connect(
+            [this](const WorkbenchClosePrompt &prompt)
+            {
+                document_prompt = prompt;
+                for (const auto &[id, tab] : tabs)
+                {
+                    if (tab.item->key() == prompt.key)
+                    {
+                        ask(id);
+                        break;
+                    }
+                }
+            })));
+        take(links.add(documents->closed.connect(
+            [this](const WorkbenchCloseResult &result)
+            {
+                auto found = std::ranges::find_if(tabs,
+                                                  [&](const auto &entry)
+                                                  {
+                                                      return entry.second.key == result.key;
+                                                  });
+                if (found == tabs.end())
+                {
+                    return;
+                }
+                const auto id = found->first;
+                if (result.status)
+                {
+                    removed(id, result.discarded);
+                    if (close_batch)
+                    {
+                        ++batch_closed;
+                    }
+                }
+                else
+                {
+                    if (result.prepared && closing_canvas && active == id &&
+                        closing_canvas->revision == index.files[id].session.document()->revision())
+                    {
+                        sync_design_layout();
+                        window.restore_focus(closing_canvas->focus);
+                    }
+                    if (close_batch)
+                    {
+                        ++batch_kept;
+                    }
+                    note(result.status.error().message);
+                }
+                closing_canvas.reset();
+            })));
+        take(links.add(documents->restored.connect(
+            [this](const WorkbenchRestoreResult &result)
+            {
+                auto preset         = std::exchange(restoring_preset, {});
+                restoring_workspace = false;
+                if (!result.status)
+                {
+                    note("布局恢复失败    " + result.status.error().message);
+                    return;
+                }
+                if (preset)
+                {
+                    select_view(preset->design, preset->full);
+                    sync_panels();
+                    const auto state = take(workspace->snapshot());
+                    if (active && !state.hidden.contains(tabs.at(*active).key))
+                    {
+                        open(*active, {}, !canvas_only);
+                    }
+                    note("已恢复布局预设");
+                    return;
+                }
+                std::vector<str> notes;
+                restore_workspace_views(notes);
+                sync_panels();
+                const auto state     = take(workspace->snapshot());
+                auto       preferred = std::ranges::find(index.files, settings.active, &File::name);
+                if (preferred != index.files.end())
+                {
+                    auto id = size_t(preferred - index.files.begin());
+                    if (tabs.contains(id) && !state.hidden.contains(tabs.at(id).key))
+                    {
+                        open(id, {}, true);
+                    }
+                }
+                update_buttons();
+                note(notes.empty() ? "已恢复工作区" : notes.front());
+            })));
         auto tools_pane = std::make_unique<DockItem>();
         take(tools_pane->set_key("design-tools"));
         take(tools_pane->set_header("控件树与工具箱"));
@@ -1088,25 +1196,14 @@ namespace StudioProject
             {
                 go_to();
             })));
-        take(links.add(dock->selected.connect(
-            [this](const str &key)
-            {
-                for (const auto &[id, tab] : tabs)
-                {
-                    if (tab.item->key() == key)
-                    {
-                        pending.push_back(
-                            [this, selected = id]
-                            {
-                                open(selected, {}, true);
-                            });
-                        break;
-                    }
-                }
-            })));
         take(links.add(window.close_requested.connect(
             [this](WindowCloseRequest &request)
             {
+                if (documents->busy() || close_batch)
+                {
+                    request.reject("文档操作尚未结束，请稍候");
+                    return;
+                }
                 if (candidate_saving())
                 {
                     request.reject("正在保存候选，请稍候");
@@ -1577,16 +1674,15 @@ namespace StudioProject
                         }
                         else
                         {
-                            auto &layout = presets.at(slot);
-                            select_view(layout.design, layout.full);
-                            auto restored = workspace->restore_available(layout.dock);
+                            auto &layout   = presets.at(slot);
+                            auto  restored = documents->restore(layout.dock);
                             if (!restored)
                             {
                                 note(restored.error().message);
                                 return;
                             }
-                            sync_panels();
-                            open(*active, {}, !canvas_only);
+                            restoring_preset = layout;
+                            return;
                         }
                         note(slot + "已" + op);
                      }
@@ -1613,15 +1709,15 @@ namespace StudioProject
                       {
                           return;
                       }
-                      for (auto it = tabs.begin(); it != tabs.end();)
+                      std::vector<size_t> ids;
+                      for (const auto &[id, tab] : tabs)
                       {
-                          const auto &[id, tab] = *it++;
-                          if (id != *active && !tab.pinned && !index.files[id].session.document()->dirty())
+                          if (id != *active)
                           {
-                              remove(id);
+                              ids.push_back(id);
                           }
                       }
-                      note("已保留当前、固定与未保存文档");
+                      close_documents(std::move(ids));
                   });
         tool_item(run_menu, "运行取样", "Ctrl+Shift+F10",
                   [this]
@@ -1878,32 +1974,14 @@ namespace StudioProject
             {
                 toggle_tool_panel(false);
             }
-            auto restored = workspace->restore_available(*settings.layout);
-            sync_panels();
-            const bool tools_active = design_tools.docked && dock->item("design-tools")->visible();
             if (current != index.files.end())
             {
-                open(current - index.files.begin(), {}, true);
+                open(current - index.files.begin());
             }
             else if (!active && !settings.documents.empty())
             {
                 open(0);
             }
-            restoring_workspace = false;
-            if (inspecting && active)
-            {
-                sync_properties(true);
-            }
-            update_buttons();
-            if (tools_active)
-            {
-                take(dock->select("design-tools"));
-            }
-            if (!restored)
-            {
-                restoration_notes.push_back("布局恢复失败    " + restored.error().message);
-            }
-            note(restored ? "已恢复工作区" : "布局恢复失败    " + restored.error().message);
         }
         else
         {
@@ -1915,6 +1993,14 @@ namespace StudioProject
             recent_files = settings.recent;
         }
         if (!settings.file.empty())
+        {
+            restore_workspace_drafts(restoration_notes);
+        }
+        if (settings.layout)
+        {
+            take(documents->restore(*settings.layout));
+        }
+        else
         {
             restore_workspace_views(restoration_notes);
         }
@@ -2666,7 +2752,7 @@ namespace StudioProject
         }
         populate(*outline, std::move(rows));
         take(tab.editor->set_text_presentation(tab.editor->text_revision(), std::move(styles)));
-        take(tab.item->set_header((doc.dirty() ? "•  " : "\ue614  ") + file.name));
+        take(documents->changed(tab.key));
     }
 
     void Workbench::update_buttons()
@@ -2803,32 +2889,80 @@ namespace StudioProject
                     }));
                 take(tab.image->set_source((Path {root.native()} / file.name).path()));
             }
-            tab.edited  = take(editor->changed.connect(
+            tab.edited = take(editor->changed.connect(
                 [this, id](const str &)
                 {
                     active                          = id;
                     index.files[id].editor_revision = index.files[id].session.document()->revision();
                     edited                          = true;
-                    window.invalidate_close_approval();
+                    take(documents->changed(tabs.at(id).key));
                 }));
-            tab.closing = take(pane->close_requested.connect(
-                [this, id](DockCloseRequest &request)
+            tab.key    = key;
+            WorkbenchDocumentSource document_source;
+            document_source.read = [this, id]() -> Result<WorkbenchDocumentState>
+            {
+                const auto &file = index.files[id];
+                const auto &doc  = *file.session.document();
+                return WorkbenchDocumentState {
+                    doc.revision(), (doc.dirty() ? "•  " : "\ue614  ") + file.name, doc.dirty(),
+                    !file.image && (!extraction || (id != extraction->owner && file.name != extraction->relative))};
+            };
+            document_source.save = [this, id](u64 revision) -> Result<std::optional<TaskHandle<void>>>
+            {
+                if (index.files[id].session.document()->revision() != revision)
                 {
-                    if (!index.files[id].present())
-                    {
-                        return;
-                    }
-                    if (request.reason() == DockCloseReason::Hide)
-                    {
-                        request.reject("通过文档会话关闭");
-                        pending.push_back(
-                            [this, id]
-                            {
-                                remove(id);
-                            });
-                    }
-                }));
-            if (auto registered = workspace->register_item(std::move(pane)); !registered)
+                    return std::unexpected(Error {ErrorKind::Stale, "studio.document", 0, "文档版本已变化"});
+                }
+                if (auto saved = save_document(id); !saved)
+                {
+                    return std::unexpected(saved.error());
+                }
+                return std::nullopt;
+            };
+            document_source.prepare_remove = [this, id]() -> Status
+            {
+                if (candidate_saving())
+                {
+                    return std::unexpected(Error {ErrorKind::Conflict, "studio.document", 0, "正在保存候选，请稍候"});
+                }
+                auto &tab = tabs.at(id);
+                if (design_parent != tab.design_slot)
+                {
+                    return {};
+                }
+                closing_canvas = ClosingCanvas {id, index.files[id].session.document()->revision(),
+                                                tab.editor->focused() ? tab.editor->id() : structure->id()};
+                remember_canvas();
+                cancel_drag();
+                if (auto moved = design_parent->move_child(design_surface->id(), *design_storage); !moved)
+                {
+                    return moved;
+                }
+                design_parent = design_storage;
+                return {};
+            };
+            document_source.navigate = [this, id](const WorkbenchSourceRequest &request) -> Status
+            {
+                auto *range = std::get_if<WorkbenchTextLocation>(&request.location);
+                if (!range)
+                {
+                    return std::unexpected(
+                        Error {ErrorKind::Unsupported, "studio.document", 0, "当前文档需要文本位置"});
+                }
+                auto &doc   = *index.files[id].session.document();
+                auto  begin = doc.view_offset(range->begin), end = doc.view_offset(range->end);
+                if (!begin)
+                {
+                    return std::unexpected(begin.error());
+                }
+                if (!end)
+                {
+                    return std::unexpected(end.error());
+                }
+                return tabs.at(id).editor->select({*begin, *end});
+            };
+            if (auto registered = documents->register_document(std::move(pane), std::move(document_source));
+                !registered)
             {
                 note(registered.error().message);
                 return;
@@ -2840,7 +2974,7 @@ namespace StudioProject
         auto &tab = tabs.at(id);
         if (active != id || !tab.item->visible())
         {
-            if (auto result = dock->select(key); !result)
+            if (auto result = documents->activate(key); !result)
             {
                 note(result.error().message);
                 return;
@@ -2934,6 +3068,7 @@ namespace StudioProject
         }
         if (edited)
         {
+            allow_exit = false;
             cancel_inline_text();
             take(selection_path->set_path({}));
             edited = false;
@@ -3005,6 +3140,8 @@ namespace StudioProject
         {
             action();
         }
+        documents->update();
+        advance_close_batch();
         sync_design_layout();
         // Transfer the results component outside docking callbacks, retaining its input state.
         for (auto *panel : {&test_results})
@@ -3360,44 +3497,60 @@ namespace StudioProject
         {
             return;
         }
-        auto &file = index.files[*active];
+        if (auto saved = save_document(*active); !saved)
+        {
+            note(saved.error().message);
+        }
+    }
+
+    Status Workbench::save_document(size_t id)
+    {
+        auto &file = index.files[id];
         if (!file.session.document()->dirty())
         {
-            return;
+            return {};
         }
-        if (tabs.at(*active).editor->buffer().preedit())
+        if (tabs.at(id).editor->buffer().preedit())
         {
-            note("请先完成输入法组合");
-            return;
+            return std::unexpected(Error {ErrorKind::ConfirmationRequired, "studio.document", 0, "请先完成输入法组合"});
         }
         if (file.page() && file.session.document()->error())
         {
-            note(file.name + "    请先修复语法错误，再保存。草稿仍在。");
-            return;
+            return std::unexpected(
+                Error {ErrorKind::Parse, "studio.document", 0, file.name + "    请先修复语法错误，再保存。草稿仍在。"});
         }
         if (file.session.path() ? !StudioProfile::local(root, fs::u8path(file.name))
                                 : fs::weakly_canonical(root / fs::u8path(file.name)) != root / fs::u8path(file.name))
         {
-            note(file.name + "    文件路径已变化，未保存");
-            return;
+            return std::unexpected(
+                Error {ErrorKind::Stale, "studio.document", 0, file.name + "    文件路径已变化，未保存"});
         }
         const auto saved = !file.session.path() ? file.session.save(Path {(root / fs::u8path(file.name)).native()})
                                                 : file.session.save_current();
         if (saved.published())
         {
-            mark_baseline(*active);
-            take(tabs.at(*active).item->set_header("\ue614  " + file.name));
+            mark_baseline(id);
+            take(documents->changed(tabs.at(id).key));
             update_buttons();
             note(file.name + (saved.succeeded() ? "    已保存" : "    已写入，但未确认持久化"));
             schedule_checkpoint(true);
         }
         else
         {
-            note(file.name + "    " +
-                 (saved.error && saved.error->kind == ErrorKind::ExternalModification
-                      ? "检测到外部修改，未覆盖。草稿仍在。"
-                      : "未保存，草稿仍在。" + (saved.error ? saved.error->message : "")));
+            auto error    = saved.error.value_or(Error {ErrorKind::Io, "studio.document", 0, "保存未发布"});
+            error.message = file.name + "    " +
+                            (error.kind == ErrorKind::ExternalModification ? "检测到外部修改，未覆盖。草稿仍在。"
+                                                                           : "未保存，草稿仍在。" + error.message);
+            return std::unexpected(std::move(error));
         }
+        if (!saved.succeeded())
+        {
+            auto error =
+                saved.error.value_or(Error {ErrorKind::DurabilityUncertain, "studio.document", 0, "未确认持久化"});
+            error.message = file.name + "    已写入，但未确认持久化";
+            return std::unexpected(std::move(error));
+        }
+        return {};
     }
 
     void Workbench::ask(std::optional<size_t> tab)
@@ -3443,10 +3596,19 @@ namespace StudioProject
         start_page.reset();
         if (discard_changes && id)
         {
-            remove(*id, true);
+            auto prompt = std::exchange(document_prompt, {});
+            if (prompt)
+            {
+                take(documents->resolve_close(*prompt, WorkbenchCloseDecision::Discard));
+            }
         }
         else
         {
+            auto prompt = std::exchange(document_prompt, {});
+            if (prompt)
+            {
+                take(documents->resolve_close(*prompt, WorkbenchCloseDecision::Cancel));
+            }
             if (active)
             {
                 window.focus(tabs.at(*active).editor->id());
@@ -3455,7 +3617,7 @@ namespace StudioProject
         }
     }
 
-    void Workbench::remove(size_t id, bool discard_changes)
+    void Workbench::remove(size_t id)
     {
         if (candidate_saving())
         {
@@ -3466,25 +3628,15 @@ namespace StudioProject
         {
             return;
         }
+        if (auto requested = documents->request_close(tabs.at(id).key); !requested)
+        {
+            note(requested.error().message);
+        }
+    }
+
+    void Workbench::removed(size_t id, bool discard_changes)
+    {
         auto &file = index.files[id];
-        if (!discard_changes && file.session.document()->dirty())
-        {
-            ask(id);
-            return;
-        }
-        if (design_parent == tabs.at(id).design_slot)
-        {
-            remember_canvas();
-            cancel_drag();
-            window.focus(0);
-            take(design_parent->move_child(design_surface->id(), *design_storage));
-            design_parent = design_storage;
-        }
-        if (auto result = workspace->remove_item(tabs.at(id).item->key()); !result)
-        {
-            note(result.error().message);
-            return;
-        }
         tabs.erase(id);
         inspected.reset();
         std::erase_if(history,
@@ -3547,6 +3699,11 @@ namespace StudioProject
             note("从左侧打开文件");
         }
         update_buttons();
+        pending.push_back(
+            [this]
+            {
+                sync_extraction();
+            });
         if (discard_changes)
         {
             schedule_checkpoint(true);
@@ -3666,29 +3823,36 @@ namespace StudioProject
             note("刷新失败，保留上次快照    " + next.error().message);
             return;
         }
-        while (!tabs.empty())
+        std::vector<size_t> ids;
+        for (auto &[id, tab] : tabs)
         {
-            auto id            = tabs.begin()->first;
-            tabs.at(id).pinned = false;
-            remove(id);
-            if (tabs.contains(id))
-            {
-                return;
-            }
+            tab.pinned = false;
+            take(tab.item->set_can_close(true));
+            ids.push_back(id);
         }
-        if (preview)
-        {
-            stop_preview("项目已重读，按 F7 重新预览");
-        }
-        if (run_session)
-        {
-            stop_run();
-        }
-        design_file.reset();
-        extraction.reset();
-        index = std::move(*next);
-        history.clear();
-        refresh_files();
-        open(0);
+        auto replacement = std::make_shared<Index>(std::move(*next));
+        close_documents(std::move(ids),
+                        [this, replacement]
+                        {
+                            if (!tabs.empty())
+                            {
+                                note("文档未能全部关闭，保留原项目");
+                                return;
+                            }
+                            if (preview)
+                            {
+                                stop_preview("项目已重读，按 F7 重新预览");
+                            }
+                            if (run_session)
+                            {
+                                stop_run();
+                            }
+                            design_file.reset();
+                            extraction.reset();
+                            index = std::move(*replacement);
+                            history.clear();
+                            refresh_files();
+                            open(0);
+                        });
     }
 } // namespace StudioProject

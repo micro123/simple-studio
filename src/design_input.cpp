@@ -449,7 +449,7 @@ namespace StudioProject
                                         auto ids   = std::ranges::find(selected, id) == selected.end()
                                                          ? std::vector<size_t> {id}
                                                          : selected;
-                                        auto moved = move_tree_nodes(*doc, std::move(ids), dest, edge);
+                                        auto moved = move_tree_nodes(*doc, doc->revision(), std::move(ids), dest, edge);
                                         if (!moved)
                                         {
                                             note(moved.error().message);
@@ -1226,7 +1226,7 @@ namespace StudioProject
             before.value             = first;
             after.value              = other;
             auto doc                 = take(projection->candidate(index.files[*active]));
-            if (auto status = edit_tracks(*doc, g.node, g.columns, std::move(next)); !status)
+            if (auto status = edit_tracks(*doc, doc->revision(), g.node, g.columns, std::move(next)); !status)
             {
                 note(status.error().message);
                 return;

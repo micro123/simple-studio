@@ -132,7 +132,7 @@ namespace StudioProject
         tabs.at(id).baseline = digest(index.files[id].session.document()->text());
     }
 
-    void Workbench::restore_workspace_views(std::vector<str> &notes)
+    void Workbench::restore_workspace_drafts(std::vector<str> &notes)
     {
         const auto      path = recovery_file(settings.file);
         std::error_code ec;
@@ -312,7 +312,7 @@ namespace StudioProject
                     auto &doc = *index.files[id].session.document();
                     auto &tab = tabs.at(id);
                     take(tab.editor->set_document_source(index.files[id].session.document()));
-                    take(tab.item->set_header((doc.dirty() ? "•  " : "\ue614  ") + index.files[id].name));
+                    take(documents->changed(tab.key));
                 }
                 if (!additions.empty())
                 {
@@ -334,6 +334,19 @@ namespace StudioProject
                 std::cerr << error.what() << '\n';
             }
         }
+        if (recovery_pending || recovery_blocked)
+        {
+            if (inspecting)
+            {
+                sync_properties(true);
+            }
+            notes.push_back(recovery_blocked ? "草稿恢复冲突，请核对工作区旁的 .recovery 文件，已暂停自动备份"
+                                             : "已恢复未保存草稿，保存前请核对");
+        }
+    }
+
+    void Workbench::restore_workspace_views(std::vector<str> &notes)
+    {
         for (auto &[id, tab] : tabs)
         {
             auto &file = index.files[id];
@@ -366,29 +379,6 @@ namespace StudioProject
         {
             const auto mode = tabs.at(*active).view;
             select_view(mode != Tab::View::Code, mode == Tab::View::Canvas);
-            if (settings.layout)
-            {
-                const auto restored = workspace->restore_available(*settings.layout);
-                if (!restored)
-                {
-                    notes.push_back("布局恢复失败：" + restored.error().message);
-                }
-                sync_panels();
-                // Restored central selection must agree with the authoritative active document.
-                if (auto selected = dock->select(tabs.at(*active).item->key()); !selected)
-                {
-                    notes.push_back("文档页签恢复失败：" + selected.error().message);
-                }
-            }
-        }
-        if (recovery_pending || recovery_blocked)
-        {
-            if (inspecting)
-            {
-                sync_properties(true);
-            }
-            notes.push_back(recovery_blocked ? "草稿恢复冲突，请核对工作区旁的 .recovery 文件，已暂停自动备份"
-                                             : "已恢复未保存草稿，保存前请核对");
         }
     }
 
@@ -523,7 +513,7 @@ namespace StudioProject
             }
         }
         const Json artboard_settings = artboards ? Json(artboards->specs) : settings.artboards;
-        const auto table = properties->table_state();
+        const auto table             = properties->table_state();
         Json       data              = {
             {"artboards",            artboard_settings                                                 },
             {"version",              2                                                                 },

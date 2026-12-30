@@ -19,6 +19,7 @@
 #include <libsimple/native_gui/menu.hpp>
 #include <libsimple/native_gui/messages.hpp>
 #include <libsimple/native_gui/docking.hpp>
+#include <libsimple/native_gui/workbench_documents.hpp>
 #include <libsimple/native_gui/items.hpp>
 #include <libsimple/native_gui/tree.hpp>
 #include <libsimple/native_gui/image.hpp>
@@ -152,9 +153,10 @@ namespace StudioProject
             };
             TextArea     *editor {};
             DockItem     *item {};
+            str           key;
             View          view {View::Canvas};
             Container    *body {}, *design_slot {}, *source {};
-            Connection    edited, closing;
+            Connection    edited;
             str           baseline;
             Point         canvas_scroll {};
             float         canvas_zoom {1};
@@ -303,12 +305,28 @@ namespace StudioProject
             bool         docked {}, attached {};
         };
 
-        ToolPanel                        design_tools, test_results;
-        void                             toggle_tool_panel(bool tools);
-        void                             sync_panels();
-        Button                          *back {}, *save {}, *undo {}, *redo {}, *close {}, *discard {}, *cancel {};
-        std::unique_ptr<DockWorkspace>   workspace;
+        ToolPanel                           design_tools, test_results;
+        void                                toggle_tool_panel(bool tools);
+        void                                sync_panels();
+        Button                             *back {}, *save {}, *undo {}, *redo {}, *close {}, *discard {}, *cancel {};
+        std::unique_ptr<DockWorkspace>      workspace;
+        std::unique_ptr<WorkbenchDocuments> documents;
+        std::optional<WorkbenchClosePrompt> document_prompt;
+        std::deque<size_t>                  close_queue;
+        size_t                              batch_closed {}, batch_kept {};
+        bool                                close_batch {};
+        std::function<void()>               after_close_batch;
+
+        struct ClosingCanvas
+        {
+            size_t file;
+            u64    revision;
+            NodeId focus;
+        };
+
+        std::optional<ClosingCanvas>     closing_canvas;
         std::map<str, Workspace::Preset> presets;
+        std::optional<Workspace::Preset> restoring_preset;
         std::map<size_t, Tab>            tabs;
         std::optional<size_t>            active, closing;
         bool                             exiting {}, allow_exit {}, report {}, report_palette {}, edited {};
@@ -356,6 +374,7 @@ namespace StudioProject
         bool                                        recovery_pending {}, recovery_blocked {};
         void                                        save_workspace(bool checkpoint_drafts);
         void                                        restore_workspace_views(std::vector<str> &notes);
+        void                                        restore_workspace_drafts(std::vector<str> &notes);
         void                                        schedule_checkpoint(bool immediate = false);
         void                                        mark_baseline(size_t id);
         void                                        note(str message);
@@ -625,11 +644,15 @@ namespace StudioProject
         bool save_extraction();
         void design_key(const InputEvent &event);
 
-        void publish();
-        void reload();
-        void ask(std::optional<size_t> tab);
-        void dismiss(bool discard_changes);
-        void remove(size_t id, bool discard_changes = false);
+        void   publish();
+        Status save_document(size_t id);
+        void   reload();
+        void   ask(std::optional<size_t> tab);
+        void   dismiss(bool discard_changes);
+        void   remove(size_t id);
+        void   removed(size_t id, bool discard_changes);
+        void   close_documents(std::vector<size_t> ids, std::function<void()> completed = {});
+        void   advance_close_batch();
 
     public:
         std::optional<bool> start_page;

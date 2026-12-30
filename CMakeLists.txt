@@ -5,6 +5,10 @@ project(
   LANGUAGES C CXX)
 include(GNUInstallDirs)
 include(CTest)
+set(STUDIO_WINDOWS_UI_PYTHON
+    ""
+    CACHE FILEPATH
+          "Python with pywin32 and Pillow for isolated Windows UI regression")
 
 set(studio_default_source "")
 if(NOT libsimple_DIR
@@ -96,6 +100,32 @@ function(studio_executable name)
                              ${STUDIO_RUNTIME_DIRS})
   endif()
 endfunction()
+
+if(BUILD_TESTING
+   AND WIN32
+   AND STUDIO_WINDOWS_UI_PYTHON
+   AND STUDIO_LIBSIMPLE_SOURCE_DIR)
+  add_test(
+    NAME studio_workbench_documents_windows
+    COMMAND
+      "${STUDIO_WINDOWS_UI_PYTHON}" -B
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/isolated_win32.py"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/workbench_documents_windows.py"
+      "$<TARGET_FILE_DIR:simple-studio>"
+      "$<TARGET_FILE:libsimple_native_devtools>"
+      "${CMAKE_CURRENT_BINARY_DIR}/workbench-ui")
+  set_tests_properties(
+    studio_workbench_documents_windows
+    PROPERTIES
+      ENVIRONMENT
+      "PYTHONPATH=${STUDIO_LIBSIMPLE_SOURCE_DIR}/tools/automation;PYTHONUTF8=1"
+      ENVIRONMENT_MODIFICATION
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:simple-studio>"
+      RUN_SERIAL
+      TRUE
+      TIMEOUT
+      240)
+endif()
 
 find_package(nlohmann_json 3.12 CONFIG REQUIRED)
 studio_executable(

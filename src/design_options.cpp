@@ -1069,7 +1069,9 @@ namespace StudioProject
                                     [this, items, horizontal, mode]
                                     {
                                         auto doc = take(projection->candidate(index.files[*active]));
-                                        if (auto result = arrange_canvas(*doc, items, horizontal, mode); !result)
+                                        if (auto result =
+                                                arrange_canvas(*doc, doc->revision(), items, horizontal, mode);
+                                            !result)
                                         {
                                             note(result.error().message);
                                             return;
@@ -1121,8 +1123,9 @@ namespace StudioProject
                                 next[slot].unit  = track->unit;
                                 next[slot].value = track->value;
                             }
-                            auto doc    = take(projection->candidate(index.files[*active]));
-                            auto status = edit_tracks(*doc, design_node, columns, std::move(next), removed);
+                            auto doc = take(projection->candidate(index.files[*active]));
+                            auto status =
+                                edit_tracks(*doc, doc->revision(), design_node, columns, std::move(next), removed);
                             if (!status)
                             {
                                 note(status.error().message);
@@ -2172,8 +2175,11 @@ namespace StudioProject
             note(kind == Options::Components ? "没有可定位的组件实例" : "没有可用描述");
             return;
         }
-        auto selection = design_node;
-        auto revision  = design_revision;
+        const auto file      = *active;
+        const auto document  = index.files[file].session.document();
+        const auto selection = selected;
+        const auto node      = design_node;
+        const auto revision  = design_revision;
         // Numeric keys are local to this action list. A previous palette may use the same key.
         take(palette->set_source({}, {}));
         take(palette->set_source(
@@ -2181,15 +2187,20 @@ namespace StudioProject
             {
                 return options;
             },
-            [this, selection, revision, actions = std::move(actions)](const str &id) -> Status
+            [this, file, document, selection, node, revision, actions = std::move(actions)](const str &id) -> Status
             {
                 auto action = actions.at(std::stoul(id));
                 pending.push_back(
-                    [this, selection, revision, action]
+                    [this, file, document, selection, node, revision, action]
                     {
-                        if (current_design() && design_node == selection && design_revision == revision && action)
+                        if (current_design() && active == file && index.files[file].session.document() == document &&
+                            selected == selection && design_node == node && design_revision == revision && action)
                         {
                             action();
+                        }
+                        else
+                        {
+                            note("原文档、选区或版本已变化，未应用工具结果，请重新打开工具");
                         }
                     });
                 return {};

@@ -2,6 +2,7 @@
 #include "project.hpp"
 #include <libsimple/native_gui/ui_document.hpp>
 #include <libsimple/native_gui/ui_catalog.hpp>
+#include <libsimple/native_gui/source_design.hpp>
 
 namespace StudioProject
 {
@@ -88,37 +89,8 @@ namespace StudioProject
           {{"TextBlock", {{"Text", "\"标题\""}, {"FontSize", "20"}}}, {"TextBlock", {{"Text", "\"说明文字\""}}}}}}
     };
 
-    enum class TreeDrop
-    {
-        Before,
-        Inside,
-        After
-    };
-    // Operates on an unpublished candidate. Return the moved roots after reindexing.
-    Result<std::vector<size_t>> move_tree_nodes(UiSourceBuffer &doc, std::vector<size_t> ids, size_t target,
-                                                TreeDrop edge);
-    Result<size_t>              place_node(UiSourceBuffer &doc, size_t moving, const Placement &, const str &type);
-    Status                      replace_source(UiSourceBuffer &doc, u64 revision, const str &text);
-
-    enum class CanvasArrange
-    {
-        Start,
-        Center,
-        End,
-        Distribute
-    };
-
-    struct CanvasItem
-    {
-        size_t node;
-        Rect   bounds; // Measured border box in the parent canvas, in dp.
-        Point  offset; // Canvas.X/Y, before margin.
-    };
-
-    Status arrange_canvas(UiSourceBuffer &doc, std::vector<CanvasItem> items, bool horizontal, CanvasArrange mode);
-
-    Status edit_tracks(UiSourceBuffer &doc, size_t grid, bool columns, std::vector<GridTrack> tracks,
-                       std::optional<size_t> removed = {});
+    Result<size_t> place_node(UiSourceBuffer &doc, size_t moving, const Placement &, const str &type);
+    Status         replace_source(UiSourceBuffer &doc, u64 revision, const str &text);
 
     struct Extraction
     {

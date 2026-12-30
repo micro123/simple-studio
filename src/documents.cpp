@@ -341,20 +341,57 @@ namespace StudioProject
                 ids.push_back(id);
             }
         }
-        size_t kept = 0;
-        for (auto id : ids)
+        close_documents(std::move(ids));
+    }
+
+    void Workbench::close_documents(std::vector<size_t> ids, std::function<void()> completed)
+    {
+        if (documents->busy() || close_batch)
         {
+            note("文档操作尚未结束，请稍候");
+            return;
+        }
+        close_queue.assign(ids.begin(), ids.end());
+        batch_closed = batch_kept = 0;
+        close_batch               = true;
+        after_close_batch         = std::move(completed);
+        advance_close_batch();
+    }
+
+    void Workbench::advance_close_batch()
+    {
+        if (!close_batch || documents->busy())
+        {
+            return;
+        }
+        while (!close_queue.empty())
+        {
+            auto id = close_queue.front();
+            close_queue.pop_front();
+            if (!tabs.contains(id))
+            {
+                continue;
+            }
             if (tabs.at(id).pinned || index.files[id].session.document()->dirty())
             {
-                ++kept;
+                ++batch_kept;
+                continue;
             }
-            else
+            auto requested = documents->request_close(tabs.at(id).key);
+            if (requested)
             {
-                remove(id);
+                return;
             }
+            ++batch_kept;
         }
-        note(std::format("关闭 {} 项，保留固定或未保存文档 {} 项", ids.size() - kept, kept));
+        close_batch = false;
+        note(std::format("关闭 {} 项，保留固定、未保存或未能关闭文档 {} 项", batch_closed, batch_kept));
         schedule_checkpoint();
+        auto completed = std::exchange(after_close_batch, {});
+        if (completed)
+        {
+            completed();
+        }
     }
 
     void Workbench::disk_changes(bool reload)
@@ -511,9 +548,19 @@ namespace StudioProject
             }
             start = end + 1;
         }
-        open(file - index.files.begin(),
-             UiSourceRange {start, std::min(text.size(), text.find_first_of("\r\n", start))}, true);
-        note(issue.message.substr(0, issue.message.find('\n')));
+        const auto id = size_t(file - index.files.begin());
+        open(id, {}, true);
+        if (!tabs.contains(id))
+        {
+            return;
+        }
+        auto located = documents->navigate({
+            tabs.at(id).key,
+            issue.version,
+            WorkbenchTextLocation {start, std::min(text.size(), text.find_first_of("\r\n", start))},
+            {}
+        });
+        note(located ? issue.message.substr(0, issue.message.find('\n')) : located.error().message);
     }
 
     std::vector<Workbench::Issue> Workbench::current_issues() const
@@ -891,30 +938,13 @@ namespace StudioProject
             note("文档已修改，保留选区");
             return;
         }
-        auto  &text  = doc.text();
-        size_t start = 0;
-        for (size_t i = 1; i < line; ++i)
-        {
-            auto end = text.find('\n', start);
-            if (end == str::npos)
-            {
-                return;
-            }
-            start = end + 1;
-        }
-        const auto target = *active;
-        const auto end    = std::min(text.find_first_of("\r\n", start), text.size());
-        // Apply the selection after the dock has attached and focused the new editor.
+        const Issue issue {"来源", name, summary, line, index.files[*active].session.document(), doc.revision()};
+        // The owned diagnostic path performs the byte conversion and versioned navigation once.
         pending.push_back(
-            [this, target, start, end, summary, revision = doc.revision()]
+            [this, issue]
             {
-                if (active == target && index.files[target].session.document()->revision() == revision)
-                {
-                    open(target, UiSourceRange {start, end}, true);
-                    note(summary);
-                }
+                locate_issue(issue);
             });
-        window.request_redraw();
     }
 
     void Workbench::poll_debug()
