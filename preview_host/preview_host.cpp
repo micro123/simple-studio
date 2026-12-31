@@ -1,3 +1,6 @@
+#ifdef STUDIO_MARKDOWN_VIEW
+#include <libsimple/native_gui/markdown_view.hpp>
+#endif
 #include "preview_host.hpp"
 #include "canvas_session.hpp"
 #include "canvas_texture.hpp"
@@ -75,6 +78,9 @@ try
     }
     const auto source = take(StudioSource::resolve(snapshot, Path {(snapshot / entry).native()}));
     take(register_gpu_controls());
+#ifdef STUDIO_MARKDOWN_VIEW
+    take(register_markdown_view());
+#endif
     take(register_preview_models());
     auto document = take(UiDocument::load(Path {source.native()}));
     auto frozen   = take(document.freeze_imports(

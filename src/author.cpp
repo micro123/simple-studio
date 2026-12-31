@@ -1,3 +1,6 @@
+#ifdef STUDIO_MARKDOWN_VIEW
+#include <libsimple/native_gui/markdown_view.hpp>
+#endif
 #include <libsimple/native_gui/ui_document.hpp>
 #include "widgets.hpp"
 #include "assistant_ipc.hpp"
@@ -14,6 +17,9 @@ int main()
 try
 {
     take(register_ui_controls());
+#ifdef STUDIO_MARKDOWN_VIEW
+    take(register_markdown_view());
+#endif
     auto types = TypeDB::instance().snapshot();
     Json request;
     std::cin >> request;

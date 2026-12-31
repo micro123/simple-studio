@@ -1,3 +1,6 @@
+#ifdef STUDIO_MARKDOWN_VIEW
+#include <libsimple/native_gui/markdown_view.hpp>
+#endif
 #include <libsimple/core/event/connection_group.hpp>
 #include <libsimple/core/execution/task_scope.hpp>
 #include <libsimple/native_gui/fluent.hpp>
@@ -1724,6 +1727,9 @@ try
             return 2;
         }
         take(register_gpu_controls());
+#ifdef STUDIO_MARKDOWN_VIEW
+        take(register_markdown_view());
+#endif
         StudioProject::AssistantRuntime *assistant_context {};
 #ifdef STUDIO_ASSISTANT_BROWSER
         StudioProject::AssistantRuntime assistant_runtime(argc, argv);
@@ -1868,6 +1874,9 @@ try
             return 2;
         }
         take(register_ui_controls());
+#ifdef STUDIO_MARKDOWN_VIEW
+        take(register_markdown_view());
+#endif
     }
     ApplicationOptions options;
     options.window.title                    = "Simple Studio";

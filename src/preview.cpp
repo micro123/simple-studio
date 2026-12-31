@@ -1,3 +1,6 @@
+#ifdef STUDIO_MARKDOWN_VIEW
+#include <libsimple/native_gui/markdown_view.hpp>
+#endif
 #include "profile.hpp"
 #include "preview.hpp"
 #include "widgets.hpp"
@@ -941,6 +944,9 @@ int run_preview(const std::string &file, bool light, bool verbose, const std::st
                 const std::string &baseline, bool snapshot_only, bool empty_items)
 {
     take(register_ui_controls());
+#ifdef STUDIO_MARKDOWN_VIEW
+    take(register_markdown_view());
+#endif
     take(register_preview_models());
     auto plan     = load_plan(fs::u8path(file), empty_items);
     plan.output   = fs::u8path(output);

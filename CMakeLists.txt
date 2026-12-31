@@ -644,7 +644,23 @@ endif()
 studio_executable(studio-author src/author.cpp)
 target_link_libraries(studio-author PRIVATE nlohmann_json::nlohmann_json
                                             libsimple::ipc libsimple::crypto)
+if(STUDIO_NATIVE_ASSISTANT)
+  foreach(target IN ITEMS simple-studio studio-author studio-preview-host)
+    target_compile_definitions(${target} PRIVATE STUDIO_MARKDOWN_VIEW=1)
+    target_link_libraries(${target} PRIVATE libsimple::native_gui_markdown)
+  endforeach()
+endif()
 add_dependencies(simple-studio studio-author)
+if(BUILD_TESTING AND STUDIO_NATIVE_ASSISTANT AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+   AND NOT CMAKE_CROSSCOMPILING AND (LIBSIMPLE_PLATFORM_X11 OR TARGET PkgConfig::PLATFORM_X11))
+  add_test(
+    NAME studio_markdown_page
+    COMMAND xvfb-run -a -s "-screen 0 1660x1030x24" "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/markdown_page.py"
+            "$<TARGET_FILE:simple-studio>" "$<TARGET_FILE:studio-author>"
+            "$<TARGET_FILE:simple-studio-preview>")
+  set_tests_properties(studio_markdown_page PROPERTIES TIMEOUT 60)
+endif()
 if(STUDIO_LIBSIMPLE_SOURCE_DIR AND (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
                                    ))
   # Export the actual build tree locations for the standalone example builds.

@@ -64,6 +64,23 @@ ctest --test-dir build --output-on-failure
 
 在 Windows 上使用 MSVC 时，如果依赖的 DLL 分布在不同目录，可在配置时传入 `"-DSTUDIO_RUNTIME_DIRS=<目录一>;<目录二>"`。构建使用框架的运行时部署函数查找依赖。工作台需要框架的 `UiSourceSnapshot::imports`、`UiSourceNode::type_range`、`TextArea::set_retain_selection_on_blur` 和 `UiSourceBuffer::discard_changes`，请一起重建框架和 Studio。
 
+## 使用 MarkdownView
+
+启用原生助手的 Studio 已在工作台、页面分析、批量预览与内置预览宿主中注册 `MarkdownView`。例如在帮助页面中使用以下控件。
+
+```text
+component Main {
+    MarkdownView Help {
+        Padding: 16;
+        Markdown: "# 采样设置\n\n按下 **Run** 开始采集。";
+        WrapCode: true;
+        SyntaxHighlight: true;
+    }
+}
+```
+
+独立应用和自定义预览宿主需链接 `libsimple::native_gui_markdown`，在创建页面前调用并检查 `Simple::NativeGui::register_markdown_view()`。仅在 Studio 预览成功不会改变目标应用的依赖。内置预览与助手不自动加载图片，不执行围栏内容。自有应用可通过 C++ 的 `MarkdownOptions` 显式提供已授权的静态图片及数据预览。
+
 ## 项目与多文档编辑
 
 从相对于项目目录的一个页面开始，无需启动目标进程。
