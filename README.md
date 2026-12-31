@@ -6,7 +6,7 @@ Simple Studio 是面向 libsimple NativeGui 的桌面开发工作台。可以编
 
 | 想完成的工作 | 从这里开始 |
 | --- | --- |
-| 右键询问助手或按 Ctrl+Alt+H，查询 SDK、选区、跨页引用和运行诊断，审阅并确认项目修改 | [Studio 助手与 Responses 配置](docs/assistant.md)、[上游配置模板](examples/agent.example.json) |
+| 右键询问助手或按 Ctrl+Alt+H，查看当前选区和本地手册。项目修改审阅、跨页查询与运行诊断使用旧版构建 | [Studio 助手与 Responses 配置](docs/assistant.md)、[上游配置模板](examples/agent.example.json) |
 | 在设计器生成绑定表单、列表与图表，编辑表达式和事件 | [M45 数据模型与复杂绑定](docs/m45-windows.md) |
 | 使用语言服务、修复组件导入并预览跨页重命名 | [M46 多语言编辑与代码智能](docs/m46-windows.md) |
 | 单步调试 Python 和 Lua 动作，查看运行控件和问题位置 | [M47 一体化调试](docs/m47-windows.md) |
@@ -52,7 +52,7 @@ python3 -B tools/studio_project.py center
 
 以下命令从本仓库根目录执行。准备 CMake 3.24 以上、Ninja、支持 C++23 的编译器、libclang、nlohmann_json 3.12 以上的 CMake 配置包和框架的 NativeGui 构建依赖。预览快照使用框架的 image 与 crypto 模块，需具备对应的 PNG 和 OpenSSL 构建依赖。Linux X11 联调测试还需 Python 3、Xvfb、xvfb-run、xauth、xdotool、xrdb、xrandr 和 xclip。
 
-Linux 助手面板使用原版 CEF SDK，配置时还需在下面的 CMake 命令末尾追加 `-DCEF_ROOT=/path/to/cef_binary`，详见[助手说明](docs/assistant.md)。
+默认使用 C++ 原生助手。构建需安装 md4c 开发库和支持 SQLite FTS5 的 Python 3。Linux 仅在选用旧版助手时需要追加 `-DSTUDIO_NATIVE_ASSISTANT=OFF -DCEF_ROOT=/path/to/cef_binary`。详见[助手说明](docs/assistant.md)。
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release

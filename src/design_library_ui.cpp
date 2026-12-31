@@ -77,7 +77,7 @@ namespace StudioProject
             take(ui.dialog->set_cancel_text("返回设计"));
             take(ui.dialog->set_options(
                 {.mode = OverlayMode::Popup, .placement = OverlayPlacement::Centered, .dismiss_on_outside = false}));
-            take(ui.dialog->set_layout({.width = 1000, .max_height = 760, .padding = 16}));
+            take(ui.dialog->set_layout({.width = 1000, .padding = 16, .max_height = 760}));
             take(ui.dialog->set_style({.foreground = colors.text,
                                        .background = colors.surface,
                                        .border     = colors.border,

@@ -1,5 +1,17 @@
 # Studio 助手与本地 Agent
 
+## 默认的进程内助手
+
+源码联编默认启用 `STUDIO_NATIVE_ASSISTANT=ON`。安装 SDK 接入时要求 `assistant_native_gui` 组件。需安装 md4c 开发库，构建机的 Python 3 需支持 SQLite FTS5。部署时保留安装树的 bin、lib、手册及运行依赖。助手问答和检索直接在 Studio 内运行，无需 CEF、WebView2 或 Python 助手服务。Studio 的脚本、项目工具仍有自己的依赖。
+
+- 按 **Ctrl+Alt+H** 打开。右键控件、属性、工具箱或源码，选择 **询问 Studio 助手** 预填问题，检查后点击 **发送** 或按 **Ctrl+Enter**。普通回车换行。点击面板建议会将问题加入草稿。发送后原位置切换成 **停止**。**直接提问** 立即发送，保留已有草稿。仅打开和预填不会联网。
+- 输入关键词后点 **查手册** 离线搜索，点击结果阅读。**历史** 返回当前页面的最近 16 轮。已有旧版历史时 **旧记录** 只读显示当前项目最近 16 轮，不带入新请求。新记录写入项目对应状态目录的 `native.sqlite`。
+- 对话会发送问题、预算内历史、选中对象摘要、匹配的手册片段和模型实际调用的工具结果。源码选区仅通过源码菜单关联，最多 8192 字节，模型调用 studio_selection 才能读取。此工具在 UI 线程核对编辑版本，选区内容可能含未保存修改。切换对象或编辑后请重新选择。不要授权包含敏感内容的选区。
+- 在 **供应商设置** 中填写服务。两种构建共用下文的 [agent.json 格式](#使用-agentjson)，也可通过 `STUDIO_AGENT_CONFIG` 指定绝对路径。原生助手在每轮准备时读取配置，界面显示等待、工具和完成状态。点击 **刷新** 会停止本轮并重新加载本地资料。修改环境变量后请重启 Studio。
+- 产品清单与提示词在 `assistant/profile.json`、`assistant/system.md`。基础包从快速指南、README、模板与示例生成。NativeGui 指南与示例单独打包。扩展模块交付 `bin/modules/<模块>/assistant/[可选包名]/knowledge.json` 和同目录的 `knowledge.sqlite`，应用 ID 为 `simple-studio`。安装、升级或移除后点击 **刷新**。旧引用失效时会提示，不会打开其他同编号章节。
+
+本版开放手册和选区只读工具。若工作流需要完整工程诊断、图片输入、写入审阅、长上下文自动压缩或旧版 MCP 适配，配置 `-DSTUDIO_NATIVE_ASSISTANT=OFF`。下面各节描述该可选构建。两者共用供应商配置格式，服务重启、日志和网页交互说明只适用于旧版。
+
 ## Linux 源码联编
 
 在 Linux 桌面上与同级 libsimple 源码联编时，构建 `simple-studio` 会同时生成 `simple-agent`、`simple-agent.d/` 和 `studio-knowledge.sqlite`。安装到其他目录时请保留完整的 bin 和 lib 目录，安装包使用系统的 `/usr/bin/python3`，需要安装 `markdown-it-py`。

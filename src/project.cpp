@@ -4,7 +4,9 @@
 #include "artboards.hpp"
 #include "design_library.hpp"
 #include "assistant_configuration.hpp"
-#ifdef STUDIO_ASSISTANT_BROWSER
+#ifdef STUDIO_NATIVE_ASSISTANT
+#include "native_assistant.hpp"
+#elif defined(STUDIO_ASSISTANT_BROWSER)
 #include "assistant_panel.hpp"
 #endif
 #include "source.hpp"
@@ -914,16 +916,17 @@ namespace StudioProject
         auto ask_menu = [&](const char *name, Control *control, str prompt, bool project = false)
         {
             auto *menu = dynamic_cast<ContextMenu *>(shell->named(name));
+            const bool source_selection = std::string_view(name).compare("SourceAsk") == 0;
             auto  item = std::make_unique<MenuItem>();
             take(item->set_text("询问 Studio 助手"));
             take(item->header().set_style({.foreground = colors.text, .background = colors.surface}));
             take(links.add(item->clicked.connect(
-                [this, prompt, project]
+                [this, prompt, project, source_selection]
                 {
                     pending.push_back(
-                        [this, prompt, project]
+                        [this, prompt, project, source_selection]
                         {
-                            ask_assistant(prompt, project);
+                            ask_assistant(prompt, project, false, source_selection);
                         });
                 })));
             if (control == properties)
@@ -953,6 +956,21 @@ namespace StudioProject
                     })));
             }
             take(menu->append_item(std::move(item)));
+#ifdef STUDIO_NATIVE_ASSISTANT
+            auto direct = std::make_unique<MenuItem>();
+            take(direct->set_text(source_selection ? "直接提问 · 发送源码选区" : "直接提问 · 发送当前上下文"));
+            take(direct->header().set_style({.foreground = colors.text, .background = colors.surface}));
+            take(links.add(direct->clicked.connect(
+                [this, prompt, project, source_selection]
+                {
+                    pending.push_back(
+                        [this, prompt, project, source_selection]
+                        {
+                            ask_assistant(prompt, project, true, source_selection);
+                        });
+                })));
+            take(menu->append_item(std::move(direct)));
+#endif
             if (control)
             {
                 take(menu->attach_to(*control));
@@ -1127,7 +1145,18 @@ namespace StudioProject
         take(design_tools.slot->move_child(design_tools.content->id(), *design_tools.destination));
         take(workspace->move("main", {"design-tools"}, "main", {.group = "files"}, workspace->revision()));
         take(workspace->hide("main", {"design-tools"}));
-#ifdef STUDIO_ASSISTANT_BROWSER
+#ifdef STUDIO_NATIVE_ASSISTANT
+        native_assistant = std::make_unique<NativeAssistant>(
+            app, window, *workspace, colors, entry.empty() ? Workspace::state_dir() / "assistant-home" : root,
+            [this]
+            {
+                configure_assistant();
+            },
+            [this]
+            {
+                restart_assistant();
+            });
+#elif defined(STUDIO_ASSISTANT_BROWSER)
         assistant_panel = std::make_unique<AssistantPanel>(
             app, window, *workspace, *assistant_runtime,
             [this]
@@ -2432,7 +2461,7 @@ namespace StudioProject
         note("项目中心    打开、创建与最近项目");
     }
 
-    void Workbench::ask_assistant(str prompt, bool project)
+    void Workbench::ask_assistant(str prompt, bool project, bool send, bool source_selection)
     {
 #ifdef STUDIO_PROJECT_TOOL
         nlohmann::json context = nlohmann::json::object();
@@ -2530,6 +2559,29 @@ namespace StudioProject
             context["name"] = "";
             prompt          = "工具箱中的 " + type + " 如何使用？请给出示例。";
         }
+#ifdef STUDIO_NATIVE_ASSISTANT
+        std::shared_ptr<UiSourceBuffer> document;
+        if (active && !project && index.files[*active].page())
+        {
+            document = index.files[*active].session.document();
+            if (source_selection && tabs.contains(*active))
+            {
+                auto selection = tabs.at(*active).editor->buffer().selection();
+                auto first     = document->raw_offset(std::min(selection.anchor, selection.caret));
+                auto last      = document->raw_offset(std::max(selection.anchor, selection.caret));
+                if (first && last && *last > *first && *last - *first > 8192)
+                {
+                    note("源码选区超过 8192 字节，请缩小范围");
+                    return;
+                }
+                if (first && last && *last > *first)
+                {
+                    context["selection"] = document->text().substr(*first, *last - *first);
+                }
+            }
+        }
+        native_assistant->open(context, std::move(document), std::move(prompt), send);
+#else
         context["prompt"]        = prompt;
         // The project center has no project. Never inspect the process working directory.
         const auto &project_root = entry.empty() ? Workspace::state_dir() / "assistant-home" : root;
@@ -2548,13 +2600,16 @@ namespace StudioProject
         launch_assistant(std::move(options), std::move(message));
 #endif
 #endif
+#endif
     }
 
     Workbench::~Workbench()
     {
         design_library_ui.reset();
         candidate_review.reset();
-#ifdef STUDIO_ASSISTANT_BROWSER
+#ifdef STUDIO_NATIVE_ASSISTANT
+        native_assistant.reset();
+#elif defined(STUDIO_ASSISTANT_BROWSER)
         assistant_panel.reset();
 #endif
         if (assistant_process)
@@ -3050,7 +3105,12 @@ namespace StudioProject
         poll_design_library();
         sync_candidate_documents();
         sync_project_files();
-#ifdef STUDIO_ASSISTANT_BROWSER
+#ifdef STUDIO_NATIVE_ASSISTANT
+        if (native_assistant)
+        {
+            native_assistant->update();
+        }
+#elif defined(STUDIO_ASSISTANT_BROWSER)
         assistant_panel->update();
 #endif
         if (std::exchange(preview_retarget, false))

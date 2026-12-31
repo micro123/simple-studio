@@ -10,6 +10,7 @@ set(STUDIO_WINDOWS_UI_PYTHON
     CACHE FILEPATH
           "Python with pywin32 and Pillow for isolated Windows UI regression")
 
+option(STUDIO_NATIVE_ASSISTANT "Use the in-process C++ assistant instead of the browser" ON)
 set(studio_default_source "")
 if(NOT libsimple_DIR
    AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../libsimple/CMakeLists.txt")
@@ -19,13 +20,18 @@ set(STUDIO_LIBSIMPLE_SOURCE_DIR
     "${studio_default_source}"
     CACHE PATH "libsimple checkout, or empty to consume an installed SDK")
 if(STUDIO_LIBSIMPLE_SOURCE_DIR)
-  if(WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING))
+  if(STUDIO_NATIVE_ASSISTANT)
+    set(LIBSIMPLE_BUILD_ASSISTANT_NATIVE_GUI ON)
+  elseif(WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING))
     set(LIBSIMPLE_BUILD_ASSISTANT ON)
   endif()
   if(WIN32)
     set(LIBSIMPLE_HOST_RUNTIME_DIRS ${STUDIO_RUNTIME_DIRS})
   endif()
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(STUDIO_NATIVE_ASSISTANT)
+    set(LIBSIMPLE_BUILD_NATIVE_GUI_CEF OFF)
+    set(LIBSIMPLE_BUILD_NATIVE_GUI_WEBVIEW2 OFF)
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(LIBSIMPLE_BUILD_NATIVE_GUI_CEF ON)
   elseif(WIN32)
     set(LIBSIMPLE_BUILD_NATIVE_GUI_WEBVIEW2 ON)
@@ -43,7 +49,9 @@ if(STUDIO_LIBSIMPLE_SOURCE_DIR)
 else()
   set(studio_components native_gui native_gui_gpu native_gui_script image
                         Crypto)
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(STUDIO_NATIVE_ASSISTANT)
+    list(APPEND studio_components assistant_native_gui)
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND studio_components native_gui_cef)
   elseif(WIN32)
     list(APPEND studio_components native_gui_webview2)
@@ -167,7 +175,27 @@ studio_executable(
   src/project_properties.cpp
   src/property_panel.cpp
   src/project_run.cpp)
-include(cmake/StudioAssistantCef.cmake)
+if(STUDIO_NATIVE_ASSISTANT)
+  target_compile_definitions(simple-studio PRIVATE STUDIO_NATIVE_ASSISTANT=1)
+  target_sources(simple-studio PRIVATE src/native_assistant.cpp)
+  target_link_libraries(simple-studio PRIVATE libsimple::assistant_native_gui)
+  libsimple_install_assistant_profile(TARGET simple-studio DIRECTORY assistant
+    EXTRA_DOCS README.md templates examples)
+  if(STUDIO_LIBSIMPLE_SOURCE_DIR)
+    if(BUILD_TESTING)
+      add_subdirectory("${STUDIO_LIBSIMPLE_SOURCE_DIR}/tests/assistant_runtime" assistant-check)
+    endif()
+    file(GLOB sdk_guides CONFIGURE_DEPENDS "${STUDIO_LIBSIMPLE_SOURCE_DIR}/docs/guides/native-gui*.md")
+    libsimple_install_knowledge(TARGET simple-studio APP_ID simple-studio MODULE_ID native-gui
+      DIRECTORY "${STUDIO_LIBSIMPLE_SOURCE_DIR}/examples/native_gui"
+      EXTRA_DOCS ${sdk_guides})
+  elseif(libsimple_NATIVE_GUI_HANDBOOK)
+    libsimple_install_knowledge(TARGET simple-studio APP_ID simple-studio MODULE_ID native-gui
+      DIRECTORY "${libsimple_NATIVE_GUI_HANDBOOK}")
+  endif()
+else()
+  include(cmake/StudioAssistantCef.cmake)
+endif()
 # profile.hpp returns JSON by value. Every caller in a binary must agree on its
 # layout.
 target_compile_definitions(simple-studio PRIVATE JSON_DIAGNOSTIC_POSITIONS=1)
@@ -253,7 +281,7 @@ target_link_libraries(
 set_target_properties(
   simple-studio simple-studio-preview
   PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(NOT STUDIO_NATIVE_ASSISTANT AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set_property(
     TARGET simple-studio
     APPEND
@@ -325,6 +353,7 @@ else()
     canvas_support
     node_graph_support
     dep_avoid
+    sqlite
     agent_provider
     agent_bridge
     agent
@@ -659,7 +688,7 @@ endif()
 studio_executable(studio-script-editor src/script_editor.cpp)
 target_link_libraries(studio-script-editor PRIVATE nlohmann_json::nlohmann_json)
 add_dependencies(simple-studio studio-script-editor)
-if(TARGET studio-script-examples OR TARGET libsimple::assistant)
+if(STUDIO_NATIVE_ASSISTANT OR TARGET studio-script-examples OR TARGET libsimple::assistant)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   target_compile_definitions(
     simple-studio
@@ -784,8 +813,8 @@ if(TARGET studio-benchmark)
                        PROPERTIES RESOURCE_LOCK studio_x11 TIMEOUT 240)
 endif()
 
-if(TARGET libsimple::assistant AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux"
-                                              AND STUDIO_LIBSIMPLE_SOURCE_DIR)))
+if(STUDIO_NATIVE_ASSISTANT OR (TARGET libsimple::assistant AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux"
+                                              AND STUDIO_LIBSIMPLE_SOURCE_DIR))))
   if(STUDIO_LIBSIMPLE_SOURCE_DIR)
     set(studio_agent_app
         "${STUDIO_LIBSIMPLE_SOURCE_DIR}/tools/simple-agent/app")
@@ -817,73 +846,78 @@ if(TARGET libsimple::assistant AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux"
         "${studio_sdk_bin}/../share/libsimple/automation/native_gui_automation.py"
       DESTINATION bin/tools)
   endif()
-  if(WIN32)
-    add_custom_target(
-      studio-assistant
-      COMMAND
-        ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:libsimple::assistant>" "$<TARGET_FILE_DIR:simple-studio>"
-      COMMAND ${CMAKE_COMMAND} -E copy_directory "${studio_agent_app}"
-              "$<TARGET_FILE_DIR:simple-studio>/simple-agent/app"
-      DEPENDS libsimple::assistant
-      VERBATIM)
-    add_dependencies(simple-studio studio-assistant)
-    install(PROGRAMS "$<TARGET_FILE:libsimple::assistant>" DESTINATION bin)
-    install(
-      DIRECTORY "$<TARGET_FILE_DIR:simple-studio>/simple-agent"
-      DESTINATION bin
-      PATTERN "__pycache__" EXCLUDE)
-  else()
-    # Keep the executable beside Studio. libsimple stages its Python UI and SDK
-    # index relative to it.
-    set_target_properties(
-      libsimple_assistant PROPERTIES RUNTIME_OUTPUT_DIRECTORY
-                                     "${CMAKE_CURRENT_BINARY_DIR}")
-    set_target_properties(
-      libsimple_assistant studio-author studio-script-editor
+  if(STUDIO_NATIVE_ASSISTANT)
+    set_target_properties(studio-author studio-script-editor
       PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
-    add_dependencies(simple-studio libsimple_assistant)
-    install(TARGETS libsimple_assistant
-            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    install(
-      DIRECTORY "$<TARGET_FILE_DIR:simple-studio>/simple-agent.d"
-      DESTINATION ${CMAKE_INSTALL_BINDIR}
-      PATTERN "__pycache__" EXCLUDE)
-  endif()
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
-  if(STUDIO_LIBSIMPLE_SOURCE_DIR)
-    get_target_property(studio_sdk_index libsimple::assistant
-                        LIBSIMPLE_SDK_INDEX)
-    set(studio_sdk_dependency libsimple_agent_knowledge)
   else()
-    set(studio_sdk_index
-        "$<TARGET_FILE_DIR:libsimple::assistant>/simple-agent/sdk.sqlite")
+    if(WIN32)
+      add_custom_target(
+        studio-assistant
+        COMMAND
+          ${CMAKE_COMMAND} -E copy_if_different
+          "$<TARGET_FILE:libsimple::assistant>" "$<TARGET_FILE_DIR:simple-studio>"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${studio_agent_app}"
+                "$<TARGET_FILE_DIR:simple-studio>/simple-agent/app"
+        DEPENDS libsimple::assistant
+        VERBATIM)
+      add_dependencies(simple-studio studio-assistant)
+      install(PROGRAMS "$<TARGET_FILE:libsimple::assistant>" DESTINATION bin)
+      install(
+        DIRECTORY "$<TARGET_FILE_DIR:simple-studio>/simple-agent"
+        DESTINATION bin
+        PATTERN "__pycache__" EXCLUDE)
+    else()
+      # Keep the executable beside Studio. libsimple stages its Python UI and SDK
+      # index relative to it.
+      set_target_properties(
+        libsimple_assistant PROPERTIES RUNTIME_OUTPUT_DIRECTORY
+                                       "${CMAKE_CURRENT_BINARY_DIR}")
+      set_target_properties(
+        libsimple_assistant studio-author studio-script-editor
+        PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+      add_dependencies(simple-studio libsimple_assistant)
+      install(TARGETS libsimple_assistant
+              RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+      install(
+        DIRECTORY "$<TARGET_FILE_DIR:simple-studio>/simple-agent.d"
+        DESTINATION ${CMAKE_INSTALL_BINDIR}
+        PATTERN "__pycache__" EXCLUDE)
+    endif()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    if(STUDIO_LIBSIMPLE_SOURCE_DIR)
+      get_target_property(studio_sdk_index libsimple::assistant
+                          LIBSIMPLE_SDK_INDEX)
+      set(studio_sdk_dependency libsimple_agent_knowledge)
+    else()
+      set(studio_sdk_index
+          "$<TARGET_FILE_DIR:libsimple::assistant>/simple-agent/sdk.sqlite")
+    endif()
+    file(
+      GLOB_RECURSE
+      studio_knowledge_inputs
+      CONFIGURE_DEPENDS
+      "examples/*.gui"
+      "examples/*.cpp"
+      "examples/*.lua"
+      "examples/*.py"
+      "templates/*")
+    set(studio_knowledge "${CMAKE_CURRENT_BINARY_DIR}/studio-knowledge.sqlite")
+    add_custom_command(
+      OUTPUT "${studio_knowledge}"
+      COMMAND
+        "${Python3_EXECUTABLE}" -B "${studio_agent_app}/knowledge.py"
+        "${studio_sdk_index}" "${CMAKE_CURRENT_SOURCE_DIR}" "${studio_knowledge}"
+        "${PROJECT_VERSION}" --extend
+      DEPENDS ${studio_sdk_dependency} "${studio_sdk_index}"
+              "${studio_agent_app}/knowledge.py" README.md docs/assistant.md
+              ${studio_knowledge_inputs}
+      VERBATIM)
+    add_custom_target(studio-knowledge DEPENDS "${studio_knowledge}")
+    add_dependencies(simple-studio studio-knowledge)
+    install(FILES "${studio_knowledge}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
   endif()
-  file(
-    GLOB_RECURSE
-    studio_knowledge_inputs
-    CONFIGURE_DEPENDS
-    "examples/*.gui"
-    "examples/*.cpp"
-    "examples/*.lua"
-    "examples/*.py"
-    "templates/*")
-  set(studio_knowledge "${CMAKE_CURRENT_BINARY_DIR}/studio-knowledge.sqlite")
-  add_custom_command(
-    OUTPUT "${studio_knowledge}"
-    COMMAND
-      "${Python3_EXECUTABLE}" -B "${studio_agent_app}/knowledge.py"
-      "${studio_sdk_index}" "${CMAKE_CURRENT_SOURCE_DIR}" "${studio_knowledge}"
-      "${PROJECT_VERSION}" --extend
-    DEPENDS ${studio_sdk_dependency} "${studio_sdk_index}"
-            "${studio_agent_app}/knowledge.py" README.md docs/assistant.md
-            ${studio_knowledge_inputs}
-    VERBATIM)
-  add_custom_target(studio-knowledge DEPENDS "${studio_knowledge}")
-  add_dependencies(simple-studio studio-knowledge)
   install(FILES docs/assistant.md
           DESTINATION "${CMAKE_INSTALL_DATADIR}/simple-studio")
-  install(FILES "${studio_knowledge}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
   install(TARGETS studio-author studio-script-editor
           RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(STUDIO_LIBSIMPLE_SOURCE_DIR)
@@ -904,12 +938,7 @@ if(TARGET libsimple::assistant AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux"
     PATTERN "__pycache__" EXCLUDE
     PATTERN "*.workspace" EXCLUDE)
   if(BUILD_TESTING)
-    add_test(
-      NAME studio_agent_project
-      COMMAND
-        "${Python3_EXECUTABLE}" -X utf8 -B
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_project_flow.py"
-        "${CMAKE_CURRENT_BINARY_DIR}")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(
       NAME studio_candidate_save
       COMMAND
@@ -921,6 +950,14 @@ if(TARGET libsimple::assistant AND (WIN32 OR (CMAKE_SYSTEM_NAME STREQUAL "Linux"
       COMMAND
         "${Python3_EXECUTABLE}" -X utf8 -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_review.py"
+        "${CMAKE_CURRENT_BINARY_DIR}")
+  endif()
+  if(BUILD_TESTING AND NOT STUDIO_NATIVE_ASSISTANT)
+    add_test(
+      NAME studio_agent_project
+      COMMAND
+        "${Python3_EXECUTABLE}" -X utf8 -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_project_flow.py"
         "${CMAKE_CURRENT_BINARY_DIR}")
     add_test(
       NAME studio_agent_knowledge

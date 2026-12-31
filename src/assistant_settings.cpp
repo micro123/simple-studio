@@ -1,6 +1,8 @@
 #include "workbench.hpp"
 #include "assistant_configuration.hpp"
-#ifdef STUDIO_ASSISTANT_BROWSER
+#ifdef STUDIO_NATIVE_ASSISTANT
+#include "native_assistant.hpp"
+#elif defined(STUDIO_ASSISTANT_BROWSER)
 #include "assistant_panel.hpp"
 #endif
 #include <libsimple/core/fs/vfs.hpp>
@@ -21,7 +23,7 @@ namespace StudioProject
         return {ErrorKind::InvalidArgument, "studio.assistant-settings", 0, std::move(message)};
     }
 
-    static Result<Path> configuration_path()
+    Result<Path> configuration_path()
     {
         const auto value = [](const char *key) -> str
         {
@@ -63,6 +65,19 @@ namespace StudioProject
             return std::unexpected(configuration_error("无法创建助手配置目录"));
         }
 
+#ifdef STUDIO_NATIVE_ASSISTANT
+        if (stop.stop_requested())
+        {
+            return std::unexpected(configuration_error("已取消保存"));
+        }
+        auto content = config.dump(2) + "\n";
+        auto valid   = Agent::validate_assistant_configuration(content);
+        if (!valid)
+        {
+            return std::unexpected(valid.error());
+        }
+        return content;
+#else
         struct Candidate
         {
             fs::path path;
@@ -143,6 +158,7 @@ namespace StudioProject
             return std::unexpected(configuration_error(result["error"].get<str>()));
         }
         return text;
+#endif
     }
 
     void Workbench::configure_assistant()
@@ -203,8 +219,7 @@ namespace StudioProject
             config.model   = field("模型名称", "AssistantModel");
             config.context = field("上下文窗口（tokens）", "AssistantContextTokens");
             config.output  = field("最大输出（tokens）", "AssistantOutputTokens");
-            auto *context_hint =
-                add<TextBlock>(content, {}, "按模型实际窗口填写。预留输出后接近 80% 时自动压缩；API 用量会用于校准。");
+            auto *context_hint = add<TextBlock>(content, {}, "按模型实际窗口填写，最大输出须小于上下文窗口。");
             take(context_hint->set_style({.foreground = colors.secondary_text, .font_size = 12}));
             add<TextBlock>(content,
                            {
@@ -471,7 +486,10 @@ namespace StudioProject
 
     void Workbench::restart_assistant()
     {
-#ifdef STUDIO_ASSISTANT_BROWSER
+#ifdef STUDIO_NATIVE_ASSISTANT
+        native_assistant->restart();
+        note("已刷新助手，下一次发送使用新配置");
+#elif defined(STUDIO_ASSISTANT_BROWSER)
         assistant_panel->restart();
         note("正在重启助手，已保存会话和历史保留");
 #else

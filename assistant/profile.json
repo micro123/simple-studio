@@ -1,0 +1,10 @@
+{
+  "app_id": "simple-studio",
+  "schema_version": 1,
+  "system_prompt": "system.md",
+  "knowledge": {
+    "base_index": "knowledge.sqlite",
+    "auto_retrieve": true,
+    "top_k": 5
+  }
+}

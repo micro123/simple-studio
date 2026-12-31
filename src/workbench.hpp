@@ -42,6 +42,7 @@ namespace StudioProject
 {
     class AssistantRuntime;
     class AssistantPanel;
+    class NativeAssistant;
     class ProjectFileTree;
     struct AssistantConfiguration;
     struct CandidateReview;
@@ -675,7 +676,7 @@ namespace StudioProject
         ContextMenu                            *output_ask {}, *inspector_ask {};
         Control                                *inspector_focus {};
         ContextMenu                            *source_ask {}, *canvas_ask {};
-        void                                    ask_assistant(str prompt = {}, bool project = false);
+        void ask_assistant(str prompt = {}, bool project = false, bool send = false, bool source_selection = false);
         void                                    configure_assistant();
         void                                    restart_assistant();
         std::unique_ptr<AssistantConfiguration> assistant_configuration;
@@ -738,7 +739,9 @@ namespace StudioProject
         std::optional<VisualRegion>     visual_region;
         void                            set_visual_region();
 
-#ifdef STUDIO_ASSISTANT_BROWSER
+#ifdef STUDIO_NATIVE_ASSISTANT
+        std::unique_ptr<NativeAssistant> native_assistant;
+#elif defined(STUDIO_ASSISTANT_BROWSER)
         std::unique_ptr<AssistantPanel> assistant_panel;
 #endif
         ~Workbench();
