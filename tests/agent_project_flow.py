@@ -10,6 +10,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from responses_fixture import send_response_event
+
 build = Path(sys.argv[1]).resolve()
 source = Path(__file__).resolve().parents[1]
 installed = (build / "tools/studio_agent.py").is_file()
@@ -24,6 +26,7 @@ class Provider(BaseHTTPRequestHandler):
     def do_POST(self):
         assert self.path == "/v1/responses"
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert body["stream"] is True
         assert all(t["strict"] for t in body["tools"])
         if self.server.diagnostics_only:
             assert not {"project_query", "workbench_snapshot"}.intersection(
@@ -66,10 +69,7 @@ class Provider(BaseHTTPRequestHandler):
                     ],
                 }
             ]
-        data = json.dumps({"status": "completed", "output": output}).encode()
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(data)
+        send_response_event(self, dict(status="completed", output=output))
 
 
 def project(view, query="", file="", start=1):

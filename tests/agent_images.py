@@ -16,6 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image, ImageDraw
 from playwright.sync_api import expect, sync_playwright
 
+from responses_fixture import send_response_event
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("build", type=Path)
 parser.add_argument("output", type=Path)
@@ -64,6 +66,7 @@ class Provider(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert body["stream"] is True
             assert body["store"] is False
             if body.get("tools"):
                 assert "stage_edits" in {tool["name"] for tool in body["tools"]}
@@ -87,10 +90,7 @@ class Provider(BaseHTTPRequestHandler):
                         )
                     ],
                 )
-                encoded = json.dumps(response).encode()
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(encoded)
+                send_response_event(self, response)
                 return
             user = next(m for m in reversed(body["input"]) if m.get("role") == "user")
             content = user["content"]
@@ -138,11 +138,7 @@ class Provider(BaseHTTPRequestHandler):
                         )
                     ],
                 )
-                encoded = json.dumps(response).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(encoded)
+                send_response_event(self, response)
                 return
             last = body["input"][-1]
             if last.get("role") == "user":
@@ -231,18 +227,14 @@ class Provider(BaseHTTPRequestHandler):
                 )
             tokens = 100000 if not type(self).usage_sent else 5000
             type(self).usage_sent = True
-            encoded = json.dumps(
+            send_response_event(
+                self,
                 dict(
                     status="completed",
                     output=outputs,
                     usage=dict(input_tokens=tokens, output_tokens=100),
-                )
-            ).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(encoded)))
-            self.end_headers()
-            self.wfile.write(encoded)
+                ),
+            )
         except Exception as error:
             failures.append(repr(error))
             self.send_error(500)

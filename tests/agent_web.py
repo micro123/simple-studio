@@ -12,6 +12,8 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
+from responses_fixture import send_response_event
+
 build, out = (Path(arg).resolve() for arg in sys.argv[1:])
 installed = (build / "tools/studio_agent.py").is_file()
 root = build if installed else Path(__file__).resolve().parents[1]
@@ -33,6 +35,7 @@ class Provider(BaseHTTPRequestHandler):
             and self.headers.get("Authorization") == "Bearer local-fixture"
         )
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert body["stream"] is True
         assert body["store"] is False and body["model"] == "demo"
         assert {t["name"] for t in body["tools"]} >= {
             "studio_control",
@@ -271,11 +274,7 @@ class Provider(BaseHTTPRequestHandler):
                     ],
                 }
             ]
-        data = json.dumps({"output": output, "status": "completed"}).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        send_response_event(self, dict(status="completed", output=output))
 
 
 @contextmanager

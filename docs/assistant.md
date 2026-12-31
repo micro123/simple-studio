@@ -5,9 +5,10 @@
 源码联编默认启用 `STUDIO_NATIVE_ASSISTANT=ON`。安装 SDK 接入时要求 `assistant_native_gui` 组件。需安装 md4c 开发库，构建机的 Python 3 需支持 SQLite FTS5。部署时保留安装树的 bin、lib、手册及运行依赖。助手问答和检索直接在 Studio 内运行，无需 CEF、WebView2 或 Python 助手服务。Studio 的脚本、项目工具仍有自己的依赖。
 
 - 按 **Ctrl+Alt+H** 打开。右键控件、属性、工具箱或源码，选择 **询问 Studio 助手** 预填问题，检查后点击 **发送** 或按 **Ctrl+Enter**。普通回车换行。点击面板建议会将问题加入草稿。发送后原位置切换成 **停止**。**直接提问** 立即发送，保留已有草稿。仅打开和预填不会联网。
+- 服务需要支持 Responses 流式请求（`stream=true`），返回 `text/event-stream` 和包含完整输出的 `response.completed`。无需另开配置。回答生成时逐步显示 Markdown，向上滚动可以停留阅读。调用工具时清空上轮临时内容，成功后附上引用。停止或断流不会写入半截回答。
 - 输入关键词后点 **查手册** 离线搜索，点击结果阅读。**历史** 返回当前页面的最近 16 轮。已有旧版历史时 **旧记录** 只读显示当前项目最近 16 轮，不带入新请求。新记录写入项目对应状态目录的 `native.sqlite`。
 - 对话会发送问题、预算内历史、选中对象摘要、匹配的手册片段和模型实际调用的工具结果。源码选区仅通过源码菜单关联，最多 8192 字节，模型调用 studio_selection 才能读取。此工具在 UI 线程核对编辑版本，选区内容可能含未保存修改。切换对象或编辑后请重新选择。不要授权包含敏感内容的选区。
-- 在 **供应商设置** 中填写服务。两种构建共用下文的 [agent.json 格式](#使用-agentjson)，也可通过 `STUDIO_AGENT_CONFIG` 指定绝对路径。原生助手在每轮准备时读取配置，界面显示等待、工具和完成状态。点击 **刷新** 会停止本轮并重新加载本地资料。修改环境变量后请重启 Studio。
+- 在 **供应商设置** 中填写服务。两种构建共用下文的 [agent.json 格式](#使用-agentjson)，也可通过 `STUDIO_AGENT_CONFIG` 指定绝对路径。原生助手在每轮准备时读取配置，界面显示等待、工具、生成和完成状态。点击 **刷新** 会停止本轮并重新加载本地资料。修改环境变量后请重启 Studio。
 - 产品清单与提示词在 `assistant/profile.json`、`assistant/system.md`。基础包从快速指南、README、模板与示例生成。NativeGui 指南与示例单独打包。扩展模块交付 `bin/modules/<模块>/assistant/[可选包名]/knowledge.json` 和同目录的 `knowledge.sqlite`，应用 ID 为 `simple-studio`。安装、升级或移除后点击 **刷新**。旧引用失效时会提示，不会打开其他同编号章节。
 
 本版开放手册和选区只读工具。若工作流需要完整工程诊断、图片输入、写入审阅、长上下文自动压缩或旧版 MCP 适配，配置 `-DSTUDIO_NATIVE_ASSISTANT=OFF`。下面各节描述该可选构建。两者共用供应商配置格式，服务重启、日志和网页交互说明只适用于旧版。
@@ -184,13 +185,13 @@ Windows 开发包在 `bin/examples/agent.example.json` 提供模板。用户配�
 | `OPENAI_MODEL` | 默认 `gpt-4.1-mini`。使用供应商实际提供的支持 Responses 函数调用的模型 |
 | `OPENAI_API_KEY` | 使用 Bearer 请求头发送。回环测试服务可省略。使用自定义地址时请同时换成该供应商的密钥 |
 
-只支持非流式 Responses，请求设置 `store=false`。每次提问不设累计 HTTP 请求或工具调用次数上限，每个内部执行段最多 64 次工具调用和 16 轮；边界处自动压缩后继续，用户可停止。每段最多 15 分钟，单次请求最多 3 分钟，服务错误不自动重放。使用系统指令限制助手回答 Studio 相关问题，实际回答范围和准确性仍取决于模型。
+使用 Responses SSE，请求设置 `stream=true` 和 `store=false`。每次提问不设累计 HTTP 请求或工具调用次数上限，每个内部执行段最多 64 次工具调用和 16 轮；边界处自动压缩后继续，用户可停止。每段最多 15 分钟，单次请求最多 3 分钟，服务错误不自动重放。使用系统指令限制助手回答 Studio 相关问题，实际回答范围和准确性仍取决于模型。
 
 ## 实现与复用
 
 - Studio 继续使用 libsimple 进程接口、工作台命令与文档快照。控件属性类型和事件来自 `describe_ui_control`，页面结构复用 `studio-author` 的正式解析。Agent 复用工程工具的文件枚举、路径边界和用户状态目录。
 - `tools/studio_agent.py` 由独立 Python 进程承载。它管理本地 SQLite、会话关联、请求进程和 Web 窗口。仅监听 IPv4 回环地址，通过不同的随机凭据区分工作台唤起和页面操作。浏览器不直接持有供应商密钥。Markdown 由本地 markdown-it-py 渲染，关闭原始 HTML、外部图片和链接。代码块支持复制。
-- 当前 SDK 的可选 C++ Agent provider 提供 Chat Completions 与 SSE。这里沿用既有 Python Responses 客户端，使用 Python 标准库提供本地 HTTP 服务与持久化，无需增加原生 SDK 依赖。
+- 旧版构建通过 simple-agent 的 C++ Responses 提供者读取 SSE，Python 负责本地 HTTP 服务与持久化。旧版网页显示进度和最终回答。
 - Responses 的只读查询通过本地 MCP stdio 转发。`propose_edits` 返回待审阅的替换建议。模型和 MCP 均没有确认、写入或撤销工具。`studio_control` 查询本次选区的 SDK 可写属性与事件，`studio_help` 返回工作台操作说明。未知工具或参数被拒绝。未开放任意文件访问、执行命令、修改工程或自定义远程 MCP 服务。
 
 ## A1 控件与知识查询
