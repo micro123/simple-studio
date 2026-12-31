@@ -62,6 +62,19 @@ ctest --test-dir build --output-on-failure
 
 若框架检出在其他位置，在配置命令中加上 `-DSTUDIO_LIBSIMPLE_SOURCE_DIR=/path/to/libsimple`。仅构建应用时可加 `-DBUILD_TESTING=OFF`，此时不会生成示例目标。
 
+本机多个项目可复用 libsimple 的 Linux 共享 SDK。先在主库运行 `python3 -B tools/ci/build-linux-sdk.py --studio --jobs 4`，再在 Studio 指定安装包：
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DSTUDIO_LIBSIMPLE_SOURCE_DIR= \
+  -Dlibsimple_DIR="$LIBSIMPLE_SDK/lib/cmake/libsimple" \
+  -DSTUDIO_NATIVE_ASSISTANT=ON
+cmake --build build --parallel 4
+./build/simple-studio --home
+```
+
+`LIBSIMPLE_SDK` 指向 `libsimple/build-shared-sdk/installed/linux-release`。这一方式不在 Studio 下重复编译主库；原生助手包含图片和UTF-8文件附件入口，详见[助手](docs/assistant.md#原生面板附件)。
+
 在 Windows 上使用 MSVC 时，如果依赖的 DLL 分布在不同目录，可在配置时传入 `"-DSTUDIO_RUNTIME_DIRS=<目录一>;<目录二>"`。构建使用框架的运行时部署函数查找依赖。工作台需要框架的 `UiSourceSnapshot::imports`、`UiSourceNode::type_range`、`TextArea::set_retain_selection_on_blur` 和 `UiSourceBuffer::discard_changes`，请一起重建框架和 Studio。
 
 ## 使用 MarkdownView
